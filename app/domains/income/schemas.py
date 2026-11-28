@@ -36,9 +36,10 @@ class IncomeCreate(CfdiOperationFields):
 
 
 class IncomeUpdate(CfdiOperationFields):
-    """Edición parcial. Pendiente: casi todo es corregible; cobrado o cancelado,
-    sólo el proyecto y los datos para el CFDI (el resto exige reverso). Cada
-    cambio queda en el historial."""
+    """Edición parcial. Pendiente: casi todo es corregible; cobrado, con motivo
+    y el mes abierto, categoría, cliente, notas y tratamiento de IVA; cancelado,
+    sólo el proyecto. Proyecto y datos para el CFDI, en cualquier estado (el
+    resto exige reverso). Cada cambio queda en el historial."""
 
     date: date_type | None = None
     customer_id: str | None = None
@@ -50,6 +51,28 @@ class IncomeUpdate(CfdiOperationFields):
     project_id: str | None = None
     financial_account_id: str | None = None
     notes: str | None = Field(default=None, max_length=1000)
+    # Obligatorio para corregir un ingreso cobrado (R2·HU-02.d); queda en el historial.
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class IncomeBulkChanges(BaseModel):
+    # Un campo que no está aquí (monto, fecha…) es un error, no algo a ignorar.
+    model_config = ConfigDict(extra="forbid")
+
+    category_id: str | None = None
+    tax_treatment: TaxTreatment | None = None
+    customer_id: str | None = None
+    project_id: str | None = None
+
+
+class IncomeBulkUpdate(BaseModel):
+    """R2·HU-04.b: la misma corrección a varios ingresos, con vista previa."""
+
+    ids: list[str] = Field(min_length=1, max_length=500)
+    # Sólo los campos enviados se cambian; `null` en cliente o proyecto lo quita.
+    changes: IncomeBulkChanges
+    reason: str = Field(min_length=3, max_length=500)
+    dry_run: bool = True
 
 
 class IncomePay(BaseModel):

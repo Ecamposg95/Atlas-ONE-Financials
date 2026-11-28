@@ -5,7 +5,14 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.domains.income import service
 from app.domains.income.listing import filter_incomes, income_export_rows
-from app.domains.income.schemas import IncomeCancel, IncomeCreate, IncomePay, IncomeRead, IncomeUpdate
+from app.domains.income.schemas import (
+    IncomeBulkUpdate,
+    IncomeCancel,
+    IncomeCreate,
+    IncomePay,
+    IncomeRead,
+    IncomeUpdate,
+)
 from app.models.income import Income
 from app.models.organization import WRITE_ROLES
 from app.models.user import User
@@ -131,6 +138,26 @@ def cancel_income(
     return IncomeRead.model_validate(income)
 
 
+@router.post("/bulk-update")
+def bulk_update_income(
+    payload: IncomeBulkUpdate,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _membership=Depends(require_role(WRITE_ROLES)),
+):
+    """R2·HU-04.b. `dry_run=true` (por omisión) sólo muestra qué pasaría."""
+    return service.bulk_update_incomes(
+        db,
+        org_id,
+        payload.ids,
+        payload.changes.model_dump(exclude_unset=True),
+        user.id,
+        payload.reason,
+        payload.dry_run,
+    )
+
+
 @router.patch("/{income_id}", response_model=IncomeRead)
 def patch_income(
     income_id: str,
@@ -141,5 +168,7 @@ def patch_income(
     _membership=Depends(require_role(WRITE_ROLES)),
 ):
     income = _get_income(db, org_id, income_id)
-    income = service.update_income(db, org_id, income, payload.model_dump(exclude_unset=True), user.id)
+    changes = payload.model_dump(exclude_unset=True)
+    reason = changes.pop("reason", None)
+    income = service.update_income(db, org_id, income, changes, user.id, reason=reason)
     return IncomeRead.model_validate(income)

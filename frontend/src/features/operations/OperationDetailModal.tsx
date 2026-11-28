@@ -1,7 +1,8 @@
 /** Detalle de un ingreso o gasto: corregirlo mientras está pendiente y ver su historial.
  *
  *  Pendiente no tiene movimiento ni póliza, así que se puede corregir. De un gasto
- *  pagado (R2·HU-02) se corrigen categoría y notas con motivo, mientras el mes
+ *  pagado (R2·HU-02) o un ingreso cobrado (R2·HU-02.d) se corrigen categoría,
+ *  tratamiento de IVA, notas y, en ingresos, cliente, con motivo, mientras el mes
  *  esté abierto; monto, fecha y cuenta exigen cancelar (reverso) y volver a registrar.
  *  Cada cambio queda en el historial con su valor anterior (HU-09).
  */
@@ -80,7 +81,7 @@ export function OperationDetailModal({
   onSaved: () => void
   /** Sólo ingresos: con los clientes se muestran los datos para la factura. */
   customers?: Contact[]
-  /** Sólo gastos: lo pagado admite corregir categoría y notas con motivo. */
+  /** Lo pagado o cobrado admite corregir categoría, IVA y notas (y cliente) con motivo. */
   paidCorrections?: boolean
 }) {
   const [tab, setTab] = useState<Tab>('detail')
@@ -92,6 +93,7 @@ export function OperationDetailModal({
     category_id: '',
     financial_account_id: '',
     notes: '',
+    customer_id: '',
     tax_rate: '0',
     tax_treatment: 'UNCLASSIFIED' as TaxTreatment,
   })
@@ -114,6 +116,7 @@ export function OperationDetailModal({
       category_id: operation.category_id,
       financial_account_id: operation.financial_account_id ?? '',
       notes: operation.notes ?? '',
+      customer_id: operation.customer_id ?? '',
       tax_rate: operation.tax_rate ?? '0',
       tax_treatment: operation.tax_treatment ?? defaultTreatment(operation.tax_rate ?? '0'),
     })
@@ -121,24 +124,26 @@ export function OperationDetailModal({
   }, [operation])
 
   const saveMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (target: 'edit' | 'correction' | 'cfdi') => {
       if (!operation) return
-      // Sólo lo que cambió: el historial registra exactamente lo que se tocó.
-      const payload: Record<string, unknown> = customers ? cfdiChanges(cfdi, operation) : {}
       const treatmentChanged = operation.tax_treatment !== undefined && form.tax_treatment !== operation.tax_treatment
-      if (operation.status === 'PAID' && paidCorrections) {
+      if (target === 'correction') {
+        // Lo pagado o cobrado: sólo lo que no mueve dinero, siempre con motivo.
+        const payload: Record<string, unknown> = {}
         if (form.category_id !== operation.category_id) payload.category_id = form.category_id
         if (treatmentChanged) payload.tax_treatment = form.tax_treatment
         if (form.notes !== (operation.notes ?? '')) payload.notes = form.notes || null
+        if (customers && form.customer_id !== (operation.customer_id ?? ''))
+          payload.customer_id = form.customer_id || null
         if (Object.keys(payload).length === 0) return
         await api.patch(`${endpoint}/${operation.id}`, { ...payload, reason: reason.trim() })
         setReason('')
         return
       }
-      if (operation.status !== 'PENDING') {
-        // Cobrado o cancelado: sólo los datos para la factura y el tratamiento
-        // de IVA sin tasa, que no tocan el libro.
-        if (treatmentChanged) payload.tax_treatment = form.tax_treatment
+      // Sólo lo que cambió: el historial registra exactamente lo que se tocó.
+      const payload: Record<string, unknown> = customers ? cfdiChanges(cfdi, operation) : {}
+      if (target === 'cfdi' || operation.status !== 'PENDING') {
+        // Los datos para la factura no tocan el libro: se corrigen en cualquier estado.
         if (Object.keys(payload).length > 0) await api.patch(`${endpoint}/${operation.id}`, payload)
         return
       }
@@ -191,7 +196,7 @@ export function OperationDetailModal({
           className="space-y-3"
           onSubmit={(event) => {
             event.preventDefault()
-            saveMutation.mutate()
+            saveMutation.mutate('edit')
           }}
         >
           <TextInput
@@ -319,7 +324,7 @@ export function OperationDetailModal({
               : operation.status === 'CANCELLED'
                 ? 'Está cancelada: ya no se puede modificar.'
                 : correctable
-                  ? 'Ya movió dinero: monto, fecha y cuenta sólo se corrigen cancelándolo (se registra un reverso) y registrándolo de nuevo. Categoría y notas se corrigen aquí.'
+                  ? `Ya movió dinero: monto, fecha y cuenta sólo se corrigen cancelándolo (se registra un reverso) y registrándolo de nuevo. Categoría, IVA, notas${customers ? ' y cliente' : ''} se corrigen aquí.`
                   : 'Ya movió dinero: para corregirla, cancélala con el botón Cancelar de la lista (se registra un reverso que deshace el movimiento de dinero) y regístrala de nuevo. Así la contabilidad conserva el rastro.'}
           </p>
           {correctable ? (
@@ -327,13 +332,14 @@ export function OperationDetailModal({
               className="space-y-3 border-t border-border pt-4"
               onSubmit={(event) => {
                 event.preventDefault()
-                saveMutation.mutate()
+                saveMutation.mutate('correction')
               }}
             >
               <div>
                 <h3 className="text-sm font-semibold">Corregir</h3>
                 <p className="text-xs text-muted">
-                  Cambiar la categoría registra una póliza de reclasificación en la fecha del gasto; el
+                  Cambiar la categoría registra una póliza de reclasificación en la fecha{' '}
+                  {customers ? 'del ingreso' : 'del gasto'}; el
                   dinero y el IVA no se mueven. Si el mes ya está cerrado, hay que reabrirlo.
                 </p>
               </div>
@@ -344,6 +350,15 @@ export function OperationDetailModal({
                 value={form.category_id}
                 onChange={(event) => setForm({ ...form, category_id: event.target.value })}
               />
+              {customers ? (
+                <SelectInput
+                  label="Cliente (opcional)"
+                  placeholder="Sin cliente"
+                  options={customers.map((item) => ({ value: item.id, label: item.name }))}
+                  value={form.customer_id}
+                  onChange={(event) => setForm({ ...form, customer_id: event.target.value })}
+                />
+              ) : null}
               {Number(operation.tax_rate ?? 0) === 0 && operation.tax_treatment ? (
                 <SelectInput
                   label="Tratamiento de IVA"
@@ -380,7 +395,7 @@ export function OperationDetailModal({
               className="space-y-3 border-t border-border pt-4"
               onSubmit={(event) => {
                 event.preventDefault()
-                saveMutation.mutate()
+                saveMutation.mutate('cfdi')
               }}
             >
               <div>
@@ -388,15 +403,6 @@ export function OperationDetailModal({
                 <p className="text-xs text-muted">Se pueden corregir siempre: no cambian tus números.</p>
               </div>
               <CfdiFields collapsible={false} value={cfdi} onChange={setCfdi} customer={customer} />
-              {Number(operation.tax_rate ?? 0) === 0 && operation.tax_treatment ? (
-                <SelectInput
-                  label="Tratamiento de IVA"
-                  hint="Sin IVA puede ser tasa 0, exento o no objeto; lo confirma contabilidad."
-                  options={UNTAXED_OPTIONS}
-                  value={form.tax_treatment}
-                  onChange={(event) => setForm({ ...form, tax_treatment: event.target.value as TaxTreatment })}
-                />
-              ) : null}
               {error ? <p className="text-sm text-neg">{error}</p> : null}
               <div className="flex justify-end">
                 <Button type="submit" disabled={saveMutation.isPending}>

@@ -207,7 +207,7 @@ Criterios: distinguir corregir datos, sustituir comprobante y revertir pago; mot
 Criterios: cierre por usuario autorizado; sin edición ordinaria en periodo cerrado; correcciones por mecanismo compensatorio; reapertura con permisos y traza; el sistema explica el bloqueo. → Hecho; pendientes HU-03.a y OP-03.
 
 **R2·HU-04 · Corregir gastos de forma masiva** — P1 · Liza.
-Criterios: filtrar y seleccionar; solo campos autorizados; vista previa; respetar permisos, estados y cierres; resultado con actualizados, rechazados y motivos. → Hecho para gastos; pendiente HU-04.b (ingresos). Monto, fecha y cuenta no se corrigen en lote, por diseño.
+Criterios: filtrar y seleccionar; solo campos autorizados; vista previa; respetar permisos, estados y cierres; resultado con actualizados, rechazados y motivos. → Hecho para gastos y, con HU-04.b, para ingresos. Monto, fecha y cuenta no se corrigen en lote, por diseño.
 
 ### Épica 2 · Información fiscal estructurada
 
