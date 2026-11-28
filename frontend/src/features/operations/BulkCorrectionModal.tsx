@@ -1,7 +1,7 @@
-/** R2·HU-04: la misma corrección a varios gastos.
+/** R2·HU-04 y R2·HU-04.b: la misma corrección a varios gastos o ingresos.
  *
  *  Primero la vista previa (el servidor aplica todo y lo deshace), luego se
- *  aplica. Cada gasto se juzga con las reglas de la corrección individual:
+ *  aplica. Cada operación se juzga con las reglas de la corrección individual:
  *  los que no pasan (mes cerrado, cancelado, IVA que no cuadra) se listan con
  *  su motivo y no detienen a los demás. */
 
@@ -39,24 +39,52 @@ interface BulkResult {
 const KEEP = ''
 const CLEAR = '__none__'
 
+// Lo que cambia entre gastos e ingresos: ruta, contraparte y palabras.
+const KINDS = {
+  expense: {
+    endpoint: '/expenses/bulk-update',
+    contactField: 'vendor_id',
+    contactLabel: 'Proveedor',
+    noContact: 'Sin proveedor',
+    singular: 'gasto',
+    plural: 'gastos',
+    paid: 'pagado',
+  },
+  income: {
+    endpoint: '/income/bulk-update',
+    contactField: 'customer_id',
+    contactLabel: 'Cliente',
+    noContact: 'Sin cliente',
+    singular: 'ingreso',
+    plural: 'ingresos',
+    paid: 'cobrado',
+  },
+} as const
+
+const EMPTY_FORM = { category_id: KEEP, tax_treatment: KEEP, contact_id: KEEP, project_id: KEEP }
+
 export function BulkCorrectionModal({
   open,
+  kind,
   ids,
   categories,
-  vendors,
+  contacts,
   projects,
   onClose,
   onApplied,
 }: {
   open: boolean
+  kind: 'expense' | 'income'
   ids: string[]
   categories: Option[]
-  vendors: Option[]
+  /** Proveedores (gastos) o clientes (ingresos). */
+  contacts: Option[]
   projects: Option[]
   onClose: () => void
   onApplied: () => void
 }) {
-  const [form, setForm] = useState({ category_id: KEEP, tax_treatment: KEEP, vendor_id: KEEP, project_id: KEEP })
+  const words = KINDS[kind]
+  const [form, setForm] = useState(EMPTY_FORM)
   const [reason, setReason] = useState('')
   const [preview, setPreview] = useState<BulkResult | null>(null)
   const [result, setResult] = useState<BulkResult | null>(null)
@@ -67,13 +95,13 @@ export function BulkCorrectionModal({
     const out: Record<string, string | null> = {}
     for (const [field, value] of Object.entries(form)) {
       if (value === KEEP) continue
-      out[field] = value === CLEAR ? null : value
+      out[field === 'contact_id' ? words.contactField : field] = value === CLEAR ? null : value
     }
     return out
   }
 
   function reset() {
-    setForm({ category_id: KEEP, tax_treatment: KEEP, vendor_id: KEEP, project_id: KEEP })
+    setForm(EMPTY_FORM)
     setReason('')
     setPreview(null)
     setResult(null)
@@ -93,7 +121,7 @@ export function BulkCorrectionModal({
     setError(null)
     try {
       const response = await api.post<BulkResult>(
-        '/expenses/bulk-update',
+        words.endpoint,
         { ids, changes: changes(), reason: reason.trim(), dry_run: dryRun },
         { timeout: 120_000 },
       )
@@ -111,11 +139,15 @@ export function BulkCorrectionModal({
   const rejected = shown?.items.filter((item) => item.outcome === 'rejected') ?? []
 
   return (
-    <Modal title={`Corregir ${ids.length} gasto${ids.length === 1 ? '' : 's'}`} open={open} onClose={close}>
+    <Modal
+      title={`Corregir ${ids.length} ${ids.length === 1 ? words.singular : words.plural}`}
+      open={open}
+      onClose={close}
+    >
       {result ? (
         <div className="space-y-4 text-sm">
           <Summary result={result} applied />
-          <RejectedList items={rejected} />
+          <RejectedList items={rejected} fallback={words.singular} />
           <div className="flex justify-end">
             <Button onClick={close}>Listo</Button>
           </div>
@@ -130,7 +162,7 @@ export function BulkCorrectionModal({
         >
           <p className="text-sm text-muted">
             Sólo se cambia lo que elijas; lo demás se queda igual. Monto, fecha y cuenta no se corrigen en
-            lote. Cambiar la categoría de un gasto pagado registra su póliza de reclasificación.
+            lote. Cambiar la categoría de un {words.singular} {words.paid} registra su póliza de reclasificación.
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <SelectInput
@@ -157,15 +189,15 @@ export function BulkCorrectionModal({
               }}
             />
             <SelectInput
-              label="Proveedor"
+              label={words.contactLabel}
               options={[
                 { value: KEEP, label: 'No cambiar' },
-                { value: CLEAR, label: 'Sin proveedor' },
-                ...vendors.map((v) => ({ value: v.id, label: v.name })),
+                { value: CLEAR, label: words.noContact },
+                ...contacts.map((c) => ({ value: c.id, label: c.name })),
               ]}
-              value={form.vendor_id}
+              value={form.contact_id}
               onChange={(event) => {
-                setForm({ ...form, vendor_id: event.target.value })
+                setForm({ ...form, contact_id: event.target.value })
                 setPreview(null)
               }}
             />
@@ -187,7 +219,7 @@ export function BulkCorrectionModal({
           </div>
           <TextInput
             label="Motivo"
-            hint="Queda en el historial de cada gasto."
+            hint={`Queda en el historial de cada ${words.singular}.`}
             required
             minLength={3}
             maxLength={500}
@@ -198,7 +230,7 @@ export function BulkCorrectionModal({
             <div className="space-y-3 rounded-lg border border-border bg-surface-2/40 p-3 text-sm">
               <p className="font-medium">Vista previa: todavía no se cambió nada.</p>
               <Summary result={preview} applied={false} />
-              <RejectedList items={rejected} />
+              <RejectedList items={rejected} fallback={words.singular} />
             </div>
           ) : null}
           {error ? <p className="text-sm text-neg">{error}</p> : null}
@@ -244,14 +276,14 @@ function Summary({ result, applied }: { result: BulkResult; applied: boolean }) 
   )
 }
 
-function RejectedList({ items }: { items: BulkItem[] }) {
+function RejectedList({ items, fallback }: { items: BulkItem[]; fallback: string }) {
   if (items.length === 0) return null
   return (
     <ul className="max-h-48 divide-y divide-border overflow-y-auto rounded-lg border border-border">
       {items.map((item) => (
         <li key={item.id} className="px-3 py-2 text-xs">
           <p className="font-medium text-ink">
-            {item.description ?? 'Gasto'}
+            {item.description ?? fallback.charAt(0).toUpperCase() + fallback.slice(1)}
             {item.date ? <span className="font-normal text-muted"> · {formatDate(item.date)}</span> : null}
             {item.amount ? <span className="figures font-normal text-muted"> · {formatMoney(item.amount)}</span> : null}
           </p>

@@ -786,12 +786,12 @@ export function OperationsPage({ config }: { config: Config }) {
               Asignar proyecto
             </Button>
           ) : null}
-          {canWrite && config.kind === 'expense' ? (
+          {canWrite ? (
             <Button variant="secondary" className="!px-2.5 !py-1 text-xs" onClick={() => setBulkOpen(true)}>
               Corregir en lote
             </Button>
           ) : null}
-          {config.kind === 'expense' && selection.allOnPage && total > selection.selected.size ? (
+          {selection.allOnPage && total > selection.selected.size ? (
             <Button
               variant="ghost"
               className="!px-2 !py-1 text-xs"
@@ -1096,20 +1096,19 @@ export function OperationsPage({ config }: { config: Config }) {
         ) : null}
       </Modal>
 
-      {config.kind === 'expense' ? (
-        <BulkCorrectionModal
-          open={bulkOpen}
-          ids={[...selection.selected]}
-          categories={categories ?? []}
-          vendors={contacts ?? []}
-          projects={projects ?? []}
-          onClose={() => setBulkOpen(false)}
-          onApplied={() => {
-            selection.clear()
-            invalidate()
-          }}
-        />
-      ) : null}
+      <BulkCorrectionModal
+        open={bulkOpen}
+        kind={config.kind}
+        ids={[...selection.selected]}
+        categories={categories ?? []}
+        contacts={contacts ?? []}
+        projects={projects ?? []}
+        onClose={() => setBulkOpen(false)}
+        onApplied={() => {
+          selection.clear()
+          invalidate()
+        }}
+      />
 
       <OperationDetailModal
         operation={detailFor ? (items.find((item) => item.id === detailFor.id) ?? detailFor) : null}
@@ -1124,7 +1123,7 @@ export function OperationsPage({ config }: { config: Config }) {
         onClose={() => setDetailFor(null)}
         onSaved={invalidate}
         customers={config.kind === 'income' ? (contacts ?? []) : undefined}
-        paidCorrections={config.kind === 'expense'}
+        paidCorrections
       />
 
       <JournalEntryModal

@@ -14,7 +14,7 @@ from app.models.financial_account import FinancialAccount
 from app.models.income import Income
 from app.models.project import Project
 from app.domains.periods.service import assert_month_open
-from app.services.accounting.rules import income_paid_entry
+from app.services.accounting.rules import income_paid_entry, income_reclassification_entry
 from app.services.taxes import resolve_treatment, split_total, with_treatment
 from app.services.change_log import record_change, snapshot
 from app.services.operation_dates import assert_not_future
@@ -294,7 +294,13 @@ def validate_money_account(db: Session, org_id: str, account_id: str | None) -> 
 
 
 # Un ingreso pendiente no tiene movimiento ni póliza: corregirlo no toca la
-# contabilidad. Ya cobrado o cancelado, sólo la etiqueta analítica es editable.
+# contabilidad. Una vez cobrado (R2·HU-02.d, igual que un gasto pagado), con el
+# mes abierto y un motivo se corrige lo que no mueve dinero: cliente, notas,
+# tratamiento de IVA y categoría (ésta con póliza de reclasificación). Monto,
+# fecha, concepto y cuenta exigen cancelar (reverso) y volver a registrar. La
+# referencia del cobro vive en el movimiento, no en el ingreso. El proyecto y
+# los datos para el CFDI no tocan el libro y se editan en cualquier estado.
+PAID_CORRECTABLE = ("category_id", "customer_id", "notes", "tax_treatment")
 PENDING_EDITABLE = (
     "date",
     "description",
@@ -304,27 +310,66 @@ PENDING_EDITABLE = (
     "customer_id",
     "financial_account_id",
     "notes",
+    "tax_treatment",
 )
 
 
-def update_income(db: Session, org_id: str, income: Income, changes: dict, user_id: str) -> Income:
+def _reclassify(db: Session, org_id: str, income: Income, old_category_id: str, user_id: str) -> None:
+    """La base del ingreso pasa de la cuenta de la categoría anterior a la
+    nueva, en la fecha del ingreso. Ligada al ingreso: si después se cancela,
+    su reverso también deshace la reclasificación."""
+    old = db.get(Category, old_category_id)
+    new = db.get(Category, income.category_id)
+    if old is None or new is None or old.account_code == new.account_code:
+        return
+    entry = income_reclassification_entry(
+        db,
+        org_id,
+        description=f"Reclasificación: {income.description} ({old.name} → {new.name})",
+        amount=Decimal(income.amount) - Decimal(income.tax_amount),
+        date=income.date,
+        from_account_code=old.account_code,
+        to_account_code=new.account_code,
+        source_id=income.id,
+        created_by=user_id,
+    )
+    tag_entry(entry, income.business_unit_id, income.fiscal_entity_id)
+
+
+def update_income(
+    db: Session, org_id: str, income: Income, changes: dict, user_id: str, reason: str | None = None
+) -> Income:
     """Aplica una edición y la deja en la bitácora con sus valores anteriores."""
-    locked = [field for field in changes if field in PENDING_EDITABLE]
-    if locked and income.status != "PENDING":
-        raise ValueError(
-            "Un ingreso cobrado o cancelado sólo admite cambiar el proyecto. "
-            "Para corregir otra cosa, cancélalo y regístralo de nuevo."
-        )
-    if "tax_treatment" in changes and not locked:
-        # Clasificar el IVA de lo ya cobrado no mueve el libro, pero sí cambia
-        # el reporte de IVA de ese mes: con el mes cerrado, no.
-        assert_month_open(db, org_id, income.date, "clasificar el IVA de este ingreso")
-    if locked:
-        # Pendiente no tiene póliza ni candado del motor: el mes cerrado se respeta aquí.
+    apply_income_update(db, org_id, income, changes, user_id, reason)
+    db.commit()
+    db.refresh(income)
+    return income
+
+
+def apply_income_update(
+    db: Session, org_id: str, income: Income, changes: dict, user_id: str, reason: str | None = None
+) -> Income:
+    """La edición sin commit: la usan la corrección individual y la masiva."""
+    reason = (reason or "").strip() or None
+    touched = [field for field in changes if field in PENDING_EDITABLE]
+    if income.status == "CANCELLED" and touched:
+        raise ValueError("Un ingreso cancelado sólo admite cambiar el proyecto.")
+    if income.status == "PAID" and touched:
+        locked = [field for field in touched if field not in PAID_CORRECTABLE]
+        if locked:
+            raise ValueError(
+                "De un ingreso cobrado se corrigen categoría, cliente, notas y tratamiento de IVA. "
+                "Para cambiar monto, fecha, concepto o cuenta, cancélalo y regístralo de nuevo."
+            )
+        if not reason or len(reason) < 3:
+            raise ValueError("Explica el motivo de la corrección: queda en el historial.")
+    if touched or "project_id" in changes:
+        # Sin póliza no hay candado del motor: el mes cerrado se respeta aquí.
         assert_month_open(db, org_id, income.date, "corregir este ingreso")
         if changes.get("date"):
             assert_month_open(db, org_id, changes["date"], "mover el ingreso a esa fecha")
     before = snapshot(income)
+    old_category_id = income.category_id
     if "project_id" in changes:
         validate_project(db, org_id, changes["project_id"])
         income.project_id = changes["project_id"]
@@ -358,10 +403,90 @@ def update_income(db: Session, org_id: str, income: Income, changes: dict, user_
         income.tax_rate = tax.tax_rate
         income.tax_amount = tax.tax_amount
     if "tax_treatment" in changes or changes.get("tax_rate") is not None:
+        # Sólo el tratamiento sin tasa (sin clasificar → exento, etc.) es un
+        # cambio sin efecto contable; uno que cambie el IVA exige tasa nueva.
         income.tax_treatment = resolve_treatment(
             income.tax_rate, changes.get("tax_treatment"), current=income.tax_treatment
         )
-    record_change(db, org_id, income, "UPDATE", user_id, before=before, after=snapshot(income))
-    db.commit()
-    db.refresh(income)
+    if income.status == "PAID" and income.category_id != old_category_id:
+        _reclassify(db, org_id, income, old_category_id, user_id)
+    record_change(db, org_id, income, "UPDATE", user_id, before=before, after=snapshot(income), reason=reason)
     return income
+
+
+# R2·HU-04.b: lo que se corrige de varios ingresos a la vez. Nada que mueva dinero.
+BULK_FIELDS = ("category_id", "tax_treatment", "customer_id", "project_id")
+BULK_MAX = 500
+
+
+def bulk_update_incomes(
+    db: Session,
+    org_id: str,
+    ids: list[str],
+    changes: dict,
+    user_id: str,
+    reason: str,
+    dry_run: bool,
+) -> dict:
+    """Aplica la misma corrección a varios ingresos, cada uno con las reglas
+    de la corrección individual (estado, mes cerrado, motivo, reclasificación).
+
+    Cada ingreso va en su propio punto de guardado: el que no pasa se informa
+    con su motivo y no detiene a los demás. Con `dry_run` todo se deshace al
+    final y la respuesta es la vista previa exacta de lo que pasaría.
+    """
+    unknown = [field for field in changes if field not in BULK_FIELDS]
+    if unknown:
+        raise ValueError("En lote sólo se corrigen categoría, tratamiento de IVA, cliente y proyecto.")
+    if not changes:
+        raise ValueError("Elige qué corregir.")
+    reason = (reason or "").strip()
+    if len(reason) < 3:
+        raise ValueError("Explica el motivo de la corrección: queda en el historial de cada ingreso.")
+    unique_ids = list(dict.fromkeys(ids))
+    if not unique_ids:
+        raise ValueError("Selecciona al menos un ingreso.")
+    if len(unique_ids) > BULK_MAX:
+        raise ValueError(f"Son {len(unique_ids)} ingresos; el máximo por lote es {BULK_MAX}.")
+
+    found = {
+        income.id: income
+        for income in db.query(Income)
+        .filter(Income.organization_id == org_id, Income.id.in_(unique_ids))
+        .all()
+    }
+    items: list[dict] = []
+    for income_id in unique_ids:
+        income = found.get(income_id)
+        if income is None:
+            items.append({"id": income_id, "outcome": "rejected", "detail": "El ingreso no existe."})
+            continue
+        row = {
+            "id": income.id,
+            "date": income.date,
+            "description": income.description,
+            "amount": income.amount,
+            "status": income.status,
+        }
+        savepoint = db.begin_nested()
+        try:
+            before = snapshot(income)
+            apply_income_update(db, org_id, income, dict(changes), user_id, reason)
+            changed = snapshot(income) != before
+            db.flush()
+        except ValueError as error:
+            savepoint.rollback()
+            items.append({**row, "outcome": "rejected", "detail": str(error)})
+            continue
+        if dry_run:
+            savepoint.rollback()
+        else:
+            savepoint.commit()
+        items.append({**row, "outcome": "updated" if changed else "unchanged", "detail": None})
+
+    if dry_run:
+        db.rollback()
+    else:
+        db.commit()
+    counts = {outcome: sum(1 for item in items if item["outcome"] == outcome) for outcome in ("updated", "unchanged", "rejected")}
+    return {"dry_run": dry_run, **counts, "items": items}

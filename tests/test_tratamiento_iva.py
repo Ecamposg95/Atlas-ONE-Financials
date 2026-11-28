@@ -187,10 +187,12 @@ def test_classifying_income_respects_the_closed_month(client):
         },
     ).json()
     assert client.patch(
-        f"/api/income/{income['id']}", headers=headers, json={"tax_treatment": "EXEMPT"}
+        f"/api/income/{income['id']}", headers=headers, json={"tax_treatment": "EXEMPT", "reason": "Estudio exento"}
     ).status_code == 200
     client.post("/api/periods/close", headers=headers, json={"year": LAST_MONTH.year, "month": LAST_MONTH.month})
-    closed = client.patch(f"/api/income/{income['id']}", headers=headers, json={"tax_treatment": "NOT_OBJECT"})
+    closed = client.patch(
+        f"/api/income/{income['id']}", headers=headers, json={"tax_treatment": "NOT_OBJECT", "reason": "Reclasificación"}
+    )
     assert closed.status_code == 400
 
 
