@@ -324,6 +324,7 @@ def test_import_settings_are_validated(client):
             "processor_account_id": None,
             "receivable_customer_id": None,
             "income_category_id": None,
+            "income_tax_treatment": "UNCLASSIFIED",
         }
     }
     bad = client.patch(
