@@ -195,6 +195,39 @@ def expense_reclassification_entry(
     )
 
 
+def income_reclassification_entry(
+    db: Session,
+    organization_id: str,
+    description: str,
+    amount: Decimal,
+    date: date_type,
+    from_account_code: str,
+    to_account_code: str,
+    source_id: str,
+    created_by: str | None = None,
+) -> JournalEntry:
+    """Corrección de la categoría de un ingreso ya cobrado (R2·HU-02.d): la base
+    pasa de una cuenta de ingreso a otra. No toca dinero ni IVA.
+
+    Cargo cuenta anterior / Abono cuenta nueva, con el ingreso como origen: su
+    reverso (si después se cancela) también la deshace.
+    """
+    return post_journal_entry(
+        db,
+        organization_id,
+        date=date,
+        description=description,
+        lines=[
+            LineSpec(from_account_code, debit=amount),
+            LineSpec(to_account_code, credit=amount),
+        ],
+        source_type="income",
+        source_id=source_id,
+        created_by=created_by,
+        kind="DIARIO",
+    )
+
+
 def receivable_created_entry(
     db: Session,
     organization_id: str,

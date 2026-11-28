@@ -161,19 +161,20 @@ def test_expense_xlsx_export_honors_the_category_filter(client):
     rows = _sheet(response)
     header, data, total = rows[0], rows[1:-1], rows[-1]
     assert header[:3] == ("Fecha", "Concepto", "Categoría")
-    assert header[9:12] == ("Subtotal", "IVA", "Total")
+    assert header[9:15] == ("Tratamiento IVA", "Subtotal", "IVA", "Retención ISR", "Retención IVA", "Total")
     assert {row[1] for row in data} == {"Renta de octubre", "Bodega de octubre"}
     assert all(row[2] == "Renta" for row in data)
     # Cifras de verdad, no texto.
     renta_row = next(row for row in data if row[1] == "Renta de octubre")
-    assert isinstance(renta_row[11], (int, float)) and renta_row[11] == 11600
-    assert renta_row[9] == 10000 and renta_row[10] == 1600
-    assert renta_row[12] == "Dueño"
+    assert isinstance(renta_row[14], (int, float)) and renta_row[14] == 11600
+    assert renta_row[9] == "Gravado"
+    assert renta_row[10] == 10000 and renta_row[11] == 1600
+    assert renta_row[15] == "Dueño"
     assert total[0] == "Total"
-    assert total[11] == 13920
+    assert total[14] == 13920
 
     workbook = load_workbook(io.BytesIO(response.content))
-    assert "$" in workbook.active.cell(row=2, column=12).number_format
+    assert "$" in workbook.active.cell(row=2, column=15).number_format
 
 
 def test_expense_csv_export(client):
@@ -242,7 +243,7 @@ def test_created_by_and_payment_method_filter_the_list(client):
     assert [i["description"] for i in cash["items"]] == ["De la capturista"]
 
     rows = _sheet(client.get("/api/expenses/export", headers=headers, params={"created_by": member_id}))
-    assert rows[1][12] == "Capturista"
+    assert rows[1][15] == "Capturista"
 
 
 def test_list_export_is_tenant_isolated(client):
@@ -286,7 +287,7 @@ def test_cancelled_rows_are_listed_but_not_summed(client):
     rows = _sheet(client.get("/api/expenses/export", headers=headers))
     assert {row[1] for row in rows[1:-1]} == {"Se queda", "Se cancela"}
     assert rows[-1][0] == "Total (sin cancelados)"
-    assert rows[-1][11] == 100
+    assert rows[-1][14] == 100
     only_cancelled = _sheet(
         client.get("/api/expenses/export", headers=headers, params={"status": "CANCELLED"})
     )
@@ -299,7 +300,7 @@ def test_income_and_movements_export(client):
     assert response.status_code == 200
     rows = _sheet(response)
     assert rows[1][1] == "Venta de prueba"
-    assert rows[1][11] == 11600
+    assert rows[1][14] == 11600
     assert rows[1][8] == "Cobrado"
 
     movements = _sheet(client.get("/api/transactions/export", headers=headers))
@@ -307,7 +308,7 @@ def test_income_and_movements_export(client):
     sale = next(row for row in movements[1:-1] if row[1] == "Venta de prueba")
     assert sale[2] == "Ingreso"
     assert sale[3] == "Ventas"
-    assert sale[12] == 11600
+    assert sale[15] == 11600
 
     ventas = next(
         c for c in client.get("/api/categories?kind=INCOME", headers=headers).json() if c["name"] == "Ventas"

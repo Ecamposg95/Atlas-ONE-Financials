@@ -74,6 +74,7 @@ FIELD_META: dict[str, tuple[str, str, type | None]] = {
     "attachment": ("Comprobante", "text", None),
     "tax_rate": ("Tasa de IVA", "rate", None),
     "tax_treatment": ("Tratamiento de IVA", "treatment", None),
+    "income_tax_treatment": ("Tratamiento de IVA de lo importado", "treatment", None),
     "retention_isr": ("ISR retenido", "money", None),
     "retention_iva": ("IVA retenido", "money", None),
     "legal_name": ("Razón social", "text", None),
@@ -126,6 +127,8 @@ def _special_labels(db: Session, org_id: str, entity_type: str, ids: set[str]) -
         return dict(db.query(User.id, User.name).filter(User.id.in_(ids)).all())
     if entity_type == "organization":
         return {entity_id: "Reglas de autorización" for entity_id in ids if entity_id == org_id}
+    if entity_type == "import_settings":
+        return {entity_id: "Importación de ventas de Toronja" for entity_id in ids if entity_id == org_id}
     if entity_type == "transfer":
         rows = (
             db.query(FinancialTransaction.transfer_group_id, FinancialTransaction.description)

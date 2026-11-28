@@ -2,7 +2,8 @@
  *
  *  El efectivo va solo a la caja de cada unidad; aquí se eligen el banco de las
  *  transferencias, el procesador de las tarjetas, la categoría de las ventas y
- *  el cliente de los adeudos. */
+ *  el cliente de los adeudos, y el tratamiento de IVA de las ventas (lo decide
+ *  contabilidad; sólo aplica a lo que se importe después). */
 
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -11,14 +12,21 @@ import { Button } from '@/components/ui/Button'
 import { SelectInput } from '@/components/ui/Field'
 import { Card } from '@/components/ui/Table'
 import { useAccounts, useCategories, useContacts } from '@/lib/hooks'
-import type { ImportSettings } from '@/types/api'
+import { TREATMENT_LABELS } from '@/lib/taxes'
+import type { ImportSettings, ToronjaTaxTreatment } from '@/types/api'
 
 const EMPTY = {
   bank_account_id: '',
   processor_account_id: '',
   receivable_customer_id: '',
   income_category_id: '',
+  income_tax_treatment: 'UNCLASSIFIED' as ToronjaTaxTreatment,
 }
+
+// Las ventas de Toronja se registran a tasa 0: sólo caben los tratamientos sin IVA.
+const TREATMENT_OPTIONS = (['UNCLASSIFIED', 'ZERO_RATED', 'EXEMPT', 'NOT_OBJECT'] as ToronjaTaxTreatment[]).map(
+  (value) => ({ value, label: TREATMENT_LABELS[value] }),
+)
 
 export function ImportSettingsCard() {
   const queryClient = useQueryClient()
@@ -42,6 +50,7 @@ export function ImportSettingsCard() {
       processor_account_id: toronja.processor_account_id ?? '',
       receivable_customer_id: toronja.receivable_customer_id ?? '',
       income_category_id: toronja.income_category_id ?? '',
+      income_tax_treatment: toronja.income_tax_treatment ?? 'UNCLASSIFIED',
     })
   }, [settings.data])
 
@@ -54,6 +63,7 @@ export function ImportSettingsCard() {
             processor_account_id: form.processor_account_id || null,
             receivable_customer_id: form.receivable_customer_id || null,
             income_category_id: form.income_category_id || null,
+            income_tax_treatment: form.income_tax_treatment,
           },
         })
       ).data,
@@ -120,6 +130,15 @@ export function ImportSettingsCard() {
           options={(customers ?? []).map((c) => ({ value: c.id, label: c.name }))}
           value={form.receivable_customer_id}
           onChange={(event) => setForm({ ...form, receivable_customer_id: event.target.value })}
+        />
+        <SelectInput
+          label="Tratamiento de IVA de las ventas importadas"
+          hint="Lo decide contabilidad. Lo ya importado se corrige desde Ingresos con «Corregir en lote»."
+          options={TREATMENT_OPTIONS}
+          value={form.income_tax_treatment}
+          onChange={(event) =>
+            setForm({ ...form, income_tax_treatment: event.target.value as ToronjaTaxTreatment })
+          }
         />
         {message ? <p className="text-sm text-pos">{message}</p> : null}
         {error ? <p className="text-sm text-neg">{error}</p> : null}

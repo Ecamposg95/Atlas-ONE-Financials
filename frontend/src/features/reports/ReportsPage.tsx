@@ -176,6 +176,7 @@ function DsoDelta({
 const EXPORT_REPORTS: Partial<Record<Tab, string>> = {
   pl: 'profit-loss',
   balance: 'balance-sheet',
+  iva: 'iva',
   cartera: 'aging',
 }
 

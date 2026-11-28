@@ -907,8 +907,12 @@ export interface ImportSettings {
     processor_account_id: string | null
     receivable_customer_id: string | null
     income_category_id: string | null
+    /** Tratamiento de IVA de las ventas importadas (tasa 0); lo decide contabilidad. */
+    income_tax_treatment: ToronjaTaxTreatment
   }
 }
+
+export type ToronjaTaxTreatment = Exclude<TaxTreatment, 'TAXED'>
 
 export type HistoryAction =
   | 'CREATE'

@@ -20,10 +20,11 @@ from sqlalchemy.orm import Session
 
 from app.domains.expenses.schemas import ExpenseCreate
 from app.domains.expenses.service import build_expense
-from app.domains.imports.schemas import DEFAULT_FIELDS, MAPPING_FIELDS
+from app.domains.imports.schemas import DEFAULT_FIELDS, DEFAULT_TORONJA_TAX_TREATMENT, MAPPING_FIELDS
 from app.domains.income.schemas import IncomeCreate
 from app.domains.income.service import build_income
 from app.services.operation_dates import company_today
+from app.services.taxes import resolve_treatment
 from app.domains.receivables.schemas import ReceivableCreate
 from app.domains.receivables.service import build_receivable
 from app.models.business_unit import BusinessUnit
@@ -34,7 +35,7 @@ from app.models.fiscal_entity import FiscalEntity
 from app.models.import_batch import IMPORT_KINDS, ImportBatch, ImportRow
 from app.models.organization import Organization
 from app.services.accounting.engine import ClosedPeriodError, _assert_period_open
-from app.services.change_log import change_source
+from app.services.change_log import change_source, record_change
 from app.services.dimensions import normalize_alias
 from app.services.imports.tabular import TabularFormatError, read_table
 from app.services.imports.toronja import ToronjaFormatError, parse_toronja
@@ -282,14 +283,18 @@ def _customer(db: Session, org_id: str, customer_id: str | None) -> Customer | N
 def get_import_settings(db: Session, org_id: str) -> dict:
     organization = db.get(Organization, org_id)
     settings = dict(organization.import_settings or {})
-    settings.setdefault("toronja", {})
+    toronja = dict(settings.get("toronja") or {})
+    if not toronja.get("income_tax_treatment"):
+        toronja["income_tax_treatment"] = DEFAULT_TORONJA_TAX_TREATMENT
+    settings["toronja"] = toronja
     return settings
 
 
-def update_import_settings(db: Session, org_id: str, toronja: dict | None) -> dict:
+def update_import_settings(db: Session, org_id: str, toronja: dict | None, user_id: str | None = None) -> dict:
     """Valida que cada id sea de la empresa y del tipo correcto antes de guardarlo."""
     organization = db.get(Organization, org_id)
     settings = dict(organization.import_settings or {})
+    previous_treatment = (settings.get("toronja") or {}).get("income_tax_treatment") or DEFAULT_TORONJA_TAX_TREATMENT
     if toronja is not None:
         current = dict(settings.get("toronja") or {})
         for key in ("bank_account_id", "processor_account_id"):
@@ -308,7 +313,23 @@ def update_import_settings(db: Session, org_id: str, toronja: dict | None) -> di
             if value and _category(db, org_id, value, "INCOME") is None:
                 raise ValueError("Esa categoría de ingreso no existe.")
             current["income_category_id"] = value or None
+        if "income_tax_treatment" in toronja:
+            # Las ventas de Toronja se registran a tasa 0: el tratamiento tiene que cuadrar con eso.
+            value = toronja["income_tax_treatment"] or DEFAULT_TORONJA_TAX_TREATMENT
+            current["income_tax_treatment"] = resolve_treatment(Decimal("0"), value)
         settings["toronja"] = current
+        # El tratamiento de IVA es una decisión fiscal: queda en la bitácora.
+        record_change(
+            db,
+            org_id,
+            organization,
+            "UPDATE",
+            user_id,
+            before={"income_tax_treatment": previous_treatment},
+            after={"income_tax_treatment": current.get("income_tax_treatment") or DEFAULT_TORONJA_TAX_TREATMENT},
+            entity_type="import_settings",
+            entity_id=org_id,
+        )
     organization.import_settings = settings
     db.commit()
     db.refresh(organization)
@@ -329,6 +350,7 @@ def _resolved_toronja_settings(db: Session, org_id: str) -> dict:
         "processor_account_id": processor.id if processor else None,
         "income_category_id": category.id if category else None,
         "receivable_customer_id": customer.id if customer else None,
+        "income_tax_treatment": raw.get("income_tax_treatment") or DEFAULT_TORONJA_TAX_TREATMENT,
     }
 
 
@@ -590,6 +612,9 @@ def _confirm_toronja(db: Session, org_id: str, batch: ImportBatch, rows: list[Im
     incomes, receivables = _toronja_groups(ok_rows)
     results: dict[str, list[dict]] = {row.id: [] for row in ok_rows}
     created = 0
+    settings = _resolved_toronja_settings(db, org_id)
+    # Lo decide contabilidad en Configuración → Importación; sólo aplica a lo que se importa de aquí en adelante.
+    tax_treatment = resolve_treatment(Decimal("0"), settings["income_tax_treatment"])
 
     for group in incomes.values():
         when = date_type.fromisoformat(group["date"])
@@ -599,6 +624,7 @@ def _confirm_toronja(db: Session, org_id: str, batch: ImportBatch, rows: list[Im
             description=f"Ventas Toronja · {group['unit_name']} · {group['label']} · {_plural(n, 'ticket', 'tickets')}",
             amount=_two(group["amount"]),
             tax_rate=Decimal("0"),
+            tax_treatment=tax_treatment,
             category_id=group["category_id"],
             business_unit_id=group["unit_id"],
             financial_account_id=group["account_id"],
@@ -614,7 +640,7 @@ def _confirm_toronja(db: Session, org_id: str, batch: ImportBatch, rows: list[Im
 
     customer_id = None
     if receivables:
-        customer_id = _ensure_toronja_customer(db, org_id, _resolved_toronja_settings(db, org_id)["receivable_customer_id"])
+        customer_id = _ensure_toronja_customer(db, org_id, settings["receivable_customer_id"])
     for group in receivables.values():
         when = date_type.fromisoformat(group["date"])
         n = len(group["rows"])

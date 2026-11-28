@@ -29,13 +29,18 @@ EXPORT_HEADERS = [
     "Proveedor/Cliente",
     "Forma de pago",
     "Estado",
+    # R2·HU-05.c: por qué lleva o no IVA, y lo retenido al proveedor. Los
+    # ingresos no tienen retenciones: sus celdas van vacías.
+    "Tratamiento IVA",
     "Subtotal",
     "IVA",
+    "Retención ISR",
+    "Retención IVA",
     "Total",
     "Registró",
     "Referencia",
 ]
-MONEY_COLUMNS = {9, 10, 11}
+MONEY_COLUMNS = {10, 11, 12, 13, 14}
 
 PAYMENT_METHOD_LABELS = {
     "EFECTIVO": "Efectivo",

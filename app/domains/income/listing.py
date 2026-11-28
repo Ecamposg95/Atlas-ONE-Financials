@@ -18,6 +18,7 @@ from app.models.income import Income
 from app.models.transaction import FinancialTransaction
 from app.models.user import User
 from app.services.listing import OperationFilters, name_map, payment_label
+from app.services.taxes import treatment_label
 
 STATUS_LABELS = {"PENDING": "Pendiente", "PAID": "Cobrado", "CANCELLED": "Cancelado"}
 
@@ -126,8 +127,11 @@ def income_export_rows(db: Session, org_id: str, query) -> list[list]:
                 customers.get(income.customer_id),
                 payment_label(method),
                 STATUS_LABELS.get(income.status, income.status),
+                treatment_label(income.tax_treatment),
                 Decimal(income.subtotal or 0),
                 Decimal(income.tax_amount or 0),
+                None,  # Sin retenciones en ingresos (R2·HU-05.b).
+                None,
                 Decimal(income.amount),
                 users.get(income.created_by),
                 reference,
