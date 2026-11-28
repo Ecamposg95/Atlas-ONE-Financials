@@ -26,6 +26,7 @@ from app.models.transaction import INFLOW_TYPES, FinancialTransaction
 from app.models.user import User
 from app.services.dimensions import transaction_filters
 from app.services.listing import EXPORT_HEADERS, name_map, payment_label
+from app.services.taxes import treatment_label
 
 STATUS_LABELS = {"ACTIVE": "Aplicado", "CANCELLED": "Cancelado"}
 
@@ -45,7 +46,7 @@ TYPE_LABELS = {
 # Los mismos encabezados de gastos e ingresos más el tipo: en movimientos
 # conviven entradas y salidas.
 TRANSACTION_HEADERS = [*EXPORT_HEADERS[:2], "Tipo", *EXPORT_HEADERS[2:]]
-TRANSACTION_MONEY_COLUMNS = {10, 11, 12}
+TRANSACTION_MONEY_COLUMNS = {11, 12, 13, 14, 15}
 TRANSACTION_STATUS_INDEX = 9
 
 
@@ -229,9 +230,15 @@ def transaction_export_rows(db: Session, org_id: str, query) -> list[list]:
             operation = incomes.get(movement.source_id)
             contact = customers.get(operation.customer_id) if operation else None
         # Sólo si el movimiento es la operación completa tiene sentido su desglose.
-        full = operation is not None and Decimal(operation.amount) == Decimal(movement.amount)
+        # Del banco sale el total menos lo retenido al proveedor (R2·HU-05).
+        retention_isr = Decimal(getattr(operation, "retention_isr", 0) or 0) if operation else Decimal("0")
+        retention_iva = Decimal(getattr(operation, "retention_iva", 0) or 0) if operation else Decimal("0")
+        full = operation is not None and Decimal(operation.amount) - retention_isr - retention_iva == Decimal(
+            movement.amount
+        )
         subtotal = sign * Decimal(operation.subtotal or 0) if full else None
         tax = sign * Decimal(operation.tax_amount or 0) if full else None
+        withheld = full and movement.source_type == "expense"
         rows.append(
             [
                 movement.date,
@@ -244,8 +251,12 @@ def transaction_export_rows(db: Session, org_id: str, query) -> list[list]:
                 contact,
                 payment_label(movement.payment_method),
                 STATUS_LABELS.get(movement.status, movement.status),
+                treatment_label(operation.tax_treatment) if operation else None,
                 subtotal,
                 tax,
+                # La retención reduce lo que sale: con signo contrario al movimiento.
+                -sign * retention_isr if withheld else None,
+                -sign * retention_iva if withheld else None,
                 sign * Decimal(movement.amount),
                 users.get(movement.created_by),
                 movement.reference,

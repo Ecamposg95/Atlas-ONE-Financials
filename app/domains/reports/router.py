@@ -155,7 +155,59 @@ def _export_table(
         headers = ["Cuenta", "Concepto", "Cargos", "Abonos"]
         return headers, rows, f"balanza-de-comprobacion-{end}", "Balanza", {2, 3}
 
+    if report == "iva":
+        return _vat_table(service.vat_report(db, org_id, start, end, **dims), start, end)
+
     raise HTTPException(status_code=404, detail="Ese reporte no se puede exportar.")
+
+
+def _vat_table(data: dict, start: date_type, end: date_type) -> tuple[list[str], list[list], str, str, set[int]]:
+    """R2·HU-05.d: el reporte de IVA como lo ve la pantalla. Resumen,
+    retenciones y la base de lo pagado y cobrado por tratamiento."""
+    from decimal import Decimal
+
+    from app.services.taxes import treatment_label
+
+    def blank(label: str = "") -> list:
+        return [label, "", None, None, None]
+
+    def amount(label: str, value) -> list:
+        return [label, "", None, None, value]
+
+    rows = [blank("RESUMEN")]
+    rows.append(amount("IVA que cobraste a tus clientes (trasladado)", data["vat_charged"]))
+    rows.append(amount("IVA que pagaste a proveedores (acreditable)", data["vat_creditable"]))
+    rows.append(amount("IVA neto del periodo (trasladado − acreditable)", data["difference"]))
+    rows.append(amount("IVA a pagar", data["to_pay"]))
+    rows.append(amount("IVA a favor", data["in_favor"]))
+    rows.append(amount("IVA por cobrar (todavía no se declara)", data["vat_pending_collection"]))
+    rows.append(amount("IVA por pagar (todavía no se declara)", data["vat_pending_payment"]))
+    rows.append(blank())
+    rows.append(blank("RETENCIONES A PROVEEDORES"))
+    rows.append(amount("ISR retenido", data["isr_withheld"]))
+    rows.append(amount("IVA retenido", data["vat_withheld"]))
+
+    for key, title in (("expenses", "GASTOS PAGADOS, POR IVA"), ("income", "INGRESOS COBRADOS, POR IVA")):
+        rows.append(blank())
+        rows.append(blank(title))
+        lines = data["by_treatment"][key]
+        for line in lines:
+            rate = f"{Decimal(line['rate']) * 100:.0f}%" if line["treatment"] == "TAXED" else ""
+            rows.append([treatment_label(line["treatment"]), rate, line["operations"], line["base"], line["tax"]])
+        rows.append(
+            [
+                "Total",
+                "",
+                sum(line["operations"] for line in lines),
+                sum((Decimal(line["base"]) for line in lines), Decimal("0")),
+                sum((Decimal(line["tax"]) for line in lines), Decimal("0")),
+            ]
+        )
+
+    rows.append(blank())
+    rows.append(["Operaciones sin IVA sin clasificar", "", data["unclassified_count"], None, None])
+    headers = ["Concepto", "Tasa", "Operaciones", "Base", "IVA"]
+    return headers, rows, f"reporte-iva-{start}-a-{end}", "IVA", {3, 4}
 
 
 @router.get("/{report}/{file_format}")

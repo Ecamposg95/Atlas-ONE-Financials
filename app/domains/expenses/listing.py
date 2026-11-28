@@ -13,6 +13,7 @@ from app.models.expense import Expense
 from app.models.financial_account import FinancialAccount
 from app.models.user import User
 from app.services.listing import OperationFilters, name_map, payment_label
+from app.services.taxes import treatment_label
 
 STATUS_LABELS = {"PENDING": "Pendiente", "PAID": "Pagado", "CANCELLED": "Cancelado"}
 
@@ -91,8 +92,11 @@ def expense_export_rows(db: Session, org_id: str, query) -> list[list]:
             vendors.get(expense.vendor_id),
             payment_label(expense.payment_method),
             STATUS_LABELS.get(expense.status, expense.status),
+            treatment_label(expense.tax_treatment),
             Decimal(expense.subtotal or 0),
             Decimal(expense.tax_amount or 0),
+            Decimal(expense.retention_isr or 0),
+            Decimal(expense.retention_iva or 0),
             Decimal(expense.amount),
             users.get(expense.created_by),
             expense.reference,

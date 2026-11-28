@@ -27,6 +27,21 @@ ALLOWED_RATES = (Decimal("0.16"), Decimal("0.08"), Decimal("0"))
 #                no un tratamiento; el reporte de IVA lo señala.
 TAX_TREATMENTS = ("TAXED", "ZERO_RATED", "EXEMPT", "NOT_OBJECT", "UNCLASSIFIED")
 UNTAXED_TREATMENTS = ("ZERO_RATED", "EXEMPT", "NOT_OBJECT", "UNCLASSIFIED")
+# Cómo se lee cada tratamiento en pantalla y en Excel (igual que
+# `TREATMENT_LABELS` de frontend/src/lib/taxes.ts).
+TREATMENT_LABELS = {
+    "TAXED": "Gravado",
+    "ZERO_RATED": "Tasa 0%",
+    "EXEMPT": "Exento",
+    "NOT_OBJECT": "No objeto de IVA",
+    "UNCLASSIFIED": "Sin clasificar",
+}
+
+
+def treatment_label(treatment: str | None) -> str | None:
+    if not treatment:
+        return None
+    return TREATMENT_LABELS.get(treatment, treatment)
 
 
 @dataclass(frozen=True)
