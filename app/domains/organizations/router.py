@@ -156,13 +156,14 @@ def update_import_settings(
     payload: ImportSettingsUpdate,
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
     _role: None = Depends(require_role((ROLE_OWNER, ROLE_ADMIN))),
 ):
     from app.domains.imports.service import update_import_settings as write_settings
 
     toronja = payload.toronja.model_dump(exclude_unset=True) if payload.toronja is not None else None
     try:
-        return ImportSettingsRead.model_validate(write_settings(db, org_id, toronja))
+        return ImportSettingsRead.model_validate(write_settings(db, org_id, toronja, user.id))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

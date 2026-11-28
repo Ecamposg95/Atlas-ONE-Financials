@@ -35,7 +35,7 @@ from app.models.fiscal_entity import FiscalEntity
 from app.models.import_batch import IMPORT_KINDS, ImportBatch, ImportRow
 from app.models.organization import Organization
 from app.services.accounting.engine import ClosedPeriodError, _assert_period_open
-from app.services.change_log import change_source
+from app.services.change_log import change_source, record_change
 from app.services.dimensions import normalize_alias
 from app.services.imports.tabular import TabularFormatError, read_table
 from app.services.imports.toronja import ToronjaFormatError, parse_toronja
@@ -290,10 +290,11 @@ def get_import_settings(db: Session, org_id: str) -> dict:
     return settings
 
 
-def update_import_settings(db: Session, org_id: str, toronja: dict | None) -> dict:
+def update_import_settings(db: Session, org_id: str, toronja: dict | None, user_id: str | None = None) -> dict:
     """Valida que cada id sea de la empresa y del tipo correcto antes de guardarlo."""
     organization = db.get(Organization, org_id)
     settings = dict(organization.import_settings or {})
+    previous_treatment = (settings.get("toronja") or {}).get("income_tax_treatment") or DEFAULT_TORONJA_TAX_TREATMENT
     if toronja is not None:
         current = dict(settings.get("toronja") or {})
         for key in ("bank_account_id", "processor_account_id"):
@@ -317,6 +318,18 @@ def update_import_settings(db: Session, org_id: str, toronja: dict | None) -> di
             value = toronja["income_tax_treatment"] or DEFAULT_TORONJA_TAX_TREATMENT
             current["income_tax_treatment"] = resolve_treatment(Decimal("0"), value)
         settings["toronja"] = current
+        # El tratamiento de IVA es una decisión fiscal: queda en la bitácora.
+        record_change(
+            db,
+            org_id,
+            organization,
+            "UPDATE",
+            user_id,
+            before={"income_tax_treatment": previous_treatment},
+            after={"income_tax_treatment": current.get("income_tax_treatment") or DEFAULT_TORONJA_TAX_TREATMENT},
+            entity_type="import_settings",
+            entity_id=org_id,
+        )
     organization.import_settings = settings
     db.commit()
     db.refresh(organization)

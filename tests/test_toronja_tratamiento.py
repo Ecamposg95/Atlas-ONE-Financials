@@ -77,3 +77,16 @@ def test_setting_does_not_touch_existing_incomes(client):
 
     after = {income["id"]: income["tax_treatment"] for income in _incomes(client, headers)}
     assert after == before
+
+
+def test_changing_the_treatment_is_logged(client):
+    ctx = _setup(client)
+    headers = ctx["headers"]
+    assert _set_treatment(client, headers, "EXEMPT").status_code == 200
+    # Repetir el mismo valor no ensucia la bitácora.
+    assert _set_treatment(client, headers, "EXEMPT").status_code == 200
+    events = client.get("/api/history", headers=headers, params={"entity_type": "import_settings"}).json()["items"]
+    assert len(events) == 1
+    assert events[0]["entity_label"] == "Importación de ventas de Toronja"
+    change = next(c for c in events[0]["changes"] if c["field"] == "income_tax_treatment")
+    assert (change["old"], change["new"], change["kind"]) == ("UNCLASSIFIED", "EXEMPT", "treatment")
