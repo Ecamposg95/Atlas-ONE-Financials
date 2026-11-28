@@ -57,9 +57,9 @@ Errores de cálculo que hacen que dos pantallas digan cosas distintas. Entregado
 | REQ-04.a | P1 | Validar fechas al capturar gastos, ingresos, traspasos, pagos y cobros. Propuesta: avisar y pedir confirmación si la fecha es futura (hoy solo las pólizas manuales la rechazan) | `{expenses,income,transactions,payables,receivables}/schemas.py` |
 | REQ-04.b | P1 | Filtro o aviso "fecha futura" para revisar las 4 operaciones que ya existen | listados de operaciones |
 
-### Lote B · Clasificar lo que ya está capturado
+### Lote B · Clasificar lo que ya está capturado — **Hecho (#44)**
 
-Hoy hay 676 operaciones sin clasificar. El lote de gastos ya existe; faltan ingresos, que son la mitad.
+Entregado el 28-nov: un ingreso cobrado corrige categoría (con póliza de reclasificación), cliente, notas y tratamiento de IVA con motivo y mes abierto; Ingresos tiene «Corregir en lote» con vista previa, hasta 500; el Excel de gastos, ingresos y movimientos lleva tratamiento y retenciones; el reporte de IVA se descarga; el tratamiento de IVA de lo que se importa de Toronja se configura (queda sin clasificar hasta que Jessica decida) y su cambio queda en la bitácora. Ingresos no tiene campo de referencia, así que no se corrige.
 
 | Tarea | Prior. | Tam. | Qué | Dónde |
 |---|---|---|---|---|
@@ -115,7 +115,7 @@ Agrupado por quién lo destraba, para llevarlo a una sola reunión con cada uno.
 
 | Tarea | Prior. | Tam. | Qué se necesita de ella |
 |---|---|---|---|
-| HU-05.e | P0 | — | Clasificar los 313 gastos y 363 ingresos sin clasificar (con HU-04.b se hace en lote) |
+| HU-05.e | P0 | — | Clasificar los 313 gastos y 363 ingresos sin clasificar: ya se puede en lote en Gastos e Ingresos (filtro «IVA: sin clasificar» → seleccionar los que coinciden → Corregir en lote) |
 | REQ-05.b | P1 | S | Qué tratamiento de IVA llevan las ventas de Toronja (¿servicios médicos exentos?) |
 | HU-05.b | P1 | L | Cuentas y pólizas para retenciones en ingresos (lo que el cliente nos retiene) y en cuentas por pagar. En por pagar las columnas ya existen sin usarse |
 | HU-02.c | P1 | M | Cómo reclasificar la sucursal de un gasto pagado (la póliza lleva una sola unidad) |
@@ -187,6 +187,7 @@ Todo en producción el 27-nov-2026. Falta la validación funcional con La Fe (cr
 | HU-04 · Corrección masiva | #40 | Gastos: categoría, IVA, proveedor y proyecto en lote, hasta 500, con vista previa y resultado por gasto |
 | HU-20 · Totales | #41 | Por pagar y Por cobrar suman todo lo filtrado; Gastos e Ingresos suman sin cancelados; la selección suma entre páginas |
 | Lote A · Cifras confiables (HU-09.b, HU-12.a, HU-10.b, REQ-04) | #43 | Vencido con la fecha de la empresa; apertura en la fecha de corte; categorías sin IVA; sin fechas futuras en lo pagado y aviso de las existentes |
+| Lote B · Clasificar lo capturado (HU-02.d, HU-04.b, HU-05.c, HU-05.d, REQ-05.a) | #44 | Corregir ingresos cobrados con motivo y en lote; tratamiento y retenciones en Excel; reporte de IVA exportable; tratamiento de Toronja configurable |
 | HU-21 · Búsqueda | #41 | Búsqueda siempre visible en Gastos e Ingresos; Ctrl K encuentra operaciones, cuentas y contactos por concepto, referencia, RFC o monto |
 
 ---
