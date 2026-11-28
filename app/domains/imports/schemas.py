@@ -68,15 +68,27 @@ class MappingRequest(BaseModel):
     defaults: dict[str, str | None] = Field(default_factory=dict)
 
 
+# Tratamiento de IVA de las ventas importadas de Toronja: se registran a tasa 0,
+# así que sólo caben los tratamientos sin IVA. Lo decide contabilidad; mientras
+# no lo haga, quedan sin clasificar.
+ToronjaTaxTreatment = Literal["UNCLASSIFIED", "ZERO_RATED", "EXEMPT", "NOT_OBJECT"]
+DEFAULT_TORONJA_TAX_TREATMENT = "UNCLASSIFIED"
+
+
 class ToronjaSettings(BaseModel):
     bank_account_id: str | None = None
     processor_account_id: str | None = None
     receivable_customer_id: str | None = None
     income_category_id: str | None = None
+    income_tax_treatment: ToronjaTaxTreatment | None = None
+
+
+class ToronjaSettingsRead(ToronjaSettings):
+    income_tax_treatment: ToronjaTaxTreatment = DEFAULT_TORONJA_TAX_TREATMENT
 
 
 class ImportSettingsRead(BaseModel):
-    toronja: ToronjaSettings = Field(default_factory=ToronjaSettings)
+    toronja: ToronjaSettingsRead = Field(default_factory=ToronjaSettingsRead)
 
 
 class ImportSettingsUpdate(BaseModel):
