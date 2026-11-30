@@ -514,7 +514,22 @@ export interface Transaction extends Dimensioned {
   created_at: string
 }
 
+/** HU-10.a · Periodo de las cifras de periodo del resumen. */
+export type DashboardPeriodPreset = 'this_month' | 'last_month' | 'quarter' | 'year' | 'custom'
+
+export interface DashboardPeriod {
+  preset: DashboardPeriodPreset
+  start: string
+  end: string
+  days: number
+  /** Periodo contra el que se compara (misma duración, ver backend). */
+  previous_start: string
+  previous_end: string
+}
+
 export interface DashboardSummary {
+  /** Las cifras `monthly_*`, `previous_*` y `expense_categories` son de este periodo. */
+  period: DashboardPeriod
   cash: number
   /** Por recibir de procesadores de pago: cobrado con tarjeta, aún no depositado. */
   in_transit_total: number
@@ -525,6 +540,7 @@ export interface DashboardSummary {
   previous_revenue: number
   previous_expenses: number
   previous_profit: number
+  previous_period_end?: string
   receivables: number
   overdue_receivables: number
   payables: number
@@ -833,7 +849,49 @@ export interface CashProjection {
   expected_outflows: number
   projected_cash: number
   shortfall_date: string | null
-  points: { date: string; balance: number; change: number; description?: string }[]
+  /** Sólo lo registrado: saldos, cuentas por cobrar y por pagar. */
+  points: CashProjectionPoint[]
+  registered: {
+    opening_cash: number
+    inflows: number
+    outflows: number
+    projected_cash: number
+    shortfall_date: string | null
+  }
+  /** R1·HU-22.a · Lo que aún no está registrado; nunca se suma a lo disponible. */
+  assumptions: {
+    items: CashProjectionAssumption[]
+    inflows: number
+    outflows: number
+    net: number
+    projected_cash_with_assumptions: number
+    shortfall_date_with_assumptions: string | null
+    points: { date: string; balance: number }[]
+    explanation: string
+  }
+}
+
+export type ProjectionBasis = 'registered' | 'assumption'
+
+export interface CashProjectionPoint {
+  date: string
+  balance: number
+  change: number
+  description?: string
+  basis: ProjectionBasis
+  source: 'opening' | 'receivable' | 'payable'
+  source_id?: string
+}
+
+export interface CashProjectionAssumption {
+  date: string
+  change: number
+  cumulative: number
+  description: string
+  basis: 'assumption'
+  source: 'recurring'
+  source_id: string
+  assumption: string
 }
 
 export interface Membership {
@@ -1143,7 +1201,7 @@ export interface DashboardBranchRow {
   sales: string
   share: string
   delta_pct: string | null
-  delta_basis: 'previous_year' | 'avg_3m' | null
+  delta_basis: 'previous_year' | 'avg_3m' | 'previous_period' | null
   sparkline: { date: string; value: string }[]
   cut: BranchCutStatus
 }
@@ -1152,9 +1210,13 @@ export interface DashboardBranches {
   month: string | null
   origin: 'live' | 'historical'
   rows: DashboardBranchRow[]
+  /** Con un periodo elegido, las ventas son de `start` a `end` (y `month` es null). */
+  start?: string | null
+  end?: string | null
 }
 
 export interface DashboardToday {
+  period: DashboardPeriod
   money: DashboardMoney
   week: DashboardWeek
   approvals: DashboardApprovals

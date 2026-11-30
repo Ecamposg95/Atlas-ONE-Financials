@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.core.company_date import local_date
 from app.domains.analytics.series import sales_by_unit_day
+from app.domains.dashboard.period import Period, resolve_period
 from app.models.agent import AgentProposal
 from app.models.business_unit import BusinessUnit
 from app.models.cash_cut import CashCut
@@ -276,20 +277,30 @@ def today(
     business_unit_id: str | None,
     fiscal_entity_id: str | None,
     today: date | None = None,
+    period: Period | None = None,
 ) -> dict:
     organization = db.get(Organization, organization_id)
     today = today or local_today(organization)
+    period = period or resolve_period(today)
     money = money_panel(db, organization, business_unit_id, today)
     # Quien elige una semana ve esa semana; si no, la anticipación de la empresa.
     lead_days = None if week_of else organization.due_soon_days
     week = week_panel(
         db, organization, week_of or today, money["total"], business_unit_id, fiscal_entity_id, lead_days
     )
+    # Dinero, semana y autorizaciones son una foto de hoy; las ventas por
+    # sucursal son de periodo (HU-10.a). Sin periodo elegido, el mes en curso
+    # con sus reglas de siempre (respaldo histórico, comparación anual).
+    if period.is_default:
+        branches = branches_panel(db, organization, today, business_unit_id, fiscal_entity_id)
+    else:
+        branches = branches_panel_range(db, organization, today, period, business_unit_id, fiscal_entity_id)
     return {
+        "period": period.as_dict(),
         "money": money,
         "week": week,
         "approvals": approvals_panel(db, organization_id, membership),
-        "branches": branches_panel(db, organization, today, business_unit_id, fiscal_entity_id),
+        "branches": branches,
     }
 
 
@@ -381,6 +392,18 @@ def _cut_status(db: Session, organization: Organization, units: list[BusinessUni
     return status
 
 
+def _sparkline(daily: dict, unit_id: str, window_start: date, yesterday: date) -> list[dict]:
+    """Venta diaria de los últimos 30 días, desde el primer día con dato."""
+    days_with_data = sorted(day for (unit, day) in daily if unit == unit_id and window_start <= day <= yesterday)
+    sparkline = []
+    if days_with_data:
+        cursor = days_with_data[0]
+        while cursor <= yesterday:
+            sparkline.append({"date": cursor, "value": _money(daily.get((unit_id, cursor), Decimal("0")))})
+            cursor += timedelta(days=1)
+    return sparkline
+
+
 def branches_panel(
     db: Session,
     organization: Organization,
@@ -453,13 +476,7 @@ def branches_panel(
     result = []
     for row in rows:
         unit = row["unit"]
-        days_with_data = sorted(day for (unit_id, day) in daily if unit_id == unit.id and window_start <= day <= yesterday)
-        sparkline = []
-        if days_with_data:
-            cursor = days_with_data[0]
-            while cursor <= yesterday:
-                sparkline.append({"date": cursor, "value": _money(daily.get((unit.id, cursor), Decimal("0")))})
-                cursor += timedelta(days=1)
+        sparkline = _sparkline(daily, unit.id, window_start, yesterday)
         result.append(
             {
                 "business_unit_id": unit.id,
@@ -474,3 +491,79 @@ def branches_panel(
         )
     return {"month": ref_month, "origin": origin, "rows": result}
 
+
+
+def _same_days_last_year(day: date) -> date:
+    try:
+        return day.replace(year=day.year - 1)
+    except ValueError:  # 29 de febrero
+        return day.replace(year=day.year - 1, day=28)
+
+
+def branches_panel_range(
+    db: Session,
+    organization: Organization,
+    today: date,
+    period: Period,
+    business_unit_id: str | None,
+    fiscal_entity_id: str | None,
+) -> dict:
+    """Ventas por sucursal en un periodo elegido (HU-10.a).
+
+    La comparación es contra los mismos días del año anterior si hay dato; si
+    no, contra el periodo anterior de la misma duración. El punto (corte de
+    ayer) y la mini-gráfica (últimos 30 días) siguen siendo de hoy."""
+    query = db.query(BusinessUnit).filter(BusinessUnit.organization_id == organization.id, BusinessUnit.active.is_(True))
+    if business_unit_id:
+        query = query.filter(BusinessUnit.id == business_unit_id)
+    units = query.order_by(BusinessUnit.sort_order, BusinessUnit.name).all()
+    base = {"month": None, "origin": "live", "start": period.start, "end": period.end}
+    if not units:
+        return {**base, "rows": []}
+
+    yesterday = today - timedelta(days=1)
+    window_start = yesterday - timedelta(days=29)
+    last_year = (_same_days_last_year(period.start), _same_days_last_year(period.end))
+    first = min(last_year[0], period.previous_start, window_start)
+    last = max(period.end, yesterday)
+    daily = sales_by_unit_day(db, organization.id, organization.opening_date, first, last, fiscal_entity_id)
+
+    def total(unit_id: str, start: date, end: date) -> Decimal | None:
+        values = [amount for (unit, day), amount in daily.items() if unit == unit_id and start <= day <= end]
+        return sum(values, Decimal("0")) if values else None
+
+    # Si algo del periodo viene del histórico importado (antes del corte), se dice.
+    opening = organization.opening_date
+    origin = "historical" if opening and period.start < opening else "live"
+
+    rows = []
+    for unit in units:
+        sales = total(unit.id, period.start, period.end) or Decimal("0")
+        delta_pct = delta_basis = None
+        previous_year = total(unit.id, *last_year)
+        previous = total(unit.id, period.previous_start, period.previous_end)
+        if previous_year:
+            delta_pct, delta_basis = _pct(sales, previous_year), "previous_year"
+        elif previous:
+            delta_pct, delta_basis = _pct(sales, previous), "previous_period"
+        rows.append({"unit": unit, "sales": _money(sales), "delta_pct": delta_pct, "delta_basis": delta_basis})
+
+    rows.sort(key=lambda r: (-r["sales"], r["unit"].sort_order, r["unit"].name))
+    top = rows[0]["sales"] if rows and rows[0]["sales"] > 0 else None
+    cut_status = _cut_status(db, organization, units, yesterday)
+    result = []
+    for row in rows:
+        unit = row["unit"]
+        result.append(
+            {
+                "business_unit_id": unit.id,
+                "name": unit.name,
+                "sales": row["sales"],
+                "share": (row["sales"] / top).quantize(ZERO, rounding=ROUND_HALF_UP) if top else ZERO,
+                "delta_pct": row["delta_pct"],
+                "delta_basis": row["delta_basis"],
+                "sparkline": _sparkline(daily, unit.id, window_start, yesterday),
+                "cut": cut_status.get(unit.id, "NA"),
+            }
+        )
+    return {**base, "origin": origin, "rows": result}

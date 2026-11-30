@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
 import { formatMoney, formatMonthYear, formatWhole } from '@/lib/format'
 import type { BranchCutStatus, DashboardBranchRow, DashboardBranches } from '@/types/api'
+import { rangeLabel } from './period'
 import { useGrowOnce } from './useCountUp'
 
 const CUT: Record<BranchCutStatus, { label: string; className: string }> = {
@@ -39,11 +40,17 @@ function Delta({ row }: { row: DashboardBranchRow }) {
   return (
     <span
       className={`figures rounded px-1.5 py-0.5 text-[11.5px] font-medium ${tone}`}
-      title={row.delta_basis === 'avg_3m' ? 'Contra su promedio de los 3 meses previos' : 'Contra el mismo mes del año pasado'}
+      title={DELTA_TITLE[row.delta_basis ?? 'previous_year']}
     >
       {label}
     </span>
   )
+}
+
+const DELTA_TITLE: Record<NonNullable<DashboardBranchRow['delta_basis']>, string> = {
+  avg_3m: 'Contra su promedio de los 3 meses previos',
+  previous_year: 'Contra el mismo periodo del año pasado',
+  previous_period: 'Contra el periodo anterior de la misma duración',
 }
 
 function monthLabel(iso: string | null): string {
@@ -59,8 +66,14 @@ export function BranchesPanel({ branches, hasUnits }: { branches: DashboardBranc
   const top = rows[0]
   // El encabezado de Δ dice contra qué se compara cuando todas las filas coinciden.
   const bases = new Set(rows.map((row) => row.delta_basis).filter(Boolean))
-  const year = branches.month ? Number(branches.month.slice(0, 4)) : new Date().getFullYear()
-  const deltaHeader = bases.size === 1 ? (bases.has('avg_3m') ? 'vs prom. 3 m' : `vs ${year - 1}`) : 'Δ'
+  const reference = branches.month ?? branches.start ?? null
+  const year = reference ? Number(reference.slice(0, 4)) : new Date().getFullYear()
+  const deltaHeader =
+    bases.size === 1 ? (bases.has('avg_3m') ? 'vs prom. 3 m' : bases.has('previous_period') ? 'vs anterior' : `vs ${year - 1}`) : 'Δ'
+  // HU-10.a: con periodo elegido, las ventas son de ese rango; si no, del mes en curso.
+  const ranged = Boolean(branches.start && branches.end)
+  const periodText = ranged ? rangeLabel(branches.start as string, branches.end as string) : monthLabel(branches.month)
+  const salesHeader = ranged ? 'Ventas' : branches.month ? monthLabel(branches.month).split(' ')[0] : 'Mes'
 
   return (
     <section
@@ -71,7 +84,7 @@ export function BranchesPanel({ branches, hasUnits }: { branches: DashboardBranc
         <h2 className="text-[13px] font-medium text-ink-soft">Sucursales</h2>
         {anySales ? (
           <span className="text-xs text-muted">
-            {monthLabel(branches.month)}
+            {periodText}
             {branches.origin === 'historical' ? ' · histórico' : ''} · punto = corte de ayer
           </span>
         ) : null}
@@ -98,7 +111,7 @@ export function BranchesPanel({ branches, hasUnits }: { branches: DashboardBranc
           <thead>
             <tr className="text-left text-[11.5px] font-normal text-muted">
               <th className="px-1.5 py-1 font-normal">Sucursal</th>
-              <th className="w-[80px] px-1.5 py-1 text-right font-normal">{branches.month ? monthLabel(branches.month).split(' ')[0] : 'Mes'}</th>
+              <th className="w-[80px] px-1.5 py-1 text-right font-normal">{salesHeader}</th>
               <th className="w-[76px] whitespace-nowrap px-1.5 py-1 font-normal">{deltaHeader}</th>
               <th className="hidden w-[66px] px-1.5 py-1 font-normal lg:table-cell">30 días</th>
             </tr>
