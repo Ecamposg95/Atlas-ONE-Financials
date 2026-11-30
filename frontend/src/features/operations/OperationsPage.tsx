@@ -756,8 +756,20 @@ export function OperationsPage({ config }: { config: Config }) {
         ) : null}
       </PageHeader>
 
+      {/* Llega desde Inicio o del reporte de IVA: decir cómo resolverlo rápido. */}
+      {filters.tax_treatment === 'UNCLASSIFIED' && canWrite && items.length > 0 ? (
+        <div className="panel mb-4 border-accent/30 bg-accent-soft/40 px-4 py-3 text-sm text-ink-soft">
+          <span className="font-medium text-ink">Estas operaciones tienen el IVA sin clasificar.</span>{' '}
+          Para resolver varias a la vez, márcalas y usa «Corregir en lote» → Tratamiento de IVA.
+        </div>
+      ) : null}
+
       {isLoading ? (
-        <div className="h-48 animate-pulse rounded-xl bg-surface-2" />
+        <div className="space-y-2" aria-busy="true" aria-label="Cargando">
+          {[0, 1, 2, 3, 4].map((row) => (
+            <div key={row} className="h-12 animate-pulse rounded-panel bg-surface-2" />
+          ))}
+        </div>
       ) : items.length === 0 ? (
         hasFilters ? (
           <EmptyState

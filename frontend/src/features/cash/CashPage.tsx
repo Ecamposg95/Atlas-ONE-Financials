@@ -133,7 +133,11 @@ export function CashPage() {
       />
 
       {accountsLoading || todayLoading ? (
-        <div className="h-48 animate-pulse rounded-xl bg-surface-2" />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true" aria-label="Cargando">
+          {[0, 1, 2].map((card) => (
+            <div key={card} className="h-36 animate-pulse rounded-panel bg-surface-2" />
+          ))}
+        </div>
       ) : cashAccounts.length === 0 ? (
         <EmptyState
           title="Sin cajas de efectivo"
