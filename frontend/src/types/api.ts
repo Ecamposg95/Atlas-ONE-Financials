@@ -1078,6 +1078,23 @@ export interface DashboardToday {
   branches: DashboardBranches
 }
 
+/** `GET /dashboard/attention`: lo que pide atención hoy (sólo conteos). */
+export interface DashboardAttention {
+  /** «Hoy» en la zona de la empresa. */
+  today: string
+  payables: {
+    overdue_count: number
+    overdue_amount: string
+    upcoming_count: number
+    upcoming_amount: string
+    upcoming_days: number
+  }
+  unclassified: { income_count: number; expense_count: number }
+  future_dated: { income_count: number; expense_count: number }
+  open_months: { count: number; oldest: string | null }
+  can_close_months: boolean
+}
+
 export interface AnalyticsSeriesPoint {
   period: string
   value: string
