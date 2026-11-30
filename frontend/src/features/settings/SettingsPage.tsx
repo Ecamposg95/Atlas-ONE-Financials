@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/ui/PageHeader'
 import { Card } from '@/components/ui/Table'
 import { ApprovalsCard } from '@/features/settings/ApprovalsCard'
 import { AssistantCard } from '@/features/settings/AssistantCard'
+import { CategoriesCard } from '@/features/settings/CategoriesCard'
 import { DimensionsCard } from '@/features/settings/DimensionsCard'
 import { FiscalDataCard } from '@/features/settings/FiscalDataCard'
 import { HistoryCard } from '@/features/settings/HistoryCard'
@@ -98,6 +99,8 @@ export function SettingsPage() {
 
       <FiscalDataCard />
       {canAccounting ? <OpeningCard /> : null}
+      {/* Categorías: dueño, administrador y contador (cada una toca una cuenta contable). */}
+      {canAccounting ? <CategoriesCard /> : null}
       {/* Catálogos, importación, autorizaciones y llaves: el API los reserva
           al dueño y a los administradores. */}
       {canAdmin ? <DimensionsCard /> : null}

@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String
+from sqlalchemy import Column, Index, String
 
 from app.database import Base
 from app.models.mixins import AuditMixin, SoftDeleteMixin, TenantMixin, UUIDPKMixin
@@ -22,9 +22,21 @@ class _ReceptorColumns:
     default_cfdi_use = Column(String(4), nullable=True)  # c_UsoCFDI
 
 
+# R2·HU-18: "Particular" es persona física; "Empresa", persona moral. Nulo = sin
+# definir (clientes viejos sin RFC que diga cuál son).
+CUSTOMER_PERSON_TYPES = ("INDIVIDUAL", "COMPANY")
+
+
 class Customer(Base, UUIDPKMixin, TenantMixin, AuditMixin, SoftDeleteMixin, _ContactColumns, _ReceptorColumns):
     __tablename__ = "customers"
+
+    person_type = Column(String(12), nullable=True)
 
 
 class Vendor(Base, UUIDPKMixin, TenantMixin, AuditMixin, SoftDeleteMixin, _ContactColumns):
     __tablename__ = "vendors"
+    __table_args__ = (Index("ix_vendors_org_group", "organization_id", "group_name"),)
+
+    # R2·HU-08.b: grupo del proveedor ("Laboratorios de referencia"). Una
+    # etiqueta libre por empresa: no cambia cuentas ni pólizas, sólo agrupa.
+    group_name = Column(String(80), nullable=True)

@@ -84,7 +84,7 @@ Entregado el 28-nov: un ingreso cobrado corrige categoría (con póliza de recla
 | HU-09.d | P1 | S | Anticipación configurable para "por vencer" (hoy, la semana) |
 | HU-02.a | P1 | M | Revertir un solo pago de una cuenta por pagar (y un cobro de una por cobrar). Hoy la cancelación revierte la cuenta completa (`payables/service.py:239`, `reversals.py`) |
 
-### Lote E · Catálogos y edición
+### Lote E · Catálogos y edición — **Hecho (#47)**
 
 | Tarea | Prior. | Tam. | Qué |
 |---|---|---|---|
@@ -190,6 +190,7 @@ Todo en producción el 27-nov-2026. Falta la validación funcional con La Fe (cr
 | Lote B · Clasificar lo capturado (HU-02.d, HU-04.b, HU-05.c, HU-05.d, REQ-05.a) | #44 | Corregir ingresos cobrados con motivo y en lote; tratamiento y retenciones en Excel; reporte de IVA exportable; tratamiento de Toronja configurable |
 | Lote C · Efectivo de sucursales (HU-16.a, HU-16.b) | #45 | Gasto en efectivo propone Caja central; recordatorio de cajas sin entregar (Caja e Inicio); corte y entrega a caja central en un paso |
 | Lote D · Vencimientos (HU-09.c, HU-09.d, HU-02.a) + interfaz | #46 | Plazo en recurrentes; anticipación de "por vencer" configurable; revertir un solo pago o cobro; Inicio con «Lo que pide atención hoy», menú por trabajo con contadores y barra inferior en teléfono, confirmaciones al guardar; el cierre de mes ya no se permite el último día |
+| Lote E · Catálogos y edición (HU-15.a, HU-18.a, HU-19.a, HU-17.a, HU-08.a, HU-08.b) | #47 | Categorías desde Configuración con bitácora (cierra REQ-03.b); cliente Particular o Empresa; varios proveedores a la vez; grupos de proveedores y vista por grupo (Laboratorios de referencia); editar y eliminar proyectos; editar activos fijos y préstamos |
 | HU-21 · Búsqueda | #41 | Búsqueda siempre visible en Gastos e Ingresos; Ctrl K encuentra operaciones, cuentas y contactos por concepto, referencia, RFC o monto |
 
 ---

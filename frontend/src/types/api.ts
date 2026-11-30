@@ -281,6 +281,18 @@ export interface Category {
   kind: 'INCOME' | 'EXPENSE'
   account_code: string
   active: boolean
+  system?: boolean
+  /** Sólo en la lista completa (Configuración): ya tiene operaciones, su cuenta no se cambia. */
+  in_use?: boolean | null
+  /** La usa un módulo (comisiones, cortes): no se renombra ni se desactiva. */
+  module?: boolean | null
+}
+
+/** Cuenta contable donde puede registrarse una categoría. */
+export interface CategoryAccount {
+  code: string
+  name: string
+  default: boolean
 }
 
 export interface Contact {
@@ -298,6 +310,39 @@ export interface Contact {
   fiscal_postal_code?: string | null
   default_cfdi_use?: string | null
   fiscal_readiness?: FiscalReadiness
+  /** Sólo clientes (R2·HU-18.a): Particular o Empresa; null = sin definir. */
+  person_type?: PersonType | null
+  /** Sólo proveedores (R2·HU-08.b): grupo, p. ej. "Laboratorios de referencia". */
+  group_name?: string | null
+}
+
+export type PersonType = 'INDIVIDUAL' | 'COMPANY'
+
+export interface VendorGroup {
+  name: string
+  vendor_count: number
+}
+
+export interface VendorGroupLine {
+  vendor_id: string
+  name: string
+  active: boolean
+  expenses_total: string
+  expenses_count: number
+  payables_total: string
+  payables_count: number
+  payables_balance: string
+  total: string
+}
+
+export interface VendorGroupSummary {
+  group: string
+  start: string
+  end: string
+  business_unit_id: string | null
+  business_unit_name: string | null
+  items: VendorGroupLine[]
+  totals: Omit<VendorGroupLine, 'vendor_id' | 'name' | 'active'>
 }
 
 export type OperationStatus = 'PENDING' | 'PAID' | 'CANCELLED'
@@ -558,6 +603,15 @@ export interface ProjectRow {
   budget_used_pct: number | null
 }
 
+export interface ProjectUsage {
+  expenses: number
+  income: number
+  payables: number
+  receivables: number
+  recurring: number
+  total: number
+}
+
 export interface ProjectsResponse {
   items: ProjectRow[]
   total: number
@@ -585,6 +639,8 @@ export interface FixedAsset {
   book_value: string
   monthly_depreciation: string
   months_remaining: number
+  /** Por qué ya no se pueden corregir costo, fecha, vida útil o cuenta (null: sí se puede). */
+  financial_lock: string | null
 }
 
 export interface Loan {
@@ -603,6 +659,8 @@ export interface Loan {
   created_at: string
   monthly_payment: string
   paid_principal: string
+  /** Por qué ya no se pueden corregir monto, tasa, plazo, fecha o cuenta (null: sí se puede). */
+  financial_lock: string | null
 }
 
 export interface LoanScheduleRow {
@@ -985,6 +1043,9 @@ export type HistoryEntityType =
   | 'organization'
   | 'import_settings'
   | 'reminder_settings'
+  | 'project'
+  | 'fixed_asset'
+  | 'loan'
 
 export interface HistoryFieldChange {
   field: string

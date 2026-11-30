@@ -64,6 +64,7 @@ const NAVIGATE: Command[] = [
   { label: 'Por pagar', hint: 'Ir a', to: '/por-pagar', keywords: 'cxp deudas' },
   { label: 'Clientes', hint: 'Ir a', to: '/clientes' },
   { label: 'Proveedores', hint: 'Ir a', to: '/proveedores' },
+  { label: 'Gastos por grupo de proveedores', hint: 'Ir a', to: '/proveedores/grupos', keywords: 'laboratorios de referencia' },
   { label: 'Proyectos', hint: 'Ir a', to: '/proyectos', keywords: 'rentabilidad margen' },
   { label: 'Reportes', hint: 'Ir a', to: '/reportes', keywords: 'estados financieros' },
   { label: 'Cartera y antigüedad', hint: 'Ir a', to: '/reportes?vista=cartera', keywords: 'dso vencido aging' },

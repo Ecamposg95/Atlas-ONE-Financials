@@ -16,10 +16,28 @@ from sqlalchemy.orm import Session
 
 from app.core.company_date import organization_today
 from app.models.accounting import JournalEntry
+from app.models.contact import Vendor
 from app.models.fixed_asset import FixedAsset
-from app.services.accounting.engine import _quantize
+from app.services.accounting.engine import _quantize, assert_period_open
 from app.services.accounting.rules import depreciation_entry, fixed_asset_purchase_entry
-from app.services.transactions import account_ledger_code, record_transaction
+from app.services.change_log import record_change, snapshot
+from app.services.operation_dates import assert_not_future
+from app.services.reversals import live_source_entries, reverse_for_edit
+from app.services.transactions import account_ledger_code, get_locked_account, record_transaction
+
+# Datos que sólo describen el activo: se corrigen siempre.
+DESCRIPTIVE_FIELDS = ("name", "category", "vendor_id", "notes")
+# Datos que definen su contabilidad: sólo antes de depreciar, con motivo.
+FINANCIAL_FIELDS = (
+    "acquisition_date",
+    "cost",
+    "tax_amount",
+    "salvage_value",
+    "useful_life_months",
+    "financial_account_id",
+)
+# De éstos depende la póliza de compra: si cambian, se revierte y se reasienta.
+PURCHASE_FIELDS = ("acquisition_date", "cost", "tax_amount", "financial_account_id")
 
 
 def monthly_depreciation(asset: FixedAsset) -> Decimal:
@@ -85,38 +103,177 @@ def create_asset(
     )
     db.add(asset)
     db.flush()
+    _post_purchase(db, organization_id, asset, user_id)
+    record_change(db, organization_id, asset, "CREATE", user_id)
 
-    # Si se pagó, el dinero sale de una cuenta y la póliza lo refleja.
-    if financial_account_id:
-        record_transaction(
-            db,
-            organization_id=organization_id,
-            financial_account_id=financial_account_id,
-            transaction_type="EXPENSE",
-            amount=cost + tax_amount,
-            date=acquisition_date,
-            description=f"Compra de activo: {name}",
-            source_type="fixed_asset",
-            source_id=asset.id,
-            created_by=user_id,
+    db.commit()
+    db.refresh(asset)
+    return asset
+
+
+def _post_purchase(db: Session, organization_id: str, asset: FixedAsset, user_id: str | None) -> None:
+    """Si se pagó, el dinero sale de una cuenta y la póliza lo refleja."""
+    if not asset.financial_account_id:
+        return
+    cost = Decimal(asset.cost)
+    tax_amount = Decimal(asset.tax_amount or 0)
+    record_transaction(
+        db,
+        organization_id=organization_id,
+        financial_account_id=asset.financial_account_id,
+        transaction_type="EXPENSE",
+        amount=cost + tax_amount,
+        date=asset.acquisition_date,
+        description=f"Compra de activo: {asset.name}",
+        source_type="fixed_asset",
+        source_id=asset.id,
+        created_by=user_id,
+    )
+    fixed_asset_purchase_entry(
+        db,
+        organization_id,
+        description=f"Compra de activo: {asset.name}",
+        cost=cost,
+        date=asset.acquisition_date,
+        source_id=asset.id,
+        created_by=user_id,
+        cash_account_code=account_ledger_code(db, organization_id, asset.financial_account_id),
+        tax_amount=tax_amount,
+    )
+
+
+def has_depreciation(db: Session, organization_id: str, asset: FixedAsset) -> bool:
+    if Decimal(asset.accumulated_depreciation or 0) > 0:
+        return True
+    return (
+        db.query(JournalEntry.id)
+        .filter(
+            JournalEntry.organization_id == organization_id,
+            JournalEntry.source_type == "depreciation",
+            JournalEntry.source_id.like(f"{asset.id}:%"),
         )
-        cash_code = account_ledger_code(db, organization_id, financial_account_id)
-    else:
-        cash_code = None
+        .first()
+        is not None
+    )
 
-    if cash_code:
-        fixed_asset_purchase_entry(
+
+def financial_lock_reason(db: Session, organization_id: str, asset: FixedAsset) -> str | None:
+    """Por qué ya no se pueden corregir costo, fecha o vida útil. None si sí se puede."""
+    if asset.status != "ACTIVE":
+        return (
+            "Este activo ya está dado de baja: sólo se pueden corregir su nombre, "
+            "categoría, proveedor y notas."
+        )
+    if has_depreciation(db, organization_id, asset):
+        return (
+            "Ya tiene depreciación registrada: su costo, fecha, vida útil y cuenta ya no se "
+            "pueden cambiar. Da de baja el activo y vuelve a registrarlo."
+        )
+    return None
+
+
+def _normalize(field: str, value):
+    if field in ("cost", "tax_amount", "salvage_value") and value is not None:
+        return _quantize(Decimal(value))
+    if field == "name" and isinstance(value, str):
+        return value.strip()
+    return value
+
+
+def _differs(current, new) -> bool:
+    if isinstance(new, Decimal) and current is not None:
+        return Decimal(current) != new
+    return current != new
+
+
+def update_asset(
+    db: Session,
+    organization_id: str,
+    asset: FixedAsset,
+    changes: dict,
+    reason: str | None = None,
+    user_id: str | None = None,
+) -> FixedAsset:
+    """Corrige un activo (R2·HU-17.a).
+
+    Lo descriptivo se corrige siempre. Lo financiero sólo mientras no haya
+    depreciación, el mes de la compra siga abierto y haya un motivo: entonces
+    la póliza de compra y su movimiento se revierten (con la fecha original)
+    y se vuelven a asentar con los datos nuevos. Nunca se editan líneas.
+    """
+    changes = {
+        field: _normalize(field, value)
+        for field, value in changes.items()
+        if field in DESCRIPTIVE_FIELDS + FINANCIAL_FIELDS
+    }
+    # Sólo cuenta lo que de verdad cambia: mandar el mismo costo no es corregirlo.
+    changes = {field: value for field, value in changes.items() if _differs(getattr(asset, field), value)}
+    if "name" in changes and not changes["name"]:
+        raise ValueError("El activo necesita un nombre.")
+    if "category" in changes and not changes["category"]:
+        raise ValueError("Elige una categoría.")
+    if changes.get("vendor_id"):
+        exists = (
+            db.query(Vendor.id)
+            .filter(
+                Vendor.id == changes["vendor_id"],
+                Vendor.organization_id == organization_id,
+                Vendor.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if exists is None:
+            raise ValueError("Ese proveedor no existe en tu empresa.")
+
+    financial = [field for field in changes if field in FINANCIAL_FIELDS]
+    if financial:
+        blocked = financial_lock_reason(db, organization_id, asset)
+        if blocked:
+            raise ValueError(blocked)
+        if not (reason or "").strip():
+            raise ValueError("Explica el motivo del cambio: queda en la bitácora.")
+        for field in ("acquisition_date", "cost", "useful_life_months"):
+            if field in changes and changes[field] is None:
+                raise ValueError("El costo, la fecha de compra y la vida útil son obligatorios.")
+        for field in ("salvage_value", "tax_amount"):
+            if field in changes and changes[field] is None:
+                changes[field] = Decimal("0.00")
+        cost = changes.get("cost", Decimal(asset.cost))
+        salvage = changes.get("salvage_value", Decimal(asset.salvage_value))
+        if salvage >= cost:
+            raise ValueError("El valor de rescate debe ser menor al costo.")
+        if changes.get("financial_account_id"):
+            # Lanza ValueError si la cuenta no es de esta empresa o está inactiva.
+            get_locked_account(db, organization_id, changes["financial_account_id"])
+
+    before = snapshot(asset)
+    repost = any(field in changes for field in PURCHASE_FIELDS)
+    if repost:
+        # El mes de la compra original y el de la nueva fecha deben estar abiertos:
+        # el reverso va con la fecha original y la póliza nueva con la nueva.
+        for entry in live_source_entries(db, organization_id, "fixed_asset", asset.id):
+            assert_period_open(db, organization_id, entry.date)
+        new_account = changes.get("financial_account_id", asset.financial_account_id)
+        new_date = changes.get("acquisition_date", asset.acquisition_date)
+        if new_account:
+            assert_period_open(db, organization_id, new_date)
+            assert_not_future(db, organization_id, new_date, "Registra la compra el día que ocurra.")
+        reverse_for_edit(
             db,
             organization_id,
-            description=f"Compra de activo: {name}",
-            cost=cost,
-            date=acquisition_date,
+            source_type="fixed_asset",
             source_id=asset.id,
-            created_by=user_id,
-            cash_account_code=cash_code,
-            tax_amount=tax_amount,
+            description=f"Corrección de activo: {asset.name}",
+            user_id=user_id,
         )
 
+    for field, value in changes.items():
+        setattr(asset, field, value)
+    if repost:
+        db.flush()
+        _post_purchase(db, organization_id, asset, user_id)
+
+    record_change(db, organization_id, asset, "UPDATE", user_id, before=before, after=snapshot(asset), reason=reason)
     db.commit()
     db.refresh(asset)
     return asset
@@ -217,9 +374,11 @@ def dispose_asset(
     user_id: str | None = None,
 ) -> FixedAsset:
     """Da de baja el activo. No borra su historia: lo marca y deja de depreciar."""
+    before = snapshot(asset)
     asset.status = "DISPOSED"
     asset.disposed_at = disposed_at
     asset.cancelled_at = datetime.now(timezone.utc)
+    record_change(db, organization_id, asset, "CANCEL", user_id, before=before, after=snapshot(asset))
     db.commit()
     db.refresh(asset)
     return asset

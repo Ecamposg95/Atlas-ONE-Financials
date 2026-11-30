@@ -41,6 +41,14 @@ import {
   EMPTY_DIMENSIONS,
   dimensionParams,
 } from '@/components/ui/DimensionFields'
+import {
+  EMPTY_VENDOR_FILTER,
+  VendorFilterChips,
+  VendorFilterSelect,
+  vendorFilterFromUrl,
+  vendorFilterParams,
+  type VendorFilterValues,
+} from '@/components/ui/VendorFilter'
 import { formatDate, formatMoney, today } from '@/lib/format'
 import { useAccounts, useCategories, useContacts, useDimensions } from '@/lib/hooks'
 import { usePermissions } from '@/lib/permissions'
@@ -154,6 +162,16 @@ export function DebtsPage({ config }: { config: Config }) {
     setOffset(0)
   }
   const { hasUnits } = useDimensions()
+  // R2·HU-08: en Por pagar, varios proveedores a la vez y por grupo
+  // (`?proveedor=&grupo=` llega de la vista de grupos de proveedores).
+  const isPayables = config.kind === 'payables'
+  const [vendorFilter, setVendorFilterState] = useState<VendorFilterValues>(() =>
+    isPayables ? vendorFilterFromUrl(searchParams) : EMPTY_VENDOR_FILTER,
+  )
+  const setVendorFilter = (next: Partial<VendorFilterValues>) => {
+    setVendorFilterState({ ...vendorFilter, ...next })
+    setOffset(0)
+  }
 
   // El orden vive en la URL: una cartera ordenada se comparte tal cual.
   const sort = searchParams.get('orden') ?? ''
@@ -193,7 +211,7 @@ export function DebtsPage({ config }: { config: Config }) {
   const { data: contacts } = useContacts(config.contactResource)
 
   const { data, isLoading } = useQuery({
-    queryKey: [config.kind, statusFilter, search, sort, dimensions, offset],
+    queryKey: [config.kind, statusFilter, search, sort, dimensions, vendorFilter, offset],
     queryFn: async () =>
       (
         await api.get<Page<Debt>>(config.endpoint, {
@@ -201,6 +219,7 @@ export function DebtsPage({ config }: { config: Config }) {
             ...(statusFilter ? { status: statusFilter } : {}),
             ...(search ? { q: search } : {}),
             ...dimensionParams(dimensions),
+            ...vendorFilterParams(vendorFilter),
             ...(sort ? { sort } : {}),
             offset,
           },
@@ -420,6 +439,9 @@ export function DebtsPage({ config }: { config: Config }) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <DimensionFilterSelects value={dimensions} onChange={setDimensions} />
+            {isPayables ? (
+              <VendorFilterSelect value={vendorFilter} onChange={setVendorFilter} vendors={contacts} />
+            ) : null}
             <input
               type="search"
               placeholder="Buscar por concepto…"
@@ -432,9 +454,13 @@ export function DebtsPage({ config }: { config: Config }) {
             />
           </div>
         </div>
-        {dimensions.business_unit_id || dimensions.fiscal_entity_id ? (
+        {dimensions.business_unit_id ||
+        dimensions.fiscal_entity_id ||
+        vendorFilter.vendor_ids.length > 0 ||
+        vendorFilter.vendor_group ? (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <DimensionChips value={dimensions} onChange={setDimensions} />
+            <VendorFilterChips value={vendorFilter} onChange={setVendorFilter} vendors={contacts} />
           </div>
         ) : null}
       </PageHeader>

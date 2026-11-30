@@ -115,13 +115,41 @@ TRACKED_FIELDS: dict[str, tuple[str, ...]] = {
         "fiscal_regime",
         "fiscal_postal_code",
         "default_cfdi_use",
+        "person_type",
     ),
-    "vendor": ("name", "legal_name", "tax_id", "email", "phone", "notes", "status"),
+    "vendor": ("name", "legal_name", "tax_id", "email", "phone", "notes", "status", "group_name"),
     # Permiso de cada persona del equipo y su facultad de autorizar.
     "member": ("role", "can_authorize"),
     # Reglas de autorización de la empresa.
     "organization": ("approval_threshold", "member_capture_limit"),
     "transfer": ("amount", "date", "description", "from_account_id", "to_account_id"),
+    # Proyecto: una etiqueta. El monto acordado es su presupuesto.
+    "project": ("name", "code", "customer_id", "description", "budget", "start_date", "end_date", "status"),
+    "fixed_asset": (
+        "name",
+        "category",
+        "vendor_id",
+        "notes",
+        "acquisition_date",
+        "cost",
+        "tax_amount",
+        "salvage_value",
+        "useful_life_months",
+        "financial_account_id",
+        "status",
+    ),
+    "loan": (
+        "lender",
+        "description",
+        "notes",
+        "payment_day",
+        "principal",
+        "annual_rate",
+        "term_months",
+        "start_date",
+        "financial_account_id",
+        "status",
+    ),
 }
 
 # Al crear sólo importan los datos que identifican la operación.
@@ -131,8 +159,9 @@ CREATE_FIELDS: dict[str, tuple[str, ...]] = {
     "payable": ("amount", "date", "due_date", "description", "category_id", "vendor_id", "status"),
     "receivable": ("amount", "date", "due_date", "description", "category_id", "customer_id", "status"),
     "financial_account": ("name", "type", "opening_balance", "institution", "credit_limit"),
-    "customer": ("name", "legal_name", "tax_id"),
-    "vendor": ("name", "legal_name", "tax_id"),
+    "customer": ("name", "legal_name", "tax_id", "person_type"),
+    "vendor": ("name", "legal_name", "tax_id", "group_name"),
+    "project": ("name", "code", "customer_id", "budget", "start_date", "end_date"),
 }
 
 _TABLE_TO_TYPE = {
@@ -150,6 +179,9 @@ _TABLE_TO_TYPE = {
     "organizations": "organization",
     "period_locks": "period",
     "fiscal_year_locks": "fiscal_year",
+    "projects": "project",
+    "fixed_assets": "fixed_asset",
+    "loans": "loan",
 }
 
 _source: ContextVar[str] = ContextVar("change_source", default="web")

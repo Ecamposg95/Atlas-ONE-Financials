@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api, errorMessage } from '@/api/client'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -10,7 +10,8 @@ import { PageHeader } from '@/components/ui/PageHeader'
 import { Table } from '@/components/ui/Table'
 import { TableFooter } from '@/components/ui/Pagination'
 import { FiscalFields, ReadinessBadge, ReadinessPanel, type FiscalForm } from '@/features/fiscal/FiscalFields'
-import type { Contact, Page } from '@/types/api'
+import { useVendorGroups } from '@/components/ui/VendorFilter'
+import type { Contact, Page, PersonType } from '@/types/api'
 import { usePermissions } from '@/lib/permissions'
 
 interface Config {
@@ -50,11 +51,63 @@ const EMPTY_FORM = {
   fiscal_regime: '',
   fiscal_postal_code: '',
   default_cfdi_use: '',
+  person_type: '' as PersonType | '',
+  group_name: '',
 }
 
 type ContactForm = typeof EMPTY_FORM
 
-const FISCAL_KEYS = ['fiscal_regime', 'fiscal_postal_code', 'default_cfdi_use'] as const
+/** Sólo de clientes: receptor de CFDI y tipo (R2·HU-18.a). */
+const CUSTOMER_KEYS = ['fiscal_regime', 'fiscal_postal_code', 'default_cfdi_use', 'person_type'] as const
+/** Sólo de proveedores: grupo (R2·HU-08.b). */
+const VENDOR_KEYS = ['group_name'] as const
+
+export const PERSON_TYPE_LABELS: Record<PersonType, string> = {
+  INDIVIDUAL: 'Particular',
+  COMPANY: 'Empresa',
+}
+
+const PERSON_TYPE_OPTIONS: { value: PersonType; title: string; detail: string }[] = [
+  { value: 'INDIVIDUAL', title: 'Particular', detail: 'Una persona (persona física)' },
+  { value: 'COMPANY', title: 'Empresa', detail: 'Una sociedad (persona moral)' },
+]
+
+/** "¿Particular o empresa?": se elige antes del nombre porque cambia qué datos fiscales se piden. */
+function PersonTypeChoice({
+  value,
+  onChange,
+}: {
+  value: PersonType | ''
+  onChange: (value: PersonType) => void
+}) {
+  return (
+    <fieldset className="space-y-1">
+      <legend className="mb-1 block text-[11px] font-semibold tracking-wide text-muted">
+        ¿Es un particular o una empresa?
+      </legend>
+      <div className="grid grid-cols-2 gap-2" role="radiogroup">
+        {PERSON_TYPE_OPTIONS.map((option) => {
+          const checked = value === option.value
+          return (
+            <button
+              key={option.value}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              onClick={() => onChange(option.value)}
+              className={`rounded-panel border px-3 py-2.5 text-left transition-colors ${
+                checked ? 'border-accent bg-accent-soft' : 'border-border bg-surface hover:bg-surface-2'
+              }`}
+            >
+              <span className="block text-sm font-semibold">{option.title}</span>
+              <span className="block text-xs text-muted">{option.detail}</span>
+            </button>
+          )
+        })}
+      </div>
+    </fieldset>
+  )
+}
 
 function formFrom(contact: Contact): ContactForm {
   return {
@@ -67,6 +120,8 @@ function formFrom(contact: Contact): ContactForm {
     fiscal_regime: contact.fiscal_regime ?? '',
     fiscal_postal_code: contact.fiscal_postal_code ?? '',
     default_cfdi_use: contact.default_cfdi_use ?? '',
+    person_type: contact.person_type ?? '',
+    group_name: contact.group_name ?? '',
   }
 }
 
@@ -82,6 +137,10 @@ export function ContactsPage({ config }: { config: Config }) {
   const [editing, setEditing] = useState<Contact | null>(null)
   const [error, setError] = useState<string | null>(null)
   const isCustomer = config.resource === 'customers'
+  const { data: groups } = useVendorGroups()
+  const vendorGroups = isCustomer ? [] : (groups ?? [])
+  // Alta de cliente: primero el tipo; el resto del formulario aparece al elegirlo.
+  const choosingType = isCustomer && !editing && !form.person_type
 
   const { data, isLoading } = useQuery({
     queryKey: [config.resource, search, offset],
@@ -95,9 +154,8 @@ export function ContactsPage({ config }: { config: Config }) {
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      const entries = Object.entries(form).filter(
-        ([key]) => isCustomer || !(FISCAL_KEYS as readonly string[]).includes(key),
-      )
+      const foreign: readonly string[] = isCustomer ? VENDOR_KEYS : CUSTOMER_KEYS
+      const entries = Object.entries(form).filter(([key]) => !foreign.includes(key))
       if (editing) {
         // Sólo lo que cambió (un RFC viejo mal capturado no bloquea editar el teléfono);
         // lo vacío viaja como null para poder borrar un dato.
@@ -144,7 +202,20 @@ export function ContactsPage({ config }: { config: Config }) {
       <PageHeader
         title={config.title}
         description={config.description}
-        actions={canWrite ? <Button onClick={() => setModalOpen(true)}>+ {config.singular}</Button> : undefined}
+        actions={
+          <>
+            {/* R2·HU-08.b: lo gastado con cada proveedor de un grupo ("Laboratorios de referencia"). */}
+            {vendorGroups.length > 0 ? (
+              <Link
+                to="/proveedores/grupos"
+                className="rounded-lg border border-border bg-surface px-3 py-2 text-sm font-medium hover:bg-surface-2"
+              >
+                Gastos por grupo
+              </Link>
+            ) : null}
+            {canWrite ? <Button onClick={() => setModalOpen(true)}>+ {config.singular}</Button> : null}
+          </>
+        }
       >
         <input
           type="search"
@@ -172,7 +243,11 @@ export function ContactsPage({ config }: { config: Config }) {
         />
       ) : (
         <Table
-          headers={isCustomer ? ['Nombre', 'RFC', 'Correo', 'Teléfono', 'Datos fiscales'] : ['Nombre', 'RFC', 'Correo', 'Teléfono']}
+          headers={
+            isCustomer
+              ? ['Nombre', 'Tipo', 'RFC', 'Correo', 'Teléfono', 'Datos fiscales']
+              : ['Nombre', 'Grupo', 'RFC', 'Correo', 'Teléfono']
+          }
           footer={<TableFooter page={data!} onOffsetChange={setOffset} noun={config.title.toLowerCase()} />}
         >
           {items.map((contact) => (
@@ -185,6 +260,13 @@ export function ContactsPage({ config }: { config: Config }) {
               <td className="px-4 py-2.5">
                 <div className="font-medium">{contact.name}</div>
                 {contact.legal_name ? <div className="text-xs text-muted">{contact.legal_name}</div> : null}
+              </td>
+              <td className="px-4 py-2.5 text-muted">
+                {isCustomer
+                  ? contact.person_type
+                    ? PERSON_TYPE_LABELS[contact.person_type]
+                    : 'Sin definir'
+                  : (contact.group_name ?? '—')}
               </td>
               <td className="px-4 py-2.5 text-muted">{contact.tax_id ?? '—'}</td>
               <td className="px-4 py-2.5 text-muted">{contact.email ?? '—'}</td>
@@ -211,65 +293,99 @@ export function ContactsPage({ config }: { config: Config }) {
           }}
           className="space-y-4"
         >
-          <TextInput
-            label="Nombre"
-            required
-            autoFocus
-            value={form.name}
-            onChange={(event) => setForm({ ...form, name: event.target.value })}
-          />
-          {isCustomer ? null : (
-            <div className="grid grid-cols-2 gap-4">
-              <TextInput
-                label="Razón social (opcional)"
-                value={form.legal_name}
-                onChange={(event) => setForm({ ...form, legal_name: event.target.value })}
-              />
-              <TextInput
-                label="RFC (opcional)"
-                value={form.tax_id}
-                onChange={(event) => setForm({ ...form, tax_id: event.target.value })}
-              />
-            </div>
-          )}
-          <div className="grid grid-cols-2 gap-4">
-            <TextInput
-              label="Correo (opcional)"
-              type="email"
-              value={form.email}
-              onChange={(event) => setForm({ ...form, email: event.target.value })}
-            />
-            <TextInput
-              label="Teléfono (opcional)"
-              value={form.phone}
-              onChange={(event) => setForm({ ...form, phone: event.target.value })}
-            />
-          </div>
-          <TextInput
-            label="Notas (opcional)"
-            value={form.notes}
-            onChange={(event) => setForm({ ...form, notes: event.target.value })}
-          />
           {isCustomer ? (
-            <section className="space-y-3 border-t border-border pt-4">
-              <div>
-                <h3 className="text-sm font-semibold">Datos fiscales</h3>
-                <p className="text-xs text-muted">Pídele al cliente su constancia de situación fiscal.</p>
-              </div>
-              {editing ? <ReadinessPanel readiness={editing.fiscal_readiness} subject="Este cliente" /> : null}
-              <FiscalFields
-                receptor
-                form={form as FiscalForm}
-                onChange={(fiscal) => setForm({ ...form, ...fiscal, default_cfdi_use: fiscal.default_cfdi_use ?? '' })}
-              />
-            </section>
+            <PersonTypeChoice value={form.person_type} onChange={(person_type) => setForm({ ...form, person_type })} />
           ) : null}
+          {choosingType ? null : (
+            <>
+              <TextInput
+                label={form.person_type === 'COMPANY' ? 'Nombre comercial' : 'Nombre'}
+                hint={
+                  form.person_type === 'COMPANY'
+                    ? 'Como le dices en el día a día; la razón social va en los datos fiscales.'
+                    : undefined
+                }
+                required
+                autoFocus
+                value={form.name}
+                onChange={(event) => setForm({ ...form, name: event.target.value })}
+              />
+              {isCustomer ? null : (
+                <div className="grid grid-cols-2 gap-4">
+                  <TextInput
+                    label="Razón social (opcional)"
+                    value={form.legal_name}
+                    onChange={(event) => setForm({ ...form, legal_name: event.target.value })}
+                  />
+                  <TextInput
+                    label="RFC (opcional)"
+                    value={form.tax_id}
+                    onChange={(event) => setForm({ ...form, tax_id: event.target.value })}
+                  />
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-4">
+                <TextInput
+                  label="Correo (opcional)"
+                  type="email"
+                  value={form.email}
+                  onChange={(event) => setForm({ ...form, email: event.target.value })}
+                />
+                <TextInput
+                  label="Teléfono (opcional)"
+                  value={form.phone}
+                  onChange={(event) => setForm({ ...form, phone: event.target.value })}
+                />
+              </div>
+              {isCustomer ? null : (
+                <>
+                  <TextInput
+                    label="Grupo (opcional)"
+                    list="vendor-groups"
+                    maxLength={80}
+                    hint="Agrupa proveedores para ver sus gastos juntos; por ejemplo, Laboratorios de referencia."
+                    value={form.group_name}
+                    onChange={(event) => setForm({ ...form, group_name: event.target.value })}
+                  />
+                  <datalist id="vendor-groups">
+                    {vendorGroups.map((group) => (
+                      <option key={group.name} value={group.name} />
+                    ))}
+                  </datalist>
+                </>
+              )}
+              <TextInput
+                label="Notas (opcional)"
+                value={form.notes}
+                onChange={(event) => setForm({ ...form, notes: event.target.value })}
+              />
+              {isCustomer ? (
+                <section className="space-y-3 border-t border-border pt-4">
+                  <div>
+                    <h3 className="text-sm font-semibold">Datos fiscales</h3>
+                    <p className="text-xs text-muted">
+                      {form.person_type === 'COMPANY'
+                        ? 'Para facturarle a una empresa necesitas su RFC, razón social, régimen y código postal: vienen en su constancia de situación fiscal.'
+                        : 'Si te pide factura, pídele su constancia de situación fiscal; si no, déjalos en blanco.'}
+                    </p>
+                  </div>
+                  {editing ? <ReadinessPanel readiness={editing.fiscal_readiness} subject="Este cliente" /> : null}
+                  <FiscalFields
+                    receptor
+                    personType={form.person_type}
+                    form={form as FiscalForm}
+                    onChange={(fiscal) => setForm({ ...form, ...fiscal, default_cfdi_use: fiscal.default_cfdi_use ?? '' })}
+                  />
+                </section>
+              ) : null}
+            </>
+          )}
           {error ? <p className="text-sm text-neg">{error}</p> : null}
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="ghost" onClick={closeModal}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={saveMutation.isPending}>
+            <Button type="submit" disabled={saveMutation.isPending || choosingType}>
               Guardar
             </Button>
           </div>

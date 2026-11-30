@@ -27,6 +27,16 @@ DEFAULT_CATEGORIES = (
 )
 
 
+# (kind, name) de las categorías que los módulos buscan por nombre con
+# `ensure_system_category` (liquidaciones de terminal, cortes de caja). No se
+# renombran ni se desactivan desde Configuración, y nadie más puede tomar el nombre.
+MODULE_CATEGORIES = (
+    ("EXPENSE", "Comisiones de terminal"),
+    ("EXPENSE", "Diferencias de caja"),
+    ("INCOME", "Diferencias de caja"),
+)
+
+
 def seed_default_categories(db: Session, organization_id: str) -> None:
     """Idempotente por (org, kind, name). No hace commit."""
     existing = {

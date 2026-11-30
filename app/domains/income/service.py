@@ -35,17 +35,17 @@ def resolve_tax(db: Session, org_id: str, payload):
     return with_treatment(tax, getattr(payload, "tax_treatment", None))
 
 
-def _validate_category(db: Session, org_id: str, category_id: str) -> Category:
-    category = (
-        db.query(Category)
-        .filter(
-            Category.id == category_id,
-            Category.organization_id == org_id,
-            Category.kind == "INCOME",
-            Category.active.is_(True),
-        )
-        .first()
+def _validate_category(db: Session, org_id: str, category_id: str, require_active: bool = True) -> Category:
+    """Al capturar, sólo categorías activas. Al pagar lo ya capturado basta con
+    que exista: desactivarla después no debe trabar el pago."""
+    query = db.query(Category).filter(
+        Category.id == category_id,
+        Category.organization_id == org_id,
+        Category.kind == "INCOME",
     )
+    if require_active:
+        query = query.filter(Category.active.is_(True))
+    category = query.first()
     if category is None:
         raise ValueError("La categoría de ingreso no es válida.")
     return category
@@ -87,6 +87,7 @@ def build_income(db: Session, org_id: str, payload, created_by: str) -> Income:
     if payload.customer_id:
         _validate_customer(db, org_id, payload.customer_id)
     validate_dimensions(db, org_id, payload.business_unit_id, payload.fiscal_entity_id)
+    validate_project(db, org_id, getattr(payload, "project_id", None))
     fiscal = {field: getattr(payload, field, None) for field in OPERATION_FIELDS}
     check_operation(db, org_id, customer_id=payload.customer_id, **fiscal)
 
@@ -208,7 +209,7 @@ def _apply_payment(
         created_by=user_id,
         payment_method=payment_method,
     )
-    category = _validate_category(db, org_id, income.category_id)
+    category = _validate_category(db, org_id, income.category_id, require_active=False)
     entry = income_paid_entry(
         db,
         org_id,
@@ -271,7 +272,14 @@ def validate_project(db: Session, org_id: str, project_id: str | None) -> None:
     if project_id is None:
         return
     exists = (
-        db.query(Project.id).filter(Project.id == project_id, Project.organization_id == org_id).first()
+        db.query(Project.id)
+        .filter(
+            Project.id == project_id,
+            Project.organization_id == org_id,
+            # Un proyecto eliminado ya no recibe operaciones.
+            Project.status != "CANCELLED",
+        )
+        .first()
     )
     if exists is None:
         raise ValueError("Ese proyecto no existe en tu empresa.")
@@ -374,7 +382,10 @@ def apply_income_update(
         validate_project(db, org_id, changes["project_id"])
         income.project_id = changes["project_id"]
     if changes.get("category_id"):
-        _validate_category(db, org_id, changes["category_id"])
+        # Reenviar la categoría que ya tiene no exige que siga activa.
+        _validate_category(
+            db, org_id, changes["category_id"], require_active=changes["category_id"] != income.category_id
+        )
         income.category_id = changes["category_id"]
     if "customer_id" in changes:
         if changes["customer_id"]:

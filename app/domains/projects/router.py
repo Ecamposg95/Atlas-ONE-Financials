@@ -3,7 +3,13 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.domains.projects import service
-from app.domains.projects.schemas import ProjectCreate, ProjectRead
+from app.domains.projects.schemas import (
+    ProjectCreate,
+    ProjectDeleted,
+    ProjectRead,
+    ProjectUpdate,
+    ProjectUsage,
+)
 from app.models.organization import WRITE_ROLES
 from app.models.project import Project
 from app.models.user import User
@@ -52,18 +58,63 @@ def create_project(
     )
 
 
+def _get_project(db: Session, org_id: str, project_id: str) -> Project:
+    project = service.get_live_project(db, org_id, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="El proyecto no existe.")
+    return project
+
+
 @router.post("/{project_id}/close", response_model=ProjectRead)
 def close_project(
     project_id: str,
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
     _role: None = Depends(require_role(WRITE_ROLES)),
 ):
-    project = (
-        db.query(Project)
-        .filter(Project.id == project_id, Project.organization_id == org_id)
-        .first()
-    )
-    if project is None:
-        raise HTTPException(status_code=404, detail="El proyecto no existe.")
-    return service.close_project(db, project)
+    project = _get_project(db, org_id, project_id)
+    return service.close_project(db, project, user_id=user.id)
+
+
+@router.patch("/{project_id}", response_model=ProjectRead)
+def update_project(
+    project_id: str,
+    payload: ProjectUpdate,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _role: None = Depends(require_role(WRITE_ROLES)),
+):
+    project = _get_project(db, org_id, project_id)
+    changes = payload.model_dump(exclude_unset=True)
+    for required in ("name", "status"):
+        if required in changes and changes[required] is None:
+            raise HTTPException(status_code=400, detail="El proyecto necesita nombre y estado.")
+    try:
+        return service.update_project(db, project, changes, user_id=user.id)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
+
+@router.get("/{project_id}/usage", response_model=ProjectUsage)
+def project_usage(
+    project_id: str,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+):
+    """Cuántas operaciones quedarían sin proyecto si se elimina."""
+    project = _get_project(db, org_id, project_id)
+    return service.usage(db, org_id, project.id)
+
+
+@router.delete("/{project_id}", response_model=ProjectDeleted)
+def delete_project(
+    project_id: str,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _role: None = Depends(require_role(WRITE_ROLES)),
+):
+    project = _get_project(db, org_id, project_id)
+    return service.delete_project(db, project, user_id=user.id)

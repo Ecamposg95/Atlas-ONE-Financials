@@ -17,6 +17,35 @@ class ProjectCreate(BaseModel):
     end_date: date_type | None = None
 
 
+class ProjectUpdate(BaseModel):
+    """Sólo lo que se manda cambia; `null` borra un dato opcional."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    code: str | None = Field(default=None, max_length=30)
+    customer_id: str | None = None
+    description: str | None = Field(default=None, max_length=1000)
+    # El monto acordado es el presupuesto del proyecto.
+    budget: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+    start_date: date_type | None = None
+    end_date: date_type | None = None
+    # Eliminar no es un estado que se elige aquí: tiene su propio DELETE.
+    status: str | None = Field(default=None, pattern="^(ACTIVE|CLOSED)$")
+
+
+class ProjectUsage(BaseModel):
+    expenses: int
+    income: int
+    payables: int
+    receivables: int
+    recurring: int
+    total: int
+
+
+class ProjectDeleted(BaseModel):
+    id: str
+    unassigned: ProjectUsage
+
+
 class ProjectRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

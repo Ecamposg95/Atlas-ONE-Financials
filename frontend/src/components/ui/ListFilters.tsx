@@ -286,7 +286,7 @@ export function DownloadExcelButton({
   fallbackName,
 }: {
   path: string
-  params: Record<string, string | number | boolean>
+  params: Record<string, string | number | boolean | string[]>
   fallbackName: string
 }) {
   const [busy, setBusy] = useState(false)

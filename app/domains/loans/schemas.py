@@ -20,6 +20,23 @@ class LoanCreate(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
 
 
+class LoanUpdate(BaseModel):
+    """Sólo lo que se manda cambia. Acreedor, concepto, día de pago y notas se
+    corrigen siempre; monto, tasa, plazo, fecha y cuenta sólo mientras no haya
+    pagos y con motivo."""
+
+    lender: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, min_length=1, max_length=500)
+    notes: str | None = Field(default=None, max_length=1000)
+    payment_day: int | None = Field(default=None, ge=1, le=28)
+    principal: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+    annual_rate: Decimal | None = Field(default=None, ge=0, le=2, allow_inf_nan=False)
+    term_months: int | None = Field(default=None, gt=0, le=600)
+    start_date: date_type | None = None
+    financial_account_id: str | None = None
+    reason: str | None = Field(default=None, max_length=500)
+
+
 class LoanPaymentCreate(BaseModel):
     amount: Decimal = Field(gt=0, allow_inf_nan=False)
     financial_account_id: str
@@ -46,6 +63,8 @@ class LoanRead(BaseModel):
     # Lo que el dueño necesita saber sin abrir la tabla completa.
     monthly_payment: Decimal
     paid_principal: Decimal
+    # Por qué ya no se pueden corregir sus datos financieros (None: sí se puede).
+    financial_lock: str | None = None
 
 
 class LoanPaymentRead(BaseModel):

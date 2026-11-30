@@ -21,7 +21,9 @@ from app.models.expense import Expense
 from app.models.financial_account import FinancialAccount
 from app.models.fiscal_entity import FiscalEntity
 from app.models.fiscal_year import FiscalYearLock
+from app.models.fixed_asset import FixedAsset
 from app.models.income import Income
+from app.models.loan import Loan
 from app.models.payable import Payable
 from app.models.period import PeriodLock
 from app.models.project import Project
@@ -84,13 +86,35 @@ FIELD_META: dict[str, tuple[str, str, type | None]] = {
     "fiscal_regime": ("Régimen fiscal", "text", None),
     "fiscal_postal_code": ("C.P. fiscal", "text", None),
     "default_cfdi_use": ("Uso de CFDI habitual", "text", None),
+    "person_type": ("Tipo de cliente", "text", None),
+    "group_name": ("Grupo", "text", None),
     "role": ("Permiso", "role", None),
     "can_authorize": ("Puede autorizar", "bool", None),
     "approval_threshold": ("Monto que pide autorización", "money", None),
     "member_capture_limit": ("Límite de captura", "money", None),
     "due_soon_days": ("Días de anticipación para «por vencer»", "text", None),
     "due_days": ("Plazo de vencimiento (días)", "text", None),
+    # Proyectos (R2·HU-19.a): el monto acordado es el presupuesto.
+    "code": ("Clave", "text", None),
+    "budget": ("Monto acordado", "money", None),
+    "start_date": ("Inicio", "date", None),
+    "end_date": ("Término", "date", None),
+    "unassigned_operations": ("Operaciones que quedaron sin proyecto", "text", None),
+    # Activos fijos y préstamos (R2·HU-17.a).
+    "category": ("Categoría", "text", None),
+    "acquisition_date": ("Fecha de compra", "date", None),
+    "cost": ("Costo sin IVA", "money", None),
+    "tax_amount": ("IVA", "money", None),
+    "salvage_value": ("Valor de rescate", "money", None),
+    "useful_life_months": ("Vida útil (meses)", "text", None),
+    "lender": ("Acreedor", "text", None),
+    "principal": ("Monto prestado", "money", None),
+    "annual_rate": ("Tasa anual", "rate", None),
+    "term_months": ("Plazo (meses)", "text", None),
+    "payment_day": ("Día de pago", "text", None),
 }
+
+PERSON_TYPE_LABELS = {"INDIVIDUAL": "Particular", "COMPANY": "Empresa"}
 
 MONTHS = (
     "enero", "febrero", "marzo", "abril", "mayo", "junio",
@@ -108,6 +132,9 @@ ENTITY_MODELS: dict[str, tuple[type, str]] = {
     "proposal": (AgentProposal, "summary"),
     "customer": (Customer, "name"),
     "vendor": (Vendor, "name"),
+    "project": (Project, "name"),
+    "fixed_asset": (FixedAsset, "name"),
+    "loan": (Loan, "lender"),
 }
 
 
@@ -245,6 +272,9 @@ def serialize_events(db: Session, org_id: str, rows: list[ChangeLog]) -> list[Hi
             label, kind, model = FIELD_META.get(field) or _dynamic_meta(field)
             names = resolved.get(model, {}) if model else {}
             old, new = change.get("old"), change.get("new")
+            if field == "person_type":
+                # Valores fijos: se nombran aquí, como los ve el usuario.
+                names = PERSON_TYPE_LABELS
             changes.append(
                 FieldChange(
                     field=field,
@@ -252,8 +282,8 @@ def serialize_events(db: Session, org_id: str, rows: list[ChangeLog]) -> list[Hi
                     kind=kind,
                     old=old,
                     new=new,
-                    old_display=names.get(str(old)) if model and old else None,
-                    new_display=names.get(str(new)) if model and new else None,
+                    old_display=names.get(str(old)) if names and old else None,
+                    new_display=names.get(str(new)) if names and new else None,
                 )
             )
         events.append(

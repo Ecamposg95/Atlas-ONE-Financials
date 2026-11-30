@@ -20,6 +20,8 @@ import { formatDate, formatMoney, today } from '@/lib/format'
 import { useAccounts } from '@/lib/hooks'
 import type { FixedAsset, Loan, LoanSchedule, Page } from '@/types/api'
 import { NO_PERMISSION, usePermissions } from '@/lib/permissions'
+import { EditAssetModal } from './EditAssetModal'
+import { EditLoanModal } from './EditLoanModal'
 
 const ASSET_CATEGORIES = [
   { value: 'EQUIPO_COMPUTO', label: 'Equipo de cómputo', months: 36 },
@@ -52,6 +54,8 @@ export function AssetsPage() {
   const [loanModal, setLoanModal] = useState(false)
   const [payTarget, setPayTarget] = useState<Loan | null>(null)
   const [scheduleFor, setScheduleFor] = useState<Loan | null>(null)
+  const [editAsset, setEditAsset] = useState<FixedAsset | null>(null)
+  const [editLoan, setEditLoan] = useState<Loan | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -300,6 +304,7 @@ export function AssetsPage() {
                   Vale hoy
                 </span>,
                 'Le quedan',
+                '',
               ]}
               secondary={[2, 4]}
             >
@@ -325,6 +330,17 @@ export function AssetsPage() {
                   </td>
                   <td className="whitespace-nowrap px-4 py-2.5 text-muted">
                     {asset.months_remaining > 0 ? `${asset.months_remaining} meses` : 'Ya depreciado'}
+                  </td>
+                  <td className="px-4 py-2.5 text-right">
+                    {canWrite ? (
+                      <Button
+                        variant="ghost"
+                        className="!px-2 !py-1 text-xs"
+                        onClick={() => setEditAsset(asset)}
+                      >
+                        Editar
+                      </Button>
+                    ) : null}
                   </td>
                 </tr>
               ))}
@@ -402,6 +418,15 @@ export function AssetsPage() {
                       >
                         Tabla
                       </Button>
+                      {canWrite ? (
+                        <Button
+                          variant="ghost"
+                          className="!px-2 !py-1 text-xs"
+                          onClick={() => setEditLoan(loan)}
+                        >
+                          Editar
+                        </Button>
+                      ) : null}
                       {canWrite && loan.status === 'ACTIVE' ? (
                         <Button
                           variant="secondary"
@@ -427,6 +452,33 @@ export function AssetsPage() {
           )}
         </div>
       )}
+
+      {editAsset ? (
+        <EditAssetModal
+          key={editAsset.id}
+          asset={editAsset}
+          categories={ASSET_CATEGORIES.map((c) => ({ value: c.value, label: c.label }))}
+          accountOptions={accountOptions}
+          onClose={() => setEditAsset(null)}
+          onSaved={() => {
+            invalidate()
+            setEditAsset(null)
+          }}
+        />
+      ) : null}
+
+      {editLoan ? (
+        <EditLoanModal
+          key={editLoan.id}
+          loan={editLoan}
+          accountOptions={accountOptions}
+          onClose={() => setEditLoan(null)}
+          onSaved={() => {
+            invalidate()
+            setEditLoan(null)
+          }}
+        />
+      ) : null}
 
       <Modal title="Nuevo activo fijo" open={assetModal} onClose={() => setAssetModal(false)}>
         <form

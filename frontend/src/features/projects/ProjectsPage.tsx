@@ -17,23 +17,54 @@ import { PageHeader } from '@/components/ui/PageHeader'
 import { Card, Table } from '@/components/ui/Table'
 import { formatMoney } from '@/lib/format'
 import { useContacts } from '@/lib/hooks'
-import type { ProjectsResponse } from '@/types/api'
+import type { ProjectRow, ProjectsResponse, ProjectUsage } from '@/types/api'
 import { usePermissions } from '@/lib/permissions'
+import { toast } from '@/stores/toastStore'
+
+const EMPTY_FORM = {
+  name: '',
+  code: '',
+  customer_id: '',
+  budget: '',
+  start_date: '',
+  end_date: '',
+  status: 'ACTIVE',
+}
+
+function formFrom(project: ProjectRow) {
+  return {
+    name: project.name,
+    code: project.code ?? '',
+    customer_id: project.customer_id ?? '',
+    budget: project.budget ? String(project.budget) : '',
+    start_date: project.start_date ?? '',
+    end_date: project.end_date ?? '',
+    status: project.status,
+  }
+}
+
+function usageSentence(usage: ProjectUsage): string {
+  const parts = [
+    [usage.income, 'ingreso', 'ingresos'],
+    [usage.expenses, 'gasto', 'gastos'],
+    [usage.receivables, 'cuenta por cobrar', 'cuentas por cobrar'],
+    [usage.payables, 'cuenta por pagar', 'cuentas por pagar'],
+    [usage.recurring, 'operación recurrente', 'operaciones recurrentes'],
+  ]
+    .filter(([count]) => Number(count) > 0)
+    .map(([count, one, many]) => `${count} ${Number(count) === 1 ? one : many}`)
+  return parts.join(', ')
+}
 
 export function ProjectsPage() {
   const { canWrite } = usePermissions()
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
   const [modalOpen, setModalOpen] = useState(searchParams.has('nuevo'))
+  const [editing, setEditing] = useState<ProjectRow | null>(null)
+  const [deleting, setDeleting] = useState<ProjectRow | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [form, setForm] = useState({
-    name: '',
-    code: '',
-    customer_id: '',
-    budget: '',
-    start_date: '',
-    end_date: '',
-  })
+  const [form, setForm] = useState(EMPTY_FORM)
 
   const { data: customers } = useContacts('customers')
   const { data, isLoading } = useQuery({
@@ -53,15 +84,72 @@ export function ProjectsPage() {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['projects'] })
+      toast(`Proyecto «${form.name}» creado.`, 'pos')
       closeModal()
     },
     onError: (err) => setError(errorMessage(err)),
   })
 
+  // Sólo viaja lo que cambió; vaciar un dato opcional lo borra (null).
+  const updateProject = useMutation({
+    mutationFn: async () => {
+      if (!editing) return
+      const original = formFrom(editing)
+      const payload: Record<string, unknown> = {}
+      for (const key of Object.keys(form) as (keyof typeof form)[]) {
+        const value = form[key]
+        const before = original[key]
+        const same = key === 'budget' ? Number(value || 0) === Number(before || 0) : value === before
+        if (!same) payload[key] = value === '' ? null : value
+      }
+      if (Object.keys(payload).length > 0) await api.patch(`/projects/${editing.id}`, payload)
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['projects'] })
+      void queryClient.invalidateQueries({ queryKey: ['history'] })
+      toast(`Proyecto «${form.name}» actualizado.`, 'pos')
+      closeModal()
+    },
+    onError: (err) => setError(errorMessage(err)),
+  })
+
+  const usageQuery = useQuery({
+    queryKey: ['projects', 'usage', deleting?.id],
+    queryFn: async () => (await api.get<ProjectUsage>(`/projects/${deleting!.id}/usage`)).data,
+    enabled: deleting !== null,
+  })
+
+  const deleteProject = useMutation({
+    mutationFn: async () =>
+      (await api.delete<{ unassigned: ProjectUsage }>(`/projects/${deleting!.id}`)).data,
+    onSuccess: (data) => {
+      // Las operaciones cambiaron de proyecto: listas, totales e historial se recalculan.
+      for (const key of ['projects', 'expenses', 'income', 'payables', 'receivables', 'history']) {
+        void queryClient.invalidateQueries({ queryKey: [key] })
+      }
+      const count = data.unassigned.total
+      toast(
+        count === 0
+          ? `Proyecto «${deleting?.name}» eliminado.`
+          : `Proyecto «${deleting?.name}» eliminado. ${count} ${count === 1 ? 'operación quedó' : 'operaciones quedaron'} sin proyecto.`,
+        'pos',
+      )
+      setDeleting(null)
+    },
+    onError: (err) => toast(errorMessage(err), 'neg'),
+  })
+
+  function openEdit(project: ProjectRow) {
+    setEditing(project)
+    setForm(formFrom(project))
+    setError(null)
+  }
+
   function closeModal() {
     setModalOpen(false)
+    setEditing(null)
     setError(null)
-    setForm({ name: '', code: '', customer_id: '', budget: '', start_date: '', end_date: '' })
+    setForm(EMPTY_FORM)
     if (searchParams.has('nuevo')) {
       searchParams.delete('nuevo')
       setSearchParams(searchParams, { replace: true })
@@ -107,6 +195,7 @@ export function ProjectsPage() {
               <span key="p" className="block text-right">
                 %
               </span>,
+              '',
             ]}
             secondary={[2, 4]}
           >
@@ -115,7 +204,12 @@ export function ProjectsPage() {
               return (
                 <tr key={project.id} className="hover:bg-surface-2/50">
                   <td className="px-4 py-2.5">
-                    <div className="font-medium">{project.name}</div>
+                    <div className="font-medium">
+                      {project.name}
+                      {project.status === 'CLOSED' ? (
+                        <span className="ml-2 text-xs font-normal text-muted">cerrado</span>
+                      ) : null}
+                    </div>
                     {project.budget ? (
                       <div className="text-xs text-muted">
                         {formatMoney(project.budget)} acordados
@@ -139,6 +233,26 @@ export function ProjectsPage() {
                     className={`figures px-4 py-2.5 text-right ${margin < 0 ? 'text-neg' : 'text-muted'}`}
                   >
                     {project.margin_pct}%
+                  </td>
+                  <td className="px-4 py-2.5 text-right">
+                    {canWrite ? (
+                      <div className="flex justify-end gap-1.5">
+                        <Button
+                          variant="ghost"
+                          className="!px-2 !py-1 text-xs"
+                          onClick={() => openEdit(project)}
+                        >
+                          Editar
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          className="!px-2 !py-1 text-xs"
+                          onClick={() => setDeleting(project)}
+                        >
+                          Eliminar
+                        </Button>
+                      </div>
+                    ) : null}
                   </td>
                 </tr>
               )
@@ -167,11 +281,16 @@ export function ProjectsPage() {
         </div>
       )}
 
-      <Modal title="Nuevo proyecto" open={modalOpen} onClose={closeModal}>
+      <Modal
+        title={editing ? `Editar proyecto · ${editing.name}` : 'Nuevo proyecto'}
+        open={modalOpen || editing !== null}
+        onClose={closeModal}
+      >
         <form
           onSubmit={(event) => {
             event.preventDefault()
-            createProject.mutate()
+            if (editing) updateProject.mutate()
+            else createProject.mutate()
           }}
           className="space-y-3"
         >
@@ -196,6 +315,7 @@ export function ProjectsPage() {
               step="0.01"
               value={form.budget}
               onChange={(event) => setForm({ ...form, budget: event.target.value })}
+              hint="Es el presupuesto del proyecto: contra él se mide lo facturado."
             />
           </div>
           <SelectInput
@@ -221,15 +341,73 @@ export function ProjectsPage() {
               onChange={(event) => setForm({ ...form, end_date: event.target.value })}
             />
           </div>
+          {editing ? (
+            <SelectInput
+              label="Estado"
+              value={form.status}
+              onChange={(event) => setForm({ ...form, status: event.target.value })}
+              options={[
+                { value: 'ACTIVE', label: 'Activo' },
+                { value: 'CLOSED', label: 'Cerrado' },
+              ]}
+              hint="Un proyecto cerrado ya no aparece al registrar operaciones nuevas."
+            />
+          ) : null}
           <div className="flex justify-end gap-2 pt-1">
             <Button variant="ghost" onClick={closeModal}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={createProject.isPending}>
-              Crear proyecto
-            </Button>
+            {editing ? (
+              <Button type="submit" disabled={updateProject.isPending}>
+                {updateProject.isPending ? 'Guardando…' : 'Guardar cambios'}
+              </Button>
+            ) : (
+              <Button type="submit" disabled={createProject.isPending}>
+                Crear proyecto
+              </Button>
+            )}
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        title={`¿Eliminar «${deleting?.name ?? ''}»?`}
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+      >
+        <div className="space-y-3 text-sm">
+          {usageQuery.isLoading || !usageQuery.data ? (
+            <div className="h-10 animate-pulse rounded bg-surface-2" />
+          ) : usageQuery.data.total === 0 ? (
+            <p>Ninguna operación lleva este proyecto. Se elimina sin tocar nada más.</p>
+          ) : (
+            <p>
+              <span className="font-medium">
+                {usageQuery.data.total}{' '}
+                {usageQuery.data.total === 1 ? 'operación quedará' : 'operaciones quedarán'} sin
+                proyecto
+              </span>{' '}
+              ({usageSentence(usageQuery.data)}). No se borran ni cambian sus montos ni su
+              contabilidad: sólo pierden la etiqueta.
+            </p>
+          )}
+          <p className="text-muted">
+            El proyecto deja de aparecer en la lista y en los formularios. La eliminación queda en la
+            bitácora.
+          </p>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button variant="ghost" onClick={() => setDeleting(null)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="danger"
+              disabled={deleteProject.isPending || !usageQuery.data}
+              onClick={() => deleteProject.mutate()}
+            >
+              {deleteProject.isPending ? 'Eliminando…' : 'Eliminar proyecto'}
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   )

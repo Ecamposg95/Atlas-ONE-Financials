@@ -1,12 +1,18 @@
-from datetime import date
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.core.company_date import organization_today
 from app.database import get_db
 from app.domains.loans import service
-from app.domains.loans.schemas import LoanCreate, LoanPaymentCreate, LoanPaymentRead, LoanRead
+from app.domains.loans.schemas import (
+    LoanCreate,
+    LoanPaymentCreate,
+    LoanPaymentRead,
+    LoanRead,
+    LoanUpdate,
+)
 from app.models.loan import Loan, LoanPayment
 from app.models.organization import WRITE_ROLES
 from app.models.user import User
@@ -15,13 +21,14 @@ from app.security.deps import get_current_org_id, get_current_user, require_role
 router = APIRouter(prefix="/loans", tags=["loans"])
 
 
-def _read(loan: Loan) -> dict:
+def _read(loan: Loan, db: Session) -> dict:
     return {
         **{c.name: getattr(loan, c.name) for c in loan.__table__.columns},
         "monthly_payment": service.monthly_payment(
             loan.principal, loan.annual_rate, loan.term_months
         ),
         "paid_principal": Decimal(loan.principal) - Decimal(loan.outstanding),
+        "financial_lock": service.financial_lock_reason(db, loan.organization_id, loan),
     }
 
 
@@ -46,7 +53,7 @@ def list_loans(
     total = query.count()
     rows = query.order_by(Loan.start_date.desc()).limit(limit).offset(offset).all()
     return {
-        "items": [_read(loan) for loan in rows],
+        "items": [_read(loan, db) for loan in rows],
         "total": total,
         "limit": limit,
         "offset": offset,
@@ -86,7 +93,27 @@ def create_loan(
         )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
-    return _read(loan)
+    return _read(loan, db)
+
+
+@router.patch("/{loan_id}", response_model=LoanRead)
+def update_loan(
+    loan_id: str,
+    payload: LoanUpdate,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _role: None = Depends(require_role(WRITE_ROLES)),
+):
+    loan = _get_loan(db, org_id, loan_id)
+    changes = payload.model_dump(exclude_unset=True)
+    reason = changes.pop("reason", None)
+    try:
+        loan = service.update_loan(db, org_id, loan, changes, reason=reason, user_id=user.id)
+    except ValueError as error:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    return _read(loan, db)
 
 
 @router.get("/{loan_id}/schedule")
@@ -141,7 +168,7 @@ def pay(
             loan,
             amount=payload.amount,
             financial_account_id=payload.financial_account_id,
-            date=payload.date or date.today(),
+            date=payload.date or organization_today(db, org_id),
             user_id=user.id,
         )
     except ValueError as error:

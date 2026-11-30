@@ -16,7 +16,8 @@ router = APIRouter(tags=["history"])
 
 ENTITY_PATTERN = (
     "^(expense|income|payable|receivable|transfer|financial_account|category|customer|vendor|proposal"
-    "|opening_balance|period|fiscal_year|member|organization|import_settings|reminder_settings)$"
+    "|opening_balance|period|fiscal_year|member|organization|import_settings|reminder_settings"
+    "|project|fixed_asset|loan)$"
 )
 ACTION_PATTERN = "^(" + "|".join(CHANGE_ACTIONS) + ")$"
 
@@ -77,5 +78,8 @@ for _path, _entity_type in (
     ("/vendors", "vendor"),
     # La apertura general (corte, estado, cuentas sin módulo) cuelga de la empresa.
     ("/opening", "opening_balance"),
+    ("/projects", "project"),
+    ("/fixed-assets", "fixed_asset"),
+    ("/loans", "loan"),
 ):
     _entity_history_route(_path, _entity_type)

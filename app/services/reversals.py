@@ -39,6 +39,15 @@ SETTLEMENT_REVERSAL_SOURCES = {
     "receivable": "receivable_collection_reversal",
 }
 
+# Origen del movimiento que deshace el registro original de un activo fijo o
+# un préstamo al corregir sus datos financieros (R2·HU-17.a). Como en los
+# pagos, su `source_id` es el movimiento revertido: una segunda corrección
+# sabe cuál ya se deshizo y no lo revierte dos veces.
+EDIT_REVERSAL_SOURCES = {
+    "fixed_asset": "fixed_asset_edit_reversal",
+    "loan": "loan_edit_reversal",
+}
+
 
 def already_reversed(db: Session, organization_id: str, source_type: str, source_id: str) -> bool:
     """La operación ya no tiene nada vivo que revertir: hubo reversos y cada
@@ -83,7 +92,9 @@ def reversed_movement_ids(db: Session, organization_id: str, movement_ids: list[
         db.query(FinancialTransaction.source_id)
         .filter(
             FinancialTransaction.organization_id == organization_id,
-            FinancialTransaction.source_type.in_(tuple(SETTLEMENT_REVERSAL_SOURCES.values())),
+            FinancialTransaction.source_type.in_(
+                tuple(SETTLEMENT_REVERSAL_SOURCES.values()) + tuple(EDIT_REVERSAL_SOURCES.values())
+            ),
             FinancialTransaction.source_id.in_(movement_ids),
         )
         .all()
@@ -148,6 +159,64 @@ def reverse_operation(
             business_unit_id=movement.business_unit_id,
         )
 
+    return {"entries": len(entries), "movements": len(movements)}
+
+
+def live_source_entries(
+    db: Session, organization_id: str, source_type: str, source_id: str
+) -> list[JournalEntry]:
+    """Las pólizas de una operación que siguen vigentes (sin su espejo)."""
+    entries = _source_entries(db, organization_id, source_type, source_id)
+    return _live_entries(entries, _mirrored_ids(entries))
+
+
+def reverse_for_edit(
+    db: Session,
+    organization_id: str,
+    *,
+    source_type: str,
+    source_id: str,
+    description: str,
+    user_id: str | None = None,
+) -> dict:
+    """Deshace el registro original para volver a asentarlo con datos corregidos.
+
+    Cada póliza vigente recibe su espejo con LA MISMA fecha que el original: la
+    corrección se ve en el mes donde ocurrió la compra o el crédito, no en el
+    de hoy (por eso el caller exige que ese mes siga abierto). El movimiento de
+    dinero se revierte igual, ligado al original. Nada se borra ni se edita.
+    No hace commit.
+    """
+    entries = live_source_entries(db, organization_id, source_type, source_id)
+    for entry in entries:
+        mirror = reversal_of(db, organization_id, entry, description, entry.date, created_by=user_id)
+        tag_entry(mirror, entry.business_unit_id, entry.fiscal_entity_id)
+
+    movements = (
+        db.query(FinancialTransaction)
+        .filter(
+            FinancialTransaction.organization_id == organization_id,
+            FinancialTransaction.source_type == source_type,
+            FinancialTransaction.source_id == source_id,
+        )
+        .all()
+    )
+    undone = reversed_movement_ids(db, organization_id, [movement.id for movement in movements])
+    movements = [movement for movement in movements if movement.id not in undone]
+    for movement in movements:
+        record_transaction(
+            db,
+            organization_id=organization_id,
+            financial_account_id=movement.financial_account_id,
+            transaction_type=OPPOSITE_TYPE[movement.transaction_type],
+            amount=Decimal(movement.amount),
+            date=movement.date,
+            description=description,
+            source_type=EDIT_REVERSAL_SOURCES[source_type],
+            source_id=movement.id,
+            created_by=user_id,
+            business_unit_id=movement.business_unit_id,
+        )
     return {"entries": len(entries), "movements": len(movements)}
 
 
