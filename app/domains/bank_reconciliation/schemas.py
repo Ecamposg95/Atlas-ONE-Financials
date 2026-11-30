@@ -84,6 +84,9 @@ class StatementDetail(BaseModel):
     summary: Summary
     lines: list[LineRead]
     in_transit: list[TransactionBrief]
+    # Sólo al importar: renglones que ya estaban cargados con otro estado de
+    # cuenta de la misma cuenta y no se volvieron a guardar.
+    duplicates_skipped: int = 0
 
 
 class MatchRequest(BaseModel):

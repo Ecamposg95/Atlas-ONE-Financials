@@ -27,6 +27,7 @@ from app.services.reversals import reversed_movement_ids
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_LINES = 5000
 PREVIEW_ROWS = 20
+MAX_DUPLICATES_SHOWN = 500
 # El banco suele registrar después que los libros (liquidaciones, cheques).
 SUGGESTION_WINDOW_DAYS = 7
 CANDIDATE_WINDOW_DAYS = 45
@@ -143,7 +144,109 @@ def _read(content: bytes, filename: str, sheet: str | None):
         raise ValueError(str(exc)) from exc
 
 
-def preview(content: bytes, filename: str, sheet: str | None, mapping: dict | None) -> dict:
+def _plain(text: str | None) -> str:
+    """Texto para comparar renglones: sin acentos, mayúsculas, espacios ni signos."""
+    return "".join(ch for ch in _norm(text or "") if ch.isalnum())
+
+
+def line_key(when: date_type, amount, description: str | None, reference: str | None) -> tuple:
+    """Huella de un renglón del banco: fecha, importe con signo, concepto y
+    referencia normalizados. Dos cargos idénticos el mismo día comparten huella;
+    se distinguen por cuántas veces aparece (ver `find_duplicates`)."""
+    return (when, _q(amount), _plain(description), _plain(reference))
+
+
+def _statement_ref(statement: BankStatement) -> dict:
+    return {
+        "statement_id": statement.id,
+        "filename": statement.filename,
+        "created_at": statement.created_at,
+        "period_start": statement.period_start,
+        "period_end": statement.period_end,
+    }
+
+
+def find_duplicates(db: Session, org_id: str, account_id: str, parsed: list[dict]) -> tuple[dict, list[dict]]:
+    """Renglones del archivo que ya entraron con otro estado de cuenta de la
+    misma cuenta, y los estados con los que el archivo se traslapa.
+
+    Se compara por renglón, no por archivo: un estado del 15 de noviembre al 15
+    de diciembre trae la segunda quincena que ya se cargó con el de noviembre.
+    Si la misma huella aparece N veces en lo ya cargado, sólo las primeras N
+    del archivo nuevo son repetidas; las demás son cargos genuinos de ese día.
+    Los estados cancelados no cuentan: su archivo se puede volver a subir.
+
+    Devuelve `{row_number: estado de cuenta}` para los repetidos y la lista de
+    traslapes con sus fechas en común.
+    """
+    if not parsed:
+        return {}, []
+    start = min(r["date"] for r in parsed)
+    end = max(r["date"] for r in parsed)
+    statements = (
+        db.query(BankStatement)
+        .filter(
+            BankStatement.organization_id == org_id,
+            BankStatement.financial_account_id == account_id,
+            BankStatement.status != "CANCELLED",
+            BankStatement.period_start <= end,
+            BankStatement.period_end >= start,
+        )
+        .order_by(BankStatement.created_at, BankStatement.id)
+        .all()
+    )
+    if not statements:
+        return {}, []
+    by_id = {s.id: s for s in statements}
+    order = {s.id: index for index, s in enumerate(statements)}
+    existing = (
+        db.query(BankStatementLine)
+        .filter(
+            BankStatementLine.organization_id == org_id,
+            BankStatementLine.statement_id.in_(by_id),
+            BankStatementLine.date >= start,
+            BankStatementLine.date <= end,
+        )
+        .all()
+    )
+    existing.sort(key=lambda line: (order[line.statement_id], line.row_number))
+    loaded: dict[tuple, list[str]] = {}
+    for line in existing:
+        loaded.setdefault(line_key(line.date, line.amount, line.description, line.reference), []).append(
+            line.statement_id
+        )
+    seen: dict[tuple, int] = {}
+    duplicates: dict[int, dict] = {}
+    counts: dict[str, int] = {}
+    for row in parsed:
+        key = line_key(row["date"], row["amount"], row["description"], row["reference"])
+        index = seen.get(key, 0)
+        seen[key] = index + 1
+        owners = loaded.get(key, [])
+        if index < len(owners):
+            duplicates[row["row_number"]] = _statement_ref(by_id[owners[index]])
+            counts[owners[index]] = counts.get(owners[index], 0) + 1
+    overlaps = [
+        {
+            **_statement_ref(s),
+            "overlap_start": max(start, s.period_start),
+            "overlap_end": min(end, s.period_end),
+            "duplicates": counts.get(s.id, 0),
+        }
+        for s in statements
+    ]
+    return duplicates, overlaps
+
+
+def preview(
+    content: bytes,
+    filename: str,
+    sheet: str | None,
+    mapping: dict | None,
+    db: Session | None = None,
+    org_id: str | None = None,
+    account_id: str | None = None,
+) -> dict:
     table = _read(content, filename, sheet)
     detected = detect_mapping(table.columns)
     try:
@@ -152,6 +255,11 @@ def preview(content: bytes, filename: str, sheet: str | None, mapping: dict | No
         problem = None
     except ValueError as exc:
         effective, parsed, skipped, problem = {**detected, **(mapping or {})}, [], [], str(exc)
+    duplicates: dict[int, dict] = {}
+    overlaps: list[dict] = []
+    if db is not None and org_id and account_id and parsed:
+        account = get_account(db, org_id, account_id)
+        duplicates, overlaps = find_duplicates(db, org_id, account.id, parsed)
     return {
         "columns": table.columns,
         "sheets": table.sheets,
@@ -165,7 +273,15 @@ def preview(content: bytes, filename: str, sheet: str | None, mapping: dict | No
         "period_end": max((r["date"] for r in parsed), default=None),
         "deposits": sum((r["amount"] for r in parsed if r["amount"] > 0), ZERO),
         "withdrawals": -sum((r["amount"] for r in parsed if r["amount"] < 0), ZERO),
-        "rows": parsed[:PREVIEW_ROWS],
+        "rows": [{**r, "duplicate_of": duplicates.get(r["row_number"])} for r in parsed[:PREVIEW_ROWS]],
+        "new_count": len(parsed) - len(duplicates),
+        "duplicates_count": len(duplicates),
+        "duplicates": [
+            {**r, "duplicate_of": duplicates[r["row_number"]]}
+            for r in parsed
+            if r["row_number"] in duplicates
+        ][:MAX_DUPLICATES_SHOWN],
+        "overlaps": overlaps,
     }
 
 
@@ -196,7 +312,12 @@ def create_statement(
     mapping: dict | None,
     closing_balance: Decimal | None,
     user_id: str | None,
-) -> BankStatement:
+    include_rows: set[int] | None = None,
+) -> tuple[BankStatement, int]:
+    """Guarda el estado de cuenta sin los renglones que ya entraron con otro
+    estado de la misma cuenta (ver `find_duplicates`). `include_rows` son
+    renglones que la persona marcó como nuevos aunque parezcan repetidos.
+    Devuelve el estado y cuántos renglones se omitieron."""
     account = get_account(db, org_id, account_id)
     table = _read(content, filename, sheet)
     parsed, _skipped = parse_rows(table.rows, _clean_mapping(table.columns, mapping))
@@ -216,6 +337,15 @@ def create_statement(
     )
     if duplicate is not None:
         raise ReconciliationConflictError("Ese archivo ya se importó en esta cuenta.")
+    duplicates, _overlaps = find_duplicates(db, org_id, account.id, parsed)
+    forced = include_rows or set()
+    kept = [r for r in parsed if r["row_number"] not in duplicates or r["row_number"] in forced]
+    if not kept:
+        raise ReconciliationConflictError(
+            "Todos los movimientos de este archivo ya estaban cargados en otro estado de cuenta de esta cuenta."
+        )
+    # El periodo es el del archivo completo, aunque se omitan renglones: el
+    # saldo final que imprime el banco es al último día del archivo.
     statement = BankStatement(
         organization_id=org_id,
         financial_account_id=account.id,
@@ -228,11 +358,11 @@ def create_statement(
     )
     db.add(statement)
     db.flush()
-    for row in parsed:
+    for row in kept:
         db.add(BankStatementLine(organization_id=org_id, statement_id=statement.id, **row))
     db.commit()
     db.refresh(statement)
-    return statement
+    return statement, len(parsed) - len(kept)
 
 
 def get_statement(db: Session, org_id: str, statement_id: str) -> BankStatement:

@@ -167,19 +167,42 @@ def _detail(db: Session, org_id: str, statement: BankStatement) -> StatementDeta
     )
 
 
+def _rows(raw: str | None) -> set[int]:
+    if not raw:
+        return set()
+    try:
+        value = json.loads(raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="La lista de renglones a incluir no es válida.") from exc
+    if not isinstance(value, list) or not all(isinstance(v, int) and not isinstance(v, bool) for v in value):
+        raise HTTPException(status_code=400, detail="La lista de renglones a incluir no es válida.")
+    return set(value)
+
+
 @router.post("/preview")
 def preview(
     file: UploadFile = File(...),
     sheet: str | None = Form(default=None),
     mapping: str | None = Form(default=None),
-    _org_id: str = Depends(get_current_org_id),
+    financial_account_id: str | None = Form(default=None),
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
     _membership=Depends(require_role(WRITE_ROLES)),
 ):
-    """Lee el archivo y muestra cómo se interpretaría. No guarda nada."""
+    """Lee el archivo y muestra cómo se interpretaría. No guarda nada. Con la
+    cuenta, marca los renglones que ya entraron con otro estado de cuenta."""
     content = file.file.read(service.MAX_FILE_BYTES + 1)
     try:
-        return service.preview(content, file.filename or "archivo", sheet or None, _mapping(mapping))
-    except ValueError as error:
+        return service.preview(
+            content,
+            file.filename or "archivo",
+            sheet or None,
+            _mapping(mapping),
+            db,
+            org_id,
+            financial_account_id or None,
+        )
+    except (LookupError, ValueError) as error:
         raise _fail(error) from error
 
 
@@ -190,14 +213,19 @@ def create(
     sheet: str | None = Form(default=None),
     mapping: str | None = Form(default=None),
     closing_balance: str | None = Form(default=None),
+    include_rows: str | None = Form(default=None),
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
     user: User = Depends(get_current_user),
     _membership=Depends(require_role(WRITE_ROLES)),
 ):
+    """Importa el estado de cuenta. Los renglones que ya entraron con otro
+    estado de la misma cuenta se omiten, salvo los de `include_rows` (JSON con
+    los números de renglón que la persona confirmó como nuevos)."""
     content = file.file.read(service.MAX_FILE_BYTES + 1)
+    forced = _rows(include_rows)
     try:
-        statement = service.create_statement(
+        statement, skipped = service.create_statement(
             db,
             org_id,
             financial_account_id,
@@ -207,6 +235,7 @@ def create(
             _mapping(mapping),
             _money(closing_balance),
             user.id,
+            forced,
         )
     except IntegrityError as error:
         db.rollback()
@@ -214,7 +243,9 @@ def create(
     except (LookupError, ValueError) as error:
         db.rollback()
         raise _fail(error) from error
-    return _detail(db, org_id, statement)
+    detail = _detail(db, org_id, statement)
+    detail.duplicates_skipped = skipped
+    return detail
 
 
 @router.get("")
