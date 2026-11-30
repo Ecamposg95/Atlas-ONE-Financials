@@ -87,6 +87,7 @@ def build_income(db: Session, org_id: str, payload, created_by: str) -> Income:
     if payload.customer_id:
         _validate_customer(db, org_id, payload.customer_id)
     validate_dimensions(db, org_id, payload.business_unit_id, payload.fiscal_entity_id)
+    validate_project(db, org_id, getattr(payload, "project_id", None))
     fiscal = {field: getattr(payload, field, None) for field in OPERATION_FIELDS}
     check_operation(db, org_id, customer_id=payload.customer_id, **fiscal)
 
@@ -271,7 +272,14 @@ def validate_project(db: Session, org_id: str, project_id: str | None) -> None:
     if project_id is None:
         return
     exists = (
-        db.query(Project.id).filter(Project.id == project_id, Project.organization_id == org_id).first()
+        db.query(Project.id)
+        .filter(
+            Project.id == project_id,
+            Project.organization_id == org_id,
+            # Un proyecto eliminado ya no recibe operaciones.
+            Project.status != "CANCELLED",
+        )
+        .first()
     )
     if exists is None:
         raise ValueError("Ese proyecto no existe en tu empresa.")

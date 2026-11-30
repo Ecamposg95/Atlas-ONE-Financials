@@ -23,6 +23,24 @@ class FixedAssetCreate(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
 
 
+class FixedAssetUpdate(BaseModel):
+    """Sólo lo que se manda cambia. Nombre, categoría, proveedor y notas se
+    corrigen siempre; costo, IVA, fecha, vida útil, rescate y cuenta sólo
+    antes de la primera depreciación y con motivo."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    category: str | None = Field(default=None, pattern=CATEGORY_PATTERN)
+    vendor_id: str | None = None
+    notes: str | None = Field(default=None, max_length=1000)
+    acquisition_date: date_type | None = None
+    cost: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+    tax_amount: Decimal | None = Field(default=None, ge=0, allow_inf_nan=False)
+    salvage_value: Decimal | None = Field(default=None, ge=0, allow_inf_nan=False)
+    useful_life_months: int | None = Field(default=None, gt=0, le=1200)
+    financial_account_id: str | None = None
+    reason: str | None = Field(default=None, max_length=500)
+
+
 class FixedAssetDispose(BaseModel):
     disposed_at: date_type | None = None
 
@@ -55,3 +73,5 @@ class FixedAssetRead(BaseModel):
     book_value: Decimal
     monthly_depreciation: Decimal
     months_remaining: int
+    # Por qué ya no se pueden corregir sus datos financieros (None: sí se puede).
+    financial_lock: str | None = None

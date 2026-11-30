@@ -14,10 +14,24 @@ from decimal import Decimal
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.models.contact import Customer
 from app.models.expense import Expense
 from app.models.income import Income
+from app.models.payable import Payable
 from app.models.project import Project
 from app.models.receivable import Receivable
+from app.models.recurring import RecurringRule
+from app.services.change_log import record_change, snapshot
+
+# Lo que puede llevar la etiqueta del proyecto. Eliminar el proyecto se la
+# quita a todas, nunca las borra. (etiqueta para el conteo, modelo, ¿bitácora?)
+TAGGED_MODELS = (
+    ("expenses", Expense, True),
+    ("income", Income, True),
+    ("payables", Payable, True),
+    ("receivables", Receivable, True),
+    ("recurring", RecurringRule, False),
+)
 
 
 def _sum(db: Session, model, organization_id: str, project_id: str | None, column) -> Decimal:
@@ -56,6 +70,9 @@ def list_with_profitability(db: Session, organization_id: str, status: str | Non
     query = db.query(Project).filter(Project.organization_id == organization_id)
     if status:
         query = query.filter(Project.status == status)
+    else:
+        # Un proyecto eliminado ya no se lista: sus operaciones quedaron sin proyecto.
+        query = query.filter(Project.status != "CANCELLED")
 
     rows = []
     for project in query.order_by(Project.created_at.desc()).all():
@@ -100,14 +117,118 @@ def create_project(
         created_by=user_id,
     )
     db.add(project)
+    db.flush()
+    record_change(db, organization_id, project, "CREATE", user_id)
     db.commit()
     db.refresh(project)
     return project
 
 
-def close_project(db: Session, project: Project) -> Project:
+def close_project(db: Session, project: Project, user_id: str | None = None) -> Project:
+    before = snapshot(project)
     project.status = "CLOSED"
     project.cancelled_at = datetime.now(timezone.utc)
+    record_change(db, project.organization_id, project, "CLOSE", user_id, before=before, after=snapshot(project))
     db.commit()
     db.refresh(project)
     return project
+
+
+def get_live_project(db: Session, organization_id: str, project_id: str) -> Project | None:
+    """El proyecto de esta empresa, si no se eliminó."""
+    return (
+        db.query(Project)
+        .filter(
+            Project.id == project_id,
+            Project.organization_id == organization_id,
+            Project.status != "CANCELLED",
+        )
+        .first()
+    )
+
+
+def usage(db: Session, organization_id: str, project_id: str) -> dict:
+    """Cuántas operaciones llevan la etiqueta, por tipo. Incluye las canceladas:
+    también pierden la etiqueta al eliminar el proyecto."""
+    counts = {
+        key: db.query(func.count(model.id))
+        .filter(model.organization_id == organization_id, model.project_id == project_id)
+        .scalar()
+        or 0
+        for key, model, _ in TAGGED_MODELS
+    }
+    return {**counts, "total": sum(counts.values())}
+
+
+def update_project(
+    db: Session,
+    project: Project,
+    changes: dict,
+    user_id: str | None = None,
+) -> Project:
+    """Corrige los datos del proyecto. No toca operaciones ni contabilidad."""
+    organization_id = project.organization_id
+    if "name" in changes and not (changes["name"] or "").strip():
+        raise ValueError("El proyecto necesita un nombre.")
+    if changes.get("customer_id"):
+        exists = (
+            db.query(Customer.id)
+            .filter(
+                Customer.id == changes["customer_id"],
+                Customer.organization_id == organization_id,
+                Customer.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if exists is None:
+            raise ValueError("Ese cliente no existe en tu empresa.")
+    start = changes.get("start_date", project.start_date)
+    end = changes.get("end_date", project.end_date)
+    if start and end and end < start:
+        raise ValueError("La fecha de término no puede ser anterior a la de inicio.")
+    if changes.get("status") == "ACTIVE" and project.status == "CLOSED":
+        project.cancelled_at = None
+
+    before = snapshot(project)
+    for field, value in changes.items():
+        setattr(project, field, value.strip() if isinstance(value, str) and field == "name" else value)
+    record_change(db, organization_id, project, "UPDATE", user_id, before=before, after=snapshot(project))
+    db.commit()
+    db.refresh(project)
+    return project
+
+
+def delete_project(db: Session, project: Project, user_id: str | None = None) -> dict:
+    """Elimina el proyecto: sus operaciones quedan sin proyecto, nunca se borran.
+
+    El proyecto no se borra físicamente: queda CANCELLED para que la bitácora
+    de cada operación siga nombrándolo. La contabilidad no cambia: un proyecto
+    es una etiqueta, no una cuenta.
+    """
+    organization_id = project.organization_id
+    counts = usage(db, organization_id, project.id)
+    reason = f"Se eliminó el proyecto «{project.name}»."
+
+    for _key, model, audited in TAGGED_MODELS:
+        rows = (
+            db.query(model)
+            .filter(model.organization_id == organization_id, model.project_id == project.id)
+            .all()
+        )
+        for row in rows:
+            if audited:
+                before = snapshot(row)
+                row.project_id = None
+                record_change(db, organization_id, row, "UPDATE", user_id, before=before, after=snapshot(row), reason=reason)
+            else:
+                row.project_id = None
+
+    before = snapshot(project)
+    project.status = "CANCELLED"
+    project.cancelled_at = datetime.now(timezone.utc)
+    after = snapshot(project)
+    after["unassigned_operations"] = counts["total"]
+    before["unassigned_operations"] = 0
+    record_change(db, organization_id, project, "DELETE", user_id, before=before, after=after, reason=reason)
+    db.commit()
+    return {"id": project.id, "unassigned": counts}

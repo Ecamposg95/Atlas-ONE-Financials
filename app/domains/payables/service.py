@@ -12,7 +12,7 @@ from app.models.agent import AgentProposal
 from app.models.category import Category
 from app.models.contact import Vendor
 from app.models.payable import Payable
-from app.domains.income.service import resolve_tax
+from app.domains.income.service import resolve_tax, validate_project
 from app.services.accounting.engine import _quantize
 from app.services.taxes import proportional_tax
 from app.services.accounting.rules import (
@@ -71,6 +71,7 @@ def create_payable(db: Session, org_id: str, payload, created_by: str) -> Payabl
     category = _validate_category(db, org_id, payload.category_id)
     _validate_vendor(db, org_id, payload.vendor_id)
     validate_dimensions(db, org_id, payload.business_unit_id, payload.fiscal_entity_id)
+    validate_project(db, org_id, getattr(payload, "project_id", None))
     issue_date = payload.date or date.today()
 
     tax = resolve_tax(db, org_id, payload)

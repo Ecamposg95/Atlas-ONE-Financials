@@ -75,6 +75,7 @@ def build_expense(db: Session, org_id: str, payload, created_by: str) -> Expense
     if payload.vendor_id:
         _validate_vendor(db, org_id, payload.vendor_id)
     validate_dimensions(db, org_id, payload.business_unit_id, payload.fiscal_entity_id)
+    validate_project(db, org_id, getattr(payload, "project_id", None))
 
     tax = resolve_tax(db, org_id, payload)
     expense = Expense(

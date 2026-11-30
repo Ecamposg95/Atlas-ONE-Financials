@@ -13,9 +13,19 @@ from decimal import Decimal
 from sqlalchemy.orm import Session
 
 from app.models.loan import Loan, LoanPayment
-from app.services.accounting.engine import _quantize
+from app.services.accounting.engine import _quantize, assert_period_open
 from app.services.accounting.rules import loan_payment_entry, loan_received_entry
-from app.services.transactions import account_ledger_code, record_transaction
+from app.services.change_log import record_change, snapshot
+from app.services.operation_dates import assert_not_future
+from app.services.reversals import live_source_entries, reverse_for_edit
+from app.services.transactions import account_ledger_code, get_locked_account, record_transaction
+
+# Datos que sólo describen el crédito: se corrigen siempre.
+DESCRIPTIVE_FIELDS = ("lender", "description", "notes", "payment_day")
+# Datos que definen la deuda y su amortización: sólo sin pagos, con motivo.
+FINANCIAL_FIELDS = ("principal", "annual_rate", "term_months", "start_date", "financial_account_id")
+# De éstos depende la póliza de alta: si cambian, se revierte y se reasienta.
+RECEIPT_FIELDS = ("principal", "start_date", "financial_account_id")
 
 
 def monthly_rate(annual_rate: Decimal) -> Decimal:
@@ -106,32 +116,152 @@ def create_loan(
     )
     db.add(loan)
     db.flush()
+    _post_receipt(db, organization_id, loan, user_id)
+    record_change(db, organization_id, loan, "CREATE", user_id)
 
-    # Si el dinero entró a una cuenta, se registra la entrada y nace la deuda.
-    if financial_account_id:
-        record_transaction(
-            db,
-            organization_id=organization_id,
-            financial_account_id=financial_account_id,
-            transaction_type="INCOME",
-            amount=principal,
-            date=start_date,
-            description=f"Préstamo recibido: {lender}",
-            source_type="loan",
-            source_id=loan.id,
-            created_by=user_id,
+    db.commit()
+    db.refresh(loan)
+    return loan
+
+
+def _post_receipt(db: Session, organization_id: str, loan: Loan, user_id: str | None) -> None:
+    """Si el dinero entró a una cuenta, se registra la entrada y nace la deuda."""
+    if not loan.financial_account_id:
+        return
+    principal = Decimal(loan.principal)
+    record_transaction(
+        db,
+        organization_id=organization_id,
+        financial_account_id=loan.financial_account_id,
+        transaction_type="INCOME",
+        amount=principal,
+        date=loan.start_date,
+        description=f"Préstamo recibido: {loan.lender}",
+        source_type="loan",
+        source_id=loan.id,
+        created_by=user_id,
+    )
+    loan_received_entry(
+        db,
+        organization_id,
+        description=f"Préstamo recibido: {loan.lender}",
+        amount=principal,
+        date=loan.start_date,
+        source_id=loan.id,
+        created_by=user_id,
+        cash_account_code=account_ledger_code(db, organization_id, loan.financial_account_id),
+    )
+
+
+def has_payments(db: Session, organization_id: str, loan: Loan) -> bool:
+    if Decimal(loan.outstanding) != Decimal(loan.principal):
+        return True
+    return (
+        db.query(LoanPayment.id)
+        .filter(LoanPayment.organization_id == organization_id, LoanPayment.loan_id == loan.id)
+        .first()
+        is not None
+    )
+
+
+def financial_lock_reason(db: Session, organization_id: str, loan: Loan) -> str | None:
+    """Por qué ya no se pueden corregir monto, tasa, plazo o fecha. None si sí se puede."""
+    if loan.status != "ACTIVE":
+        return (
+            "Este préstamo ya no está vigente: sólo se pueden corregir el acreedor, "
+            "el concepto, el día de pago y las notas."
         )
-        loan_received_entry(
+    if has_payments(db, organization_id, loan):
+        return (
+            "Ya tiene pagos registrados: su monto, tasa, plazo, fecha y cuenta ya no se "
+            "pueden cambiar porque cada pago se calculó con ellos."
+        )
+    return None
+
+
+def _normalize(field: str, value):
+    if field == "principal" and value is not None:
+        return _quantize(Decimal(value))
+    if field == "annual_rate" and value is not None:
+        return Decimal(value)
+    if field in ("lender", "description") and isinstance(value, str):
+        return value.strip()
+    return value
+
+
+def _differs(current, new) -> bool:
+    if isinstance(new, Decimal) and current is not None:
+        return Decimal(current) != new
+    return current != new
+
+
+def update_loan(
+    db: Session,
+    organization_id: str,
+    loan: Loan,
+    changes: dict,
+    reason: str | None = None,
+    user_id: str | None = None,
+) -> Loan:
+    """Corrige un préstamo (R2·HU-17.a).
+
+    Lo descriptivo se corrige siempre. Monto, tasa, plazo, fecha y cuenta sólo
+    sin pagos registrados, con motivo y con el mes del alta abierto: la póliza
+    de alta y su movimiento se revierten (con la fecha original) y se vuelven a
+    asentar. Nunca se editan líneas.
+    """
+    changes = {
+        field: _normalize(field, value)
+        for field, value in changes.items()
+        if field in DESCRIPTIVE_FIELDS + FINANCIAL_FIELDS
+    }
+    changes = {field: value for field, value in changes.items() if _differs(getattr(loan, field), value)}
+    for field in ("lender", "description", "payment_day"):
+        if field in changes and not changes[field]:
+            raise ValueError("El acreedor, el concepto y el día de pago son obligatorios.")
+
+    financial = [field for field in changes if field in FINANCIAL_FIELDS]
+    if financial:
+        blocked = financial_lock_reason(db, organization_id, loan)
+        if blocked:
+            raise ValueError(blocked)
+        if not (reason or "").strip():
+            raise ValueError("Explica el motivo del cambio: queda en la bitácora.")
+        for field in ("principal", "annual_rate", "term_months", "start_date"):
+            if field in changes and changes[field] is None:
+                raise ValueError("El monto, la tasa, el plazo y la fecha son obligatorios.")
+        if changes.get("financial_account_id"):
+            get_locked_account(db, organization_id, changes["financial_account_id"])
+
+    before = snapshot(loan)
+    repost = any(field in changes for field in RECEIPT_FIELDS)
+    if repost:
+        for entry in live_source_entries(db, organization_id, "loan", loan.id):
+            assert_period_open(db, organization_id, entry.date)
+        new_account = changes.get("financial_account_id", loan.financial_account_id)
+        new_date = changes.get("start_date", loan.start_date)
+        if new_account:
+            assert_period_open(db, organization_id, new_date)
+            assert_not_future(db, organization_id, new_date, "Registra el préstamo el día que entre el dinero.")
+        reverse_for_edit(
             db,
             organization_id,
-            description=f"Préstamo recibido: {lender}",
-            amount=principal,
-            date=start_date,
+            source_type="loan",
             source_id=loan.id,
-            created_by=user_id,
-            cash_account_code=account_ledger_code(db, organization_id, financial_account_id),
+            description=f"Corrección de préstamo: {loan.lender}",
+            user_id=user_id,
         )
 
+    for field, value in changes.items():
+        setattr(loan, field, value)
+    if "principal" in changes:
+        # Sin pagos, lo que se debe es exactamente lo prestado.
+        loan.outstanding = changes["principal"]
+    if repost:
+        db.flush()
+        _post_receipt(db, organization_id, loan, user_id)
+
+    record_change(db, organization_id, loan, "UPDATE", user_id, before=before, after=snapshot(loan), reason=reason)
     db.commit()
     db.refresh(loan)
     return loan
