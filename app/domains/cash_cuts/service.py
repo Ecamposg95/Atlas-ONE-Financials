@@ -15,6 +15,7 @@ from decimal import Decimal
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from app.core.company_date import organization_today
 from app.domains.expenses.schemas import ExpenseCreate
 from app.domains.expenses.service import cancel_expense, create_expense
 from app.domains.income.schemas import IncomeCreate
@@ -177,7 +178,7 @@ def _live_cut(db: Session, organization_id: str, account_id: str, day: date_type
 def create_cut(db: Session, organization_id: str, account_id: str, day: date_type, user_id: str) -> CashCut:
     """Abre el corte del día con lo que debería haber en la caja. No hace commit."""
     account = get_cash_account(db, organization_id, account_id)
-    if day > date_type.today():
+    if day > organization_today(db, organization_id):
         raise ValueError("El corte es de hoy o de un día que ya pasó.")
     if _live_cut(db, organization_id, account.id, day) is not None:
         raise CashCutConflictError("Esa caja ya tiene corte de ese día.")
@@ -410,7 +411,7 @@ def cuts_query(
 
 def today_overview(db: Session, organization_id: str) -> list[dict]:
     """Cada caja de efectivo activa con su saldo y el corte de hoy, si existe."""
-    today = date_type.today()
+    today = organization_today(db, organization_id)
     accounts = (
         db.query(FinancialAccount)
         .filter(
@@ -443,3 +444,147 @@ def today_overview(db: Session, organization_id: str) -> list[dict]:
         }
         for account in accounts
     ]
+
+
+# --- Recordatorio y entrega en un paso (R2·HU-16.b) ---------------------------------
+
+
+def _active_cash_accounts(db: Session, organization_id: str):
+    return db.query(FinancialAccount).filter(
+        FinancialAccount.organization_id == organization_id,
+        FinancialAccount.type == "CASH",
+        FinancialAccount.active.is_(True),
+        FinancialAccount.deleted_at.is_(None),
+    )
+
+
+def central_cash_account(db: Session, organization_id: str) -> FinancialAccount | None:
+    """La caja que concentra el efectivo: la de efectivo sin unidad de negocio.
+
+    Es la misma regla del tablero (sin unidad = "Caja central"). Si hay
+    varias, gana la que se llame "central"; si no, la más antigua.
+    """
+    candidates = (
+        _active_cash_accounts(db, organization_id)
+        .filter(FinancialAccount.business_unit_id.is_(None))
+        .order_by(FinancialAccount.created_at)
+        .all()
+    )
+    for account in candidates:
+        if "central" in (account.name or "").lower():
+            return account
+    return candidates[0] if candidates else None
+
+
+def pending_overview(db: Session, organization_id: str) -> dict:
+    """Las cajas de sucursal y si ya entregaron hoy.
+
+    Una caja está pendiente si tiene efectivo y hoy no entregó su corte. Para
+    cada una: lo que debería haber hoy, el corte de hoy (si hay), la fecha del
+    último corte entregado y cuántos días lleva sin entregar. Sólo lee.
+    """
+    today = organization_today(db, organization_id)
+    branches = (
+        _active_cash_accounts(db, organization_id)
+        .filter(FinancialAccount.business_unit_id.isnot(None))
+        .order_by(FinancialAccount.name)
+        .all()
+    )
+    central = central_cash_account(db, organization_id)
+    account_ids = [account.id for account in branches]
+    last_delivered: dict[str, date_type] = {}
+    today_cuts: dict[str, CashCut] = {}
+    if account_ids:
+        last_delivered = dict(
+            db.query(CashCut.financial_account_id, func.max(CashCut.date))
+            .filter(
+                CashCut.organization_id == organization_id,
+                CashCut.financial_account_id.in_(account_ids),
+                CashCut.status == "DELIVERED",
+            )
+            .group_by(CashCut.financial_account_id)
+            .all()
+        )
+        today_cuts = {
+            cut.financial_account_id: cut
+            for cut in db.query(CashCut)
+            .filter(
+                CashCut.organization_id == organization_id,
+                CashCut.financial_account_id.in_(account_ids),
+                CashCut.date == today,
+                CashCut.status.in_(LIVE_STATUSES),
+            )
+            .all()
+        }
+
+    items = []
+    for account in branches:
+        balance = Decimal(account.current_balance or 0)
+        cut = today_cuts.get(account.id)
+        delivered_on = last_delivered.get(account.id)
+        items.append(
+            {
+                "account_id": account.id,
+                "account_name": account.name,
+                "business_unit_id": account.business_unit_id,
+                "business_unit_name": account.business_unit_name,
+                "current_balance": balance,
+                "expected_today": day_flows(db, organization_id, account, today)["expected_closing"],
+                "today_cut_id": cut.id if cut else None,
+                "today_cut_status": cut.status if cut else None,
+                "last_delivered_on": delivered_on,
+                "days_without_delivery": (today - delivered_on).days if delivered_on else None,
+                "pending": balance > 0 and (cut is None or cut.status != "DELIVERED"),
+            }
+        )
+    # Primero lo pendiente y, dentro, lo que más efectivo guarda.
+    items.sort(key=lambda item: (not item["pending"], -item["current_balance"]))
+    pending = [item for item in items if item["pending"]]
+    return {
+        "date": today,
+        "central_account_id": central.id if central else None,
+        "central_account_name": central.name if central else None,
+        "pending_count": len(pending),
+        "pending_amount": sum((item["current_balance"] for item in pending), Decimal("0")),
+        "items": items,
+    }
+
+
+def hand_over(
+    db: Session,
+    organization_id: str,
+    *,
+    account_id: str,
+    day: date_type | None,
+    counted_amount: Decimal,
+    explanation: str | None,
+    delivered_amount: Decimal | None,
+    to_account_id: str | None,
+    user_id: str,
+) -> CashCut:
+    """Corte y entrega en un paso: abre (o retoma) el corte del día, lo cuenta
+    y lo entrega a la caja central (o al destino elegido).
+
+    Encadena `create_cut`, `count_cut` y `deliver_cut`: la diferencia y el
+    traspaso salen por las mismas reglas que el flujo paso a paso, con sus
+    candados de periodo cerrado y fecha futura. Sin efectivo no hay entrega:
+    el corte queda contado. No hace commit: si algo falla, nada queda a medias.
+    """
+    account = get_cash_account(db, organization_id, account_id)
+    day = day or organization_today(db, organization_id)
+    cut = _live_cut(db, organization_id, account.id, day)
+    if cut is None:
+        cut = create_cut(db, organization_id, account.id, day, user_id)
+    elif cut.status == "DELIVERED":
+        raise CashCutConflictError("Esa caja ya entregó su corte de ese día.")
+
+    count_cut(db, organization_id, cut, counted_amount, explanation, user_id)
+    amount = Decimal(cut.counted_amount) if delivered_amount is None else _quantize(delivered_amount)
+    if amount <= 0:
+        return cut
+    if not to_account_id:
+        central = central_cash_account(db, organization_id)
+        if central is None or central.id == account.id:
+            raise ValueError("Elige a dónde entregas el efectivo: no hay una caja central.")
+        to_account_id = central.id
+    return deliver_cut(db, organization_id, cut, amount, to_account_id, user_id)

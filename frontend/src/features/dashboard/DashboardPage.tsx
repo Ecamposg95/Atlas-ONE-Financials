@@ -11,6 +11,7 @@ import { useAuthStore } from '@/stores/authStore'
 import type { DashboardToday } from '@/types/api'
 import { ApprovalStrip } from './ApprovalStrip'
 import { BranchesPanel } from './BranchesPanel'
+import { CashCutStrip } from './CashCutStrip'
 import { MoneyPanel } from './MoneyPanel'
 import { SalesByMonthChart } from './SalesByMonthChart'
 import { BranchesSkeleton, MoneySkeleton, WeekSkeleton } from './Skeletons'
@@ -80,6 +81,7 @@ export function DashboardPage() {
       </div>
 
       {data ? <ApprovalStrip approvals={data.approvals} userName={userName} /> : null}
+      <CashCutStrip />
 
       {isError ? (
         <div className="panel px-4 py-6 text-center text-sm text-muted">No se pudo cargar el tablero. Intenta de nuevo en un momento.</div>

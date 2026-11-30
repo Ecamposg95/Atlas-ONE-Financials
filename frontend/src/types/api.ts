@@ -250,6 +250,31 @@ export interface TodayCashRow {
   cut: CashCut | null
 }
 
+/** Una caja de sucursal en el recordatorio de cortes (GET /cash-cuts/pending). */
+export interface PendingCashRow {
+  account_id: string
+  account_name: string
+  business_unit_id: string | null
+  business_unit_name: string | null
+  current_balance: string
+  expected_today: string
+  today_cut_id: string | null
+  today_cut_status: CashCutStatus | null
+  last_delivered_on: string | null
+  /** null: nunca ha entregado. */
+  days_without_delivery: number | null
+  pending: boolean
+}
+
+export interface PendingCashSummary {
+  date: string
+  central_account_id: string | null
+  central_account_name: string | null
+  pending_count: number
+  pending_amount: string
+  items: PendingCashRow[]
+}
+
 export interface Category {
   id: string
   name: string
