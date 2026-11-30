@@ -84,6 +84,8 @@ FIELD_META: dict[str, tuple[str, str, type | None]] = {
     "fiscal_regime": ("Régimen fiscal", "text", None),
     "fiscal_postal_code": ("C.P. fiscal", "text", None),
     "default_cfdi_use": ("Uso de CFDI habitual", "text", None),
+    "person_type": ("Tipo de cliente", "text", None),
+    "group_name": ("Grupo", "text", None),
     "role": ("Permiso", "role", None),
     "can_authorize": ("Puede autorizar", "bool", None),
     "approval_threshold": ("Monto que pide autorización", "money", None),
@@ -91,6 +93,8 @@ FIELD_META: dict[str, tuple[str, str, type | None]] = {
     "due_soon_days": ("Días de anticipación para «por vencer»", "text", None),
     "due_days": ("Plazo de vencimiento (días)", "text", None),
 }
+
+PERSON_TYPE_LABELS = {"INDIVIDUAL": "Particular", "COMPANY": "Empresa"}
 
 MONTHS = (
     "enero", "febrero", "marzo", "abril", "mayo", "junio",
@@ -245,6 +249,9 @@ def serialize_events(db: Session, org_id: str, rows: list[ChangeLog]) -> list[Hi
             label, kind, model = FIELD_META.get(field) or _dynamic_meta(field)
             names = resolved.get(model, {}) if model else {}
             old, new = change.get("old"), change.get("new")
+            if field == "person_type":
+                # Valores fijos: se nombran aquí, como los ve el usuario.
+                names = PERSON_TYPE_LABELS
             changes.append(
                 FieldChange(
                     field=field,
@@ -252,8 +259,8 @@ def serialize_events(db: Session, org_id: str, rows: list[ChangeLog]) -> list[Hi
                     kind=kind,
                     old=old,
                     new=new,
-                    old_display=names.get(str(old)) if model and old else None,
-                    new_display=names.get(str(new)) if model and new else None,
+                    old_display=names.get(str(old)) if names and old else None,
+                    new_display=names.get(str(new)) if names and new else None,
                 )
             )
         events.append(

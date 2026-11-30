@@ -47,6 +47,14 @@ import {
   countFineFilters,
   fineFilterParams,
 } from '@/components/ui/ListFilters'
+import {
+  EMPTY_VENDOR_FILTER,
+  VendorFilterChips,
+  VendorFilterSelect,
+  countVendorFilter,
+  vendorFilterFromUrl,
+  vendorFilterParams,
+} from '@/components/ui/VendorFilter'
 import { formatDate, formatMoney, today, tomorrow } from '@/lib/format'
 import { useAccounts, useCategories, useContacts, useDimensions } from '@/lib/hooks'
 import { usePermissions } from '@/lib/permissions'
@@ -196,6 +204,8 @@ export function OperationsPage({ config }: { config: Config }) {
     business_unit_id: searchParams.get('business_unit_id') ?? '',
     // `?iva=UNCLASSIFIED` llega desde el reporte de IVA: lo que falta clasificar.
     tax_treatment: searchParams.get('iva') ?? '',
+    // R2·HU-08: `?proveedor=&grupo=` llega de la vista de grupos de proveedores.
+    ...(config.kind === 'expense' ? vendorFilterFromUrl(searchParams) : EMPTY_VENDOR_FILTER),
   })
   const emptyFilters = {
     q: '',
@@ -205,6 +215,7 @@ export function OperationsPage({ config }: { config: Config }) {
     non_deductible: false,
     ...EMPTY_DIMENSIONS,
     ...EMPTY_FINE_FILTERS,
+    ...EMPTY_VENDOR_FILTER,
   }
   const setFilters = (next: Partial<typeof filters>) => {
     setFiltersState({ ...filters, ...next })
@@ -217,7 +228,8 @@ export function OperationsPage({ config }: { config: Config }) {
     Number(filters.non_deductible) +
     Number(Boolean(filters.business_unit_id)) +
     Number(Boolean(filters.fiscal_entity_id)) +
-    countFineFilters(filters)
+    countFineFilters(filters) +
+    countVendorFilter(filters)
   const hasFilters = activeFilterCount > 0
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
@@ -271,7 +283,7 @@ export function OperationsPage({ config }: { config: Config }) {
   const { data: contacts } = useContacts(config.contactResource)
 
   // Los mismos parámetros para la lista y la descarga: baja lo que se ve.
-  const listParams: Record<string, string | boolean> = {
+  const listParams: Record<string, string | boolean | string[]> = {
     ...(statusFilter ? { status: statusFilter } : {}),
     ...(filters.q ? { q: filters.q } : {}),
     ...(filters.start ? { start: filters.start } : {}),
@@ -280,6 +292,7 @@ export function OperationsPage({ config }: { config: Config }) {
     ...(filters.non_deductible ? { non_deductible: true } : {}),
     ...dimensionParams(filters),
     ...fineFilterParams(filters),
+    ...vendorFilterParams(filters),
     ...(sort ? { sort } : {}),
   }
 
@@ -674,6 +687,7 @@ export function OperationsPage({ config }: { config: Config }) {
             categories={allCategories}
             contacts={contacts}
           />
+          <VendorFilterChips value={filters} onChange={setFilters} vendors={contacts} />
           {hasFilters ? (
             <button
               type="button"
@@ -721,6 +735,10 @@ export function OperationsPage({ config }: { config: Config }) {
               </select>
             ) : null}
             <DimensionFilterSelects value={filters} onChange={setFilters} />
+            {/* R2·HU-08: en Gastos, varios proveedores a la vez y por grupo. */}
+            {config.kind === 'expense' ? (
+              <VendorFilterSelect value={filters} onChange={setFilters} vendors={contacts} />
+            ) : null}
             {config.kind === 'expense' ? (
               <label className="flex cursor-pointer items-center gap-1.5 text-sm">
                 <input
@@ -746,7 +764,7 @@ export function OperationsPage({ config }: { config: Config }) {
                   value={filters}
                   onChange={setFilters}
                   categories={allCategories}
-                  contacts={contacts}
+                  contacts={config.kind === 'income' ? contacts : undefined}
                   contactPlaceholder={
                     config.kind === 'income' ? 'Todos los clientes' : 'Todos los proveedores'
                   }

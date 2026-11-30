@@ -1,6 +1,7 @@
 """Clientes y proveedores: mismo contrato, dos tablas (factory compartido)."""
 
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, computed_field
@@ -9,7 +10,8 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.domains.fiscal_mx.schemas import FiscalReadiness, SatKey
-from app.domains.fiscal_mx.service import check_receptor
+from app.domains.contacts.groups import normalize_vendor_group
+from app.domains.fiscal_mx.service import check_customer
 from app.models.contact import Customer, Vendor
 from app.models.organization import WRITE_ROLES
 from app.schemas.common import paginate
@@ -54,15 +56,44 @@ class _ReceptorFields(BaseModel):
     default_cfdi_use: SatKey = Field(default=None, max_length=4)
 
 
-class CustomerCreate(ContactCreate, _ReceptorFields):
+PersonType = Literal["INDIVIDUAL", "COMPANY"]
+
+
+class _PersonTypeField(BaseModel):
+    """R2·HU-18.a: Particular (persona física) o Empresa (persona moral). Debe
+    cuadrar con el RFC; sin él, se infiere del RFC si lo hay."""
+
+    person_type: PersonType | None = None
+
+
+class CustomerCreate(ContactCreate, _ReceptorFields, _PersonTypeField):
     pass
 
 
-class CustomerUpdate(ContactUpdate, _ReceptorFields):
+class CustomerUpdate(ContactUpdate, _ReceptorFields, _PersonTypeField):
     pass
+
+
+class _VendorGroupField(BaseModel):
+    """R2·HU-08.b: grupo del proveedor ("Laboratorios de referencia"). Vacío = sin grupo."""
+
+    group_name: str | None = Field(default=None, max_length=80)
+
+
+class VendorCreate(ContactCreate, _VendorGroupField):
+    pass
+
+
+class VendorUpdate(ContactUpdate, _VendorGroupField):
+    pass
+
+
+class VendorRead(ContactRead):
+    group_name: str | None = None
 
 
 class CustomerRead(ContactRead):
+    person_type: str | None = None
     fiscal_regime: str | None = None
     fiscal_postal_code: str | None = None
     default_cfdi_use: str | None = None
@@ -84,6 +115,10 @@ def _no_checks(_current, changes: dict) -> dict:
     return changes
 
 
+def _no_normalize(_db: Session, _org_id: str, changes: dict) -> dict:
+    return changes
+
+
 def build_contact_router(
     model,
     prefix: str,
@@ -92,6 +127,7 @@ def build_contact_router(
     update_schema: type[BaseModel] = ContactUpdate,
     read_schema: type[BaseModel] = ContactRead,
     check=_no_checks,
+    normalize=_no_normalize,
 ) -> APIRouter:
     router = APIRouter(prefix=f"/{prefix}", tags=[prefix])
     # Sin `from __future__ import annotations` en este módulo: las anotaciones de
@@ -137,7 +173,7 @@ def build_contact_router(
         org_id: str = Depends(get_current_org_id),
         _membership=Depends(require_role(WRITE_ROLES)),
     ):
-        contact = model(organization_id=org_id, **check(None, payload.model_dump()))
+        contact = model(organization_id=org_id, **check(None, normalize(db, org_id, payload.model_dump())))
         db.add(contact)
         db.flush()
         record_change(db, org_id, contact, "CREATE", _membership.user_id)
@@ -163,7 +199,8 @@ def build_contact_router(
     ):
         contact = _get(db, org_id, contact_id)
         before = snapshot(contact)
-        for field, value in check(contact, payload.model_dump(exclude_unset=True)).items():
+        changes = normalize(db, org_id, payload.model_dump(exclude_unset=True))
+        for field, value in check(contact, changes).items():
             setattr(contact, field, value)
         record_change(db, org_id, contact, "UPDATE", _membership.user_id, before=before, after=snapshot(contact))
         db.commit()
@@ -194,6 +231,14 @@ customers_router = build_contact_router(
     create_schema=CustomerCreate,
     update_schema=CustomerUpdate,
     read_schema=CustomerRead,
-    check=check_receptor,
+    check=check_customer,
 )
-vendors_router = build_contact_router(Vendor, "vendors", "El proveedor no existe.")
+vendors_router = build_contact_router(
+    Vendor,
+    "vendors",
+    "El proveedor no existe.",
+    create_schema=VendorCreate,
+    update_schema=VendorUpdate,
+    read_schema=VendorRead,
+    normalize=normalize_vendor_group,
+)

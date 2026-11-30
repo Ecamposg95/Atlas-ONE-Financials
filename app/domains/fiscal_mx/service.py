@@ -66,6 +66,49 @@ def check_receptor(current: Any, changes: dict) -> dict:
     return changes
 
 
+def check_customer(current: Any, changes: dict) -> dict:
+    """Cliente: receptor de CFDI más su tipo, Particular (persona física) o Empresa
+    (persona moral), que debe cuadrar con el RFC (R2·HU-18.a).
+
+    Sin tipo explícito se infiere del RFC cuando éste lo dice; un tipo nulo no
+    borra el guardado (elegir es un paso del alta, no un dato que se vacía).
+    """
+    if changes.get("person_type") is None:
+        changes.pop("person_type", None)
+    changes = check_receptor(current, changes)
+    rfc = _merged(current, changes, "tax_id")
+    person_type = _merged(current, changes, "person_type")
+    if person_type is None:
+        inferred = df.persona_de_rfc(rfc)
+        if inferred is not None and "tax_id" in changes:
+            changes["person_type"] = "COMPANY" if inferred else "INDIVIDUAL"
+        return changes
+    if not any(field in changes for field in ("person_type", "tax_id", "fiscal_regime")):
+        return changes
+    company = person_type == "COMPANY"
+    if rfc == df.RFC_PUBLICO_GENERAL and company:
+        raise df.DatoFiscalInvalido(
+            "El RFC genérico XAXX010101000 es para particulares; una empresa factura con su propio RFC."
+        )
+    if rfc and not df.es_generico(rfc):
+        persona_moral = df.persona_de_rfc(rfc)
+        if persona_moral is not None and persona_moral != company:
+            if company:
+                raise df.DatoFiscalInvalido(
+                    f"El RFC {rfc} es de persona física (13 caracteres); una empresa tiene RFC de 12. "
+                    "Elige Particular o corrige el RFC."
+                )
+            raise df.DatoFiscalInvalido(
+                f"El RFC {rfc} es de persona moral (12 caracteres); un particular tiene RFC de 13. "
+                "Elige Empresa o corrige el RFC."
+            )
+    regimen = _merged(current, changes, "fiscal_regime")
+    if regimen and not rfc:
+        # Sin RFC, el tipo elegido es lo único que dice qué regímenes aplican.
+        df.validar_regimen(regimen, persona_moral=company)
+    return changes
+
+
 def check_operation(
     db: Session,
     org_id: str,

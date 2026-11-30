@@ -310,6 +310,39 @@ export interface Contact {
   fiscal_postal_code?: string | null
   default_cfdi_use?: string | null
   fiscal_readiness?: FiscalReadiness
+  /** Sólo clientes (R2·HU-18.a): Particular o Empresa; null = sin definir. */
+  person_type?: PersonType | null
+  /** Sólo proveedores (R2·HU-08.b): grupo, p. ej. "Laboratorios de referencia". */
+  group_name?: string | null
+}
+
+export type PersonType = 'INDIVIDUAL' | 'COMPANY'
+
+export interface VendorGroup {
+  name: string
+  vendor_count: number
+}
+
+export interface VendorGroupLine {
+  vendor_id: string
+  name: string
+  active: boolean
+  expenses_total: string
+  expenses_count: number
+  payables_total: string
+  payables_count: number
+  payables_balance: string
+  total: string
+}
+
+export interface VendorGroupSummary {
+  group: string
+  start: string
+  end: string
+  business_unit_id: string | null
+  business_unit_name: string | null
+  items: VendorGroupLine[]
+  totals: Omit<VendorGroupLine, 'vendor_id' | 'name' | 'active'>
 }
 
 export type OperationStatus = 'PENDING' | 'PAID' | 'CANCELLED'

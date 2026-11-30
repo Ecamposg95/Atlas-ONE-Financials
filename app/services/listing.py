@@ -7,7 +7,7 @@ Aquí vive lo común: los parámetros, el tope de renglones y el archivo.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date as date_type
 from decimal import Decimal
 
@@ -75,6 +75,10 @@ class OperationFilters:
     min_amount: Decimal | None = None
     max_amount: Decimal | None = None
     tax_treatment: str | None = None
+    # R2·HU-08: sólo gastos. Varios proveedores a la vez (se suman a `contact`)
+    # y el grupo del proveedor.
+    vendor_ids: list[str] = field(default_factory=list)
+    vendor_group: str | None = None
 
 
 def operation_filters(
