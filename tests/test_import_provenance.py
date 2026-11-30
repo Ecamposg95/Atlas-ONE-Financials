@@ -1,5 +1,7 @@
 """R2·HU-13.b: el detalle de una operación dice de qué archivo y fila salió."""
 
+from datetime import datetime
+
 from tests.helpers import auth_headers, register
 from tests.test_importacion_generico import EXPENSES_CSV
 from tests.test_importacion_generico import _map as map_generic
@@ -48,7 +50,11 @@ def test_imported_expense_shows_file_row_and_who(client):
     assert prov["batch_id"] == batch["id"]
     assert prov["row_numbers"] == [3]  # la fila 1 es el encabezado
     assert prov["row_count"] == 1
-    assert prov["imported_at"] == batch["confirmed_at"]
+    # PostgreSQL serializa con "Z" y SQLite con "+00:00": se compara el instante.
+    def _instant(value: str) -> datetime:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+    assert _instant(prov["imported_at"]) == _instant(batch["confirmed_at"])
     assert prov["imported_by"] == "Dueño"
 
 
