@@ -15,6 +15,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.company_date import organization_today
+from app.services.due_soon import organization_due_soon_days
 from app.models.expense import Expense
 from app.models.income import Income
 from app.models.organization import ACCOUNTING_ROLES, OrganizationMember
@@ -22,6 +23,7 @@ from app.models.payable import Payable
 from app.models.period import PeriodLock
 
 ZERO = Decimal("0.00")
+# Sin anticipación configurada (HU-09.d), Inicio avisa con una semana.
 UPCOMING_DAYS = 7
 # Un tope para no listar años de meses abiertos en una empresa recién migrada.
 MAX_MONTHS_BACK = 24
@@ -32,7 +34,8 @@ def _money(value) -> Decimal:
 
 
 def _payables(db: Session, organization_id: str, today: date) -> dict:
-    horizon = today + timedelta(days=UPCOMING_DAYS)
+    upcoming_days = organization_due_soon_days(db, organization_id) or UPCOMING_DAYS
+    horizon = today + timedelta(days=upcoming_days)
     rows = (
         db.query(Payable.due_date, Payable.amount, Payable.amount_paid)
         .filter(
@@ -59,7 +62,7 @@ def _payables(db: Session, organization_id: str, today: date) -> dict:
         "overdue_amount": _money(overdue_amount),
         "upcoming_count": upcoming_count,
         "upcoming_amount": _money(upcoming_amount),
-        "upcoming_days": UPCOMING_DAYS,
+        "upcoming_days": upcoming_days,
     }
 
 

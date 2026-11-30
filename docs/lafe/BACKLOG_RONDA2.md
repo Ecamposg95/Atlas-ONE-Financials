@@ -76,7 +76,7 @@ Entregado el 28-nov: un ingreso cobrado corrige categoría (con póliza de recla
 | HU-16.a | P1 | S | En "Nuevo gasto", proponer Caja central cuando se paga en efectivo | `OperationsPage.tsx:1263` |
 | HU-16.b | P1 | M | Hacer obvio el corte diario → entrega a caja central: recordatorio de sucursales sin corte, entrega en un paso. El backend está completo | `cash_cuts/router.py`, `CashPage.tsx` |
 
-### Lote D · Vencimientos
+### Lote D · Vencimientos — **Hecho (#46)**
 
 | Tarea | Prior. | Tam. | Qué |
 |---|---|---|---|
@@ -189,6 +189,7 @@ Todo en producción el 27-nov-2026. Falta la validación funcional con La Fe (cr
 | Lote A · Cifras confiables (HU-09.b, HU-12.a, HU-10.b, REQ-04) | #43 | Vencido con la fecha de la empresa; apertura en la fecha de corte; categorías sin IVA; sin fechas futuras en lo pagado y aviso de las existentes |
 | Lote B · Clasificar lo capturado (HU-02.d, HU-04.b, HU-05.c, HU-05.d, REQ-05.a) | #44 | Corregir ingresos cobrados con motivo y en lote; tratamiento y retenciones en Excel; reporte de IVA exportable; tratamiento de Toronja configurable |
 | Lote C · Efectivo de sucursales (HU-16.a, HU-16.b) | #45 | Gasto en efectivo propone Caja central; recordatorio de cajas sin entregar (Caja e Inicio); corte y entrega a caja central en un paso |
+| Lote D · Vencimientos (HU-09.c, HU-09.d, HU-02.a) + interfaz | #46 | Plazo en recurrentes; anticipación de "por vencer" configurable; revertir un solo pago o cobro; Inicio con «Lo que pide atención hoy», menú por trabajo con contadores y barra inferior en teléfono, confirmaciones al guardar; el cierre de mes ya no se permite el último día |
 | HU-21 · Búsqueda | #41 | Búsqueda siempre visible en Gastos e Ingresos; Ctrl K encuentra operaciones, cuentas y contactos por concepto, referencia, RFC o monto |
 
 ---

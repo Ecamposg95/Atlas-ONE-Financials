@@ -49,6 +49,19 @@ def test_payables_split_overdue_and_next_seven_days(client):
     assert payables["upcoming_days"] == 7
 
 
+def test_upcoming_follows_the_company_lead_time(client):
+    _org, headers = _company(client)
+    _payable(client, headers, TODAY + timedelta(days=8), "999")
+    _payable(client, headers, TODAY + timedelta(days=16), "50")
+    saved = client.patch("/api/organizations/current/reminders", headers=headers, json={"due_soon_days": 15})
+    assert saved.status_code == 200, saved.text
+
+    payables = _attention(client, headers)["payables"]
+    assert payables["upcoming_days"] == 15
+    assert payables["upcoming_count"] == 1
+    assert Decimal(payables["upcoming_amount"]) == Decimal("999.00")
+
+
 def test_counts_unclassified_iva_and_open_months(client):
     _org, headers = _company(client)
     two_months_ago = _month_before(TODAY, 2)
