@@ -558,6 +558,15 @@ export interface ProjectRow {
   budget_used_pct: number | null
 }
 
+export interface ProjectUsage {
+  expenses: number
+  income: number
+  payables: number
+  receivables: number
+  recurring: number
+  total: number
+}
+
 export interface ProjectsResponse {
   items: ProjectRow[]
   total: number
@@ -585,6 +594,8 @@ export interface FixedAsset {
   book_value: string
   monthly_depreciation: string
   months_remaining: number
+  /** Por qué ya no se pueden corregir costo, fecha, vida útil o cuenta (null: sí se puede). */
+  financial_lock: string | null
 }
 
 export interface Loan {
@@ -603,6 +614,8 @@ export interface Loan {
   created_at: string
   monthly_payment: string
   paid_principal: string
+  /** Por qué ya no se pueden corregir monto, tasa, plazo, fecha o cuenta (null: sí se puede). */
+  financial_lock: string | null
 }
 
 export interface LoanScheduleRow {
@@ -985,6 +998,9 @@ export type HistoryEntityType =
   | 'organization'
   | 'import_settings'
   | 'reminder_settings'
+  | 'project'
+  | 'fixed_asset'
+  | 'loan'
 
 export interface HistoryFieldChange {
   field: string

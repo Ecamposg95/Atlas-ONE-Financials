@@ -1,8 +1,7 @@
-from datetime import date
-
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.core.company_date import organization_today
 from app.database import get_db
 from app.domains.fixed_assets import service
 from app.domains.fixed_assets.schemas import (
@@ -10,6 +9,7 @@ from app.domains.fixed_assets.schemas import (
     FixedAssetCreate,
     FixedAssetDispose,
     FixedAssetRead,
+    FixedAssetUpdate,
 )
 from app.models.fixed_asset import FixedAsset
 from app.models.organization import WRITE_ROLES
@@ -19,7 +19,7 @@ from app.security.deps import get_current_org_id, get_current_user, require_role
 router = APIRouter(prefix="/fixed-assets", tags=["fixed-assets"])
 
 
-def _read(asset: FixedAsset) -> dict:
+def _read(asset: FixedAsset, db: Session) -> dict:
     monthly = service.monthly_depreciation(asset)
     pending = service.remaining_to_depreciate(asset)
     months_remaining = int(pending / monthly) if monthly > 0 else 0
@@ -28,6 +28,7 @@ def _read(asset: FixedAsset) -> dict:
         "book_value": service.book_value(asset),
         "monthly_depreciation": monthly,
         "months_remaining": months_remaining,
+        "financial_lock": service.financial_lock_reason(db, asset.organization_id, asset),
     }
 
 
@@ -56,7 +57,7 @@ def list_assets(
     total = query.count()
     rows = query.order_by(FixedAsset.acquisition_date.desc()).limit(limit).offset(offset).all()
     return {
-        "items": [_read(asset) for asset in rows],
+        "items": [_read(asset, db) for asset in rows],
         "total": total,
         "limit": limit,
         "offset": offset,
@@ -97,7 +98,27 @@ def create_asset(
         )
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error)) from error
-    return _read(asset)
+    return _read(asset, db)
+
+
+@router.patch("/{asset_id}", response_model=FixedAssetRead)
+def update_asset(
+    asset_id: str,
+    payload: FixedAssetUpdate,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _role: None = Depends(require_role(WRITE_ROLES)),
+):
+    asset = _get_asset(db, org_id, asset_id)
+    changes = payload.model_dump(exclude_unset=True)
+    reason = changes.pop("reason", None)
+    try:
+        asset = service.update_asset(db, org_id, asset, changes, reason=reason, user_id=user.id)
+    except ValueError as error:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    return _read(asset, db)
 
 
 @router.post("/depreciate")
@@ -127,6 +148,6 @@ def dispose(
     if asset.status == "DISPOSED":
         raise HTTPException(status_code=400, detail="Este activo ya está dado de baja.")
     asset = service.dispose_asset(
-        db, org_id, asset, payload.disposed_at or date.today(), user_id=user.id
+        db, org_id, asset, payload.disposed_at or organization_today(db, org_id), user_id=user.id
     )
-    return _read(asset)
+    return _read(asset, db)

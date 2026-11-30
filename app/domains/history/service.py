@@ -21,7 +21,9 @@ from app.models.expense import Expense
 from app.models.financial_account import FinancialAccount
 from app.models.fiscal_entity import FiscalEntity
 from app.models.fiscal_year import FiscalYearLock
+from app.models.fixed_asset import FixedAsset
 from app.models.income import Income
+from app.models.loan import Loan
 from app.models.payable import Payable
 from app.models.period import PeriodLock
 from app.models.project import Project
@@ -90,6 +92,24 @@ FIELD_META: dict[str, tuple[str, str, type | None]] = {
     "member_capture_limit": ("Límite de captura", "money", None),
     "due_soon_days": ("Días de anticipación para «por vencer»", "text", None),
     "due_days": ("Plazo de vencimiento (días)", "text", None),
+    # Proyectos (R2·HU-19.a): el monto acordado es el presupuesto.
+    "code": ("Clave", "text", None),
+    "budget": ("Monto acordado", "money", None),
+    "start_date": ("Inicio", "date", None),
+    "end_date": ("Término", "date", None),
+    "unassigned_operations": ("Operaciones que quedaron sin proyecto", "text", None),
+    # Activos fijos y préstamos (R2·HU-17.a).
+    "category": ("Categoría", "text", None),
+    "acquisition_date": ("Fecha de compra", "date", None),
+    "cost": ("Costo sin IVA", "money", None),
+    "tax_amount": ("IVA", "money", None),
+    "salvage_value": ("Valor de rescate", "money", None),
+    "useful_life_months": ("Vida útil (meses)", "text", None),
+    "lender": ("Acreedor", "text", None),
+    "principal": ("Monto prestado", "money", None),
+    "annual_rate": ("Tasa anual", "rate", None),
+    "term_months": ("Plazo (meses)", "text", None),
+    "payment_day": ("Día de pago", "text", None),
 }
 
 MONTHS = (
@@ -108,6 +128,9 @@ ENTITY_MODELS: dict[str, tuple[type, str]] = {
     "proposal": (AgentProposal, "summary"),
     "customer": (Customer, "name"),
     "vendor": (Vendor, "name"),
+    "project": (Project, "name"),
+    "fixed_asset": (FixedAsset, "name"),
+    "loan": (Loan, "lender"),
 }
 
 
