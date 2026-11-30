@@ -12,6 +12,7 @@ from app.models.organization import WRITE_ROLES
 from app.models.payable import Payable
 from app.models.user import User
 from app.schemas.common import apply_sort, paginate
+from app.services.due_soon import due_soon_end, organization_due_soon_days
 from app.security.deps import get_current_org_id, get_current_user, require_role
 from app.services import approvals
 from app.services.operation_dates import WHEN_IT_HAPPENS_HINT, assert_not_future
@@ -33,7 +34,7 @@ def _get_payable(db: Session, org_id: str, payable_id: str) -> Payable:
 @router.get("")
 def list_payables(
     # UNPAID: con saldo (abiertas y parciales), vencidas o no.
-    status: str | None = Query(default=None, pattern="^(OPEN|PARTIAL|PAID|CANCELLED|OVERDUE|UNPAID)$"),
+    status: str | None = Query(default=None, pattern="^(OPEN|PARTIAL|PAID|CANCELLED|OVERDUE|UNPAID|DUE_SOON)$"),
     q: str | None = Query(default=None, max_length=200),
     vendor_id: str | None = Query(default=None, max_length=36),
     business_unit_id: str | None = None,
@@ -58,6 +59,13 @@ def list_payables(
         query = query.filter(
             Payable.status.in_(("OPEN", "PARTIAL")),
             Payable.due_date < today,
+        )
+    elif status == "DUE_SOON":
+        # R2·HU-09.d: de hoy a la anticipación de la empresa (o al domingo).
+        query = query.filter(
+            Payable.status.in_(("OPEN", "PARTIAL")),
+            Payable.due_date >= today,
+            Payable.due_date <= due_soon_end(organization_due_soon_days(db, org_id), today),
         )
     elif status:
         query = query.filter(Payable.status == status)

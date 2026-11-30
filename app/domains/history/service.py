@@ -88,6 +88,8 @@ FIELD_META: dict[str, tuple[str, str, type | None]] = {
     "can_authorize": ("Puede autorizar", "bool", None),
     "approval_threshold": ("Monto que pide autorización", "money", None),
     "member_capture_limit": ("Límite de captura", "money", None),
+    "due_soon_days": ("Días de anticipación para «por vencer»", "text", None),
+    "due_days": ("Plazo de vencimiento (días)", "text", None),
 }
 
 MONTHS = (
@@ -129,6 +131,8 @@ def _special_labels(db: Session, org_id: str, entity_type: str, ids: set[str]) -
         return {entity_id: "Reglas de autorización" for entity_id in ids if entity_id == org_id}
     if entity_type == "import_settings":
         return {entity_id: "Importación de ventas de Toronja" for entity_id in ids if entity_id == org_id}
+    if entity_type == "reminder_settings":
+        return {entity_id: "Anticipación de vencimientos" for entity_id in ids if entity_id == org_id}
     if entity_type == "transfer":
         rows = (
             db.query(FinancialTransaction.transfer_group_id, FinancialTransaction.description)

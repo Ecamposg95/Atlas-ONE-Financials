@@ -16,6 +16,7 @@ from app.models.organization import WRITE_ROLES
 from app.models.receivable import Receivable
 from app.models.user import User
 from app.schemas.common import apply_sort, paginate
+from app.services.due_soon import due_soon_end, organization_due_soon_days
 from app.security.deps import get_current_org_id, get_current_user, require_role
 
 router = APIRouter(prefix="/receivables", tags=["receivables"])
@@ -34,7 +35,7 @@ def _get_receivable(db: Session, org_id: str, receivable_id: str) -> Receivable:
 
 @router.get("")
 def list_receivables(
-    status: str | None = Query(default=None, pattern="^(OPEN|PARTIAL|PAID|CANCELLED|OVERDUE)$"),
+    status: str | None = Query(default=None, pattern="^(OPEN|PARTIAL|PAID|CANCELLED|OVERDUE|DUE_SOON)$"),
     q: str | None = Query(default=None, max_length=200),
     business_unit_id: str | None = None,
     fiscal_entity_id: str | None = None,
@@ -54,6 +55,13 @@ def list_receivables(
         query = query.filter(
             Receivable.status.in_(("OPEN", "PARTIAL")),
             Receivable.due_date < today,
+        )
+    elif status == "DUE_SOON":
+        # R2·HU-09.d: de hoy a la anticipación de la empresa (o al domingo).
+        query = query.filter(
+            Receivable.status.in_(("OPEN", "PARTIAL")),
+            Receivable.due_date >= today,
+            Receivable.due_date <= due_soon_end(organization_due_soon_days(db, org_id), today),
         )
     elif status in ("OPEN", "PARTIAL"):
         query = query.filter(Receivable.status == status)

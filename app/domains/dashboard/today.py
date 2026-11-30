@@ -27,6 +27,7 @@ from app.models.payable import Payable
 from app.models.transaction import INFLOW_TYPES, FinancialTransaction, not_opening_adjustment
 from app.models.user import User
 from app.services import approvals
+from app.services.due_soon import due_soon_end
 
 ZERO = Decimal("0.00")
 ROW_LABELS = {
@@ -165,9 +166,18 @@ def week_panel(
     money_total: Decimal,
     business_unit_id: str | None,
     fiscal_entity_id: str | None,
+    lead_days: int | None = None,
 ) -> dict:
-    start = week_of - timedelta(days=week_of.weekday())
-    end = start + timedelta(days=6)
+    """Lo que hay que pagar en la ventana: la semana de `week_of` (lunes a
+    domingo) o, con anticipación configurada (R2·HU-09.d), de `week_of` a
+    `lead_days` días adelante. Lo vencido cae el primer día."""
+    if lead_days:
+        start = week_of
+        end = due_soon_end(lead_days, start)
+    else:
+        start = week_of - timedelta(days=week_of.weekday())
+        end = start + timedelta(days=6)
+    span = (end - start).days + 1
     query = (
         db.query(Payable, Vendor.name)
         .join(Vendor, Vendor.id == Payable.vendor_id)
@@ -184,7 +194,7 @@ def week_panel(
     payables = query.order_by(Payable.due_date, Payable.created_at).all()
     pending = _pending_payment_proposals(db, organization.id)
 
-    days = {start + timedelta(days=i): {"date": start + timedelta(days=i), "amount": Decimal("0"), "pending_approval_amount": Decimal("0")} for i in range(7)}
+    days = {start + timedelta(days=i): {"date": start + timedelta(days=i), "amount": Decimal("0"), "pending_approval_amount": Decimal("0")} for i in range(span)}
     items = []
     running = money_total
     for payable, vendor_name in payables:
@@ -218,6 +228,8 @@ def week_panel(
     return {
         "start": start,
         "end": end,
+        # null = la semana; un número = la anticipación de la empresa.
+        "lead_days": lead_days,
         "days": [{**day, "amount": _money(day["amount"]), "pending_approval_amount": _money(day["pending_approval_amount"])} for day in days.values()],
         "items": items,
         "total": _money(sum((item["amount"] for item in items), Decimal("0"))),
@@ -268,7 +280,11 @@ def today(
     organization = db.get(Organization, organization_id)
     today = today or local_today(organization)
     money = money_panel(db, organization, business_unit_id, today)
-    week = week_panel(db, organization, week_of or today, money["total"], business_unit_id, fiscal_entity_id)
+    # Quien elige una semana ve esa semana; si no, la anticipación de la empresa.
+    lead_days = None if week_of else organization.due_soon_days
+    week = week_panel(
+        db, organization, week_of or today, money["total"], business_unit_id, fiscal_entity_id, lead_days
+    )
     return {
         "money": money,
         "week": week,

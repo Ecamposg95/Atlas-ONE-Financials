@@ -10,12 +10,30 @@ from app.domains.recurring.schemas import (
     RecurringUpdate,
 )
 from app.models.category import Category
+from app.models.contact import Customer, Vendor
 from app.models.organization import WRITE_ROLES
 from app.models.recurring import RecurringRule
 from app.models.user import User
 from app.security.deps import get_current_org_id, get_current_user, require_role
 
 router = APIRouter(prefix="/recurring", tags=["recurring"])
+
+
+def _check_contacts(db: Session, org_id: str, customer_id: str | None, vendor_id: str | None) -> None:
+    """El contacto tiene que ser de esta empresa."""
+    for model, contact_id, message in (
+        (Customer, customer_id, "Ese cliente no existe."),
+        (Vendor, vendor_id, "Ese proveedor no existe."),
+    ):
+        if not contact_id:
+            continue
+        found = (
+            db.query(model.id)
+            .filter(model.id == contact_id, model.organization_id == org_id, model.deleted_at.is_(None))
+            .first()
+        )
+        if found is None:
+            raise HTTPException(status_code=400, detail=message)
 
 
 def _get_rule(db: Session, org_id: str, rule_id: str) -> RecurringRule:
@@ -69,6 +87,17 @@ def create_rule(
     )
     if category is None:
         raise HTTPException(status_code=400, detail="Esa categoría no existe.")
+    _check_contacts(db, org_id, payload.customer_id, payload.vendor_id)
+    try:
+        service.check_due_terms(
+            payload.kind,
+            payload.due_days,
+            payload.financial_account_id,
+            payload.customer_id,
+            payload.vendor_id,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
     rule = RecurringRule(
         organization_id=org_id,
         created_by=user.id,
@@ -103,7 +132,17 @@ def update_rule(
     _role: None = Depends(require_role(WRITE_ROLES)),
 ):
     rule = _get_rule(db, org_id, rule_id)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    _check_contacts(db, org_id, changes.get("customer_id"), changes.get("vendor_id"))
+    merged = {
+        field: changes.get(field, getattr(rule, field))
+        for field in ("due_days", "financial_account_id", "customer_id", "vendor_id")
+    }
+    try:
+        service.check_due_terms(rule.kind, **merged)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    for field, value in changes.items():
         setattr(rule, field, value)
     db.commit()
     db.refresh(rule)

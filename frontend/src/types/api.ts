@@ -416,6 +416,11 @@ export interface ApprovalSettings {
   member_capture_limit: string | null
 }
 
+/** R2·HU-09.d: días de anticipación de "por vencer"; null = la semana en curso. */
+export interface ReminderSettings {
+  due_soon_days: number | null
+}
+
 export type DebtDisplayStatus = 'OPEN' | 'PARTIAL' | 'PAID' | 'CANCELLED' | 'OVERDUE'
 
 export interface Debt extends Dimensioned, CfdiOperationFields, TaxFields {
@@ -965,6 +970,8 @@ export type HistoryEntityType =
   | 'fiscal_year'
   | 'member'
   | 'organization'
+  | 'import_settings'
+  | 'reminder_settings'
 
 export interface HistoryFieldChange {
   field: string
@@ -1035,6 +1042,8 @@ export interface DashboardWeekItem {
 export interface DashboardWeek {
   start: string
   end: string
+  /** null = la semana (lunes a domingo); un número = de hoy a N días (anticipación de la empresa). */
+  lead_days?: number | null
   days: DashboardWeekDay[]
   items: DashboardWeekItem[]
   total: string
