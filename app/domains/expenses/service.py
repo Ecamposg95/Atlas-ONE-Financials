@@ -26,17 +26,17 @@ from app.services.transactions import (
 )
 
 
-def _validate_category(db: Session, org_id: str, category_id: str) -> Category:
-    category = (
-        db.query(Category)
-        .filter(
-            Category.id == category_id,
-            Category.organization_id == org_id,
-            Category.kind == "EXPENSE",
-            Category.active.is_(True),
-        )
-        .first()
+def _validate_category(db: Session, org_id: str, category_id: str, require_active: bool = True) -> Category:
+    """Al capturar, sólo categorías activas. Al pagar lo ya capturado basta con
+    que exista: desactivarla después no debe trabar el pago."""
+    query = db.query(Category).filter(
+        Category.id == category_id,
+        Category.organization_id == org_id,
+        Category.kind == "EXPENSE",
     )
+    if require_active:
+        query = query.filter(Category.active.is_(True))
+    category = query.first()
     if category is None:
         raise ValueError("La categoría de gasto no es válida.")
     return category
@@ -166,7 +166,7 @@ def _apply_payment(
         source_id=expense.id,
         created_by=user_id,
     )
-    category = _validate_category(db, org_id, expense.category_id)
+    category = _validate_category(db, org_id, expense.category_id, require_active=False)
     entry = expense_paid_entry(
         db,
         org_id,
@@ -314,7 +314,10 @@ def apply_expense_update(
         validate_project(db, org_id, changes["project_id"])
         expense.project_id = changes["project_id"]
     if changes.get("category_id"):
-        _validate_category(db, org_id, changes["category_id"])
+        # Reenviar la categoría que ya tiene no exige que siga activa.
+        _validate_category(
+            db, org_id, changes["category_id"], require_active=changes["category_id"] != expense.category_id
+        )
         expense.category_id = changes["category_id"]
     if "vendor_id" in changes:
         if changes["vendor_id"]:

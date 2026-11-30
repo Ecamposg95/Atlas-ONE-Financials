@@ -137,8 +137,8 @@ export function ProposalsPage() {
   const [statusFilter, setStatusFilter] = useState('PROPOSED')
   const pendingRecurring = usePendingRecurring()
   const { data: accounts } = useAccounts()
-  const { data: incomeCategories } = useCategories('INCOME')
-  const { data: expenseCategories } = useCategories('EXPENSE')
+  const { data: incomeCategories } = useCategories('INCOME', { includeInactive: true })
+  const { data: expenseCategories } = useCategories('EXPENSE', { includeInactive: true })
 
   // Los identificadores del payload sólo son útiles traducidos a nombres.
   const names = useMemo(

@@ -281,6 +281,18 @@ export interface Category {
   kind: 'INCOME' | 'EXPENSE'
   account_code: string
   active: boolean
+  system?: boolean
+  /** Sólo en la lista completa (Configuración): ya tiene operaciones, su cuenta no se cambia. */
+  in_use?: boolean | null
+  /** La usa un módulo (comisiones, cortes): no se renombra ni se desactiva. */
+  module?: boolean | null
+}
+
+/** Cuenta contable donde puede registrarse una categoría. */
+export interface CategoryAccount {
+  code: string
+  name: string
+  default: boolean
 }
 
 export interface Contact {

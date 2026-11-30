@@ -266,6 +266,8 @@ export function OperationsPage({ config }: { config: Config }) {
         .items,
   })
   const { data: categories } = useCategories(config.categoryKind)
+  // Nombres y filtros: también las desactivadas (la historia conserva su categoría).
+  const { data: allCategories } = useCategories(config.categoryKind, { includeInactive: true })
   const { data: contacts } = useContacts(config.contactResource)
 
   // Los mismos parámetros para la lista y la descarga: baja lo que se ve.
@@ -303,9 +305,9 @@ export function OperationsPage({ config }: { config: Config }) {
   const reviewingFuture = statusFilter === 'PAID' && filters.start === futureFrom && !filters.end
 
   const categoryName = useMemo(() => {
-    const map = new Map((categories ?? []).map((category) => [category.id, category.name]))
+    const map = new Map((allCategories ?? []).map((category) => [category.id, category.name]))
     return (id: string) => map.get(id) ?? '—'
-  }, [categories])
+  }, [allCategories])
 
   const contactName = useMemo(() => {
     const map = new Map((contacts ?? []).map((contact) => [contact.id, contact.name]))
@@ -669,7 +671,7 @@ export function OperationsPage({ config }: { config: Config }) {
           <FineFilterChips
             value={filters}
             onChange={setFilters}
-            categories={categories}
+            categories={allCategories}
             contacts={contacts}
           />
           {hasFilters ? (
@@ -743,7 +745,7 @@ export function OperationsPage({ config }: { config: Config }) {
                 <FineFilterSelects
                   value={filters}
                   onChange={setFilters}
-                  categories={categories}
+                  categories={allCategories}
                   contacts={contacts}
                   contactPlaceholder={
                     config.kind === 'income' ? 'Todos los clientes' : 'Todos los proveedores'
@@ -1155,7 +1157,7 @@ export function OperationsPage({ config }: { config: Config }) {
         endpoint={config.endpoint}
         paidLabel={config.paidLabel}
         accountLabel={config.kind === 'income' ? 'Cuenta donde entra' : 'Cuenta con la que se paga'}
-        categories={categories ?? []}
+        categories={allCategories ?? []}
         accounts={accounts ?? []}
         categoryName={categoryName}
         accountName={accountLabel}

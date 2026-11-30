@@ -128,8 +128,9 @@ export function TransactionsPage() {
     Number(Boolean(urlFilters.status)) +
     countFineFilters(fine)
   const [filtersOpen, setFiltersOpen] = useState(activeFilterCount > 0)
-  const { data: incomeCategories } = useCategories('INCOME')
-  const { data: expenseCategories } = useCategories('EXPENSE')
+  // Para filtrar, también las desactivadas: lo ya registrado conserva su categoría.
+  const { data: incomeCategories } = useCategories('INCOME', { includeInactive: true })
+  const { data: expenseCategories } = useCategories('EXPENSE', { includeInactive: true })
   const categories = useMemo(
     () => [...(incomeCategories ?? []), ...(expenseCategories ?? [])],
     [incomeCategories, expenseCategories],

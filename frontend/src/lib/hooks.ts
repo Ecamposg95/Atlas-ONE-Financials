@@ -35,10 +35,19 @@ export function useDimensions() {
   }
 }
 
-export function useCategories(kind: 'INCOME' | 'EXPENSE') {
+/** Por omisión, sólo las activas: lo que se ofrece al capturar. Con
+ *  `includeInactive`, todas: para nombrar y filtrar lo ya registrado (una
+ *  categoría desactivada sigue siendo historia). */
+export function useCategories(kind: 'INCOME' | 'EXPENSE', options: { includeInactive?: boolean } = {}) {
+  const includeInactive = options.includeInactive ?? false
   return useQuery({
-    queryKey: ['categories', kind],
-    queryFn: async () => (await api.get<Category[]>(`/categories?kind=${kind}`)).data,
+    queryKey: ['categories', kind, includeInactive ? 'all' : 'active'],
+    queryFn: async () =>
+      (
+        await api.get<Category[]>('/categories', {
+          params: includeInactive ? { kind, include_inactive: true } : { kind },
+        })
+      ).data,
   })
 }
 

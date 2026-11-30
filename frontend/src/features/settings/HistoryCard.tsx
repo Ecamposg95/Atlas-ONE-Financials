@@ -15,6 +15,7 @@ const ENTITY_OPTIONS = [
   { value: 'payable', label: 'Cuentas por pagar' },
   { value: 'receivable', label: 'Cuentas por cobrar' },
   { value: 'financial_account', label: 'Cuentas de dinero' },
+  { value: 'category', label: 'Categorías' },
   { value: 'transfer', label: 'Traspasos' },
   { value: 'customer', label: 'Clientes' },
   { value: 'vendor', label: 'Proveedores' },

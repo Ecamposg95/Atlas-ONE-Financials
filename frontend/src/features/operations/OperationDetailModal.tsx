@@ -73,7 +73,8 @@ export function OperationDetailModal({
   endpoint: string
   paidLabel: string
   accountLabel: string
-  categories: { id: string; name: string }[]
+  /** Todas, con su estado: el selector ofrece las activas y la que ya tiene. */
+  categories: { id: string; name: string; active?: boolean }[]
   accounts: { id: string; name: string; active: boolean }[]
   categoryName: (id: string) => string
   accountName: (id: string | null) => string
@@ -99,6 +100,12 @@ export function OperationDetailModal({
   })
   const [reason, setReason] = useState('')
   const [cfdi, setCfdi] = useState(EMPTY_CFDI)
+  const categoryOptions = categories
+    .filter((category) => category.active !== false || category.id === operation?.category_id)
+    .map((category) => ({
+      value: category.id,
+      label: category.active === false ? `${category.name} (desactivada)` : category.name,
+    }))
 
   // Abrir otra operación vuelve a la pestaña de detalle; recargar la misma no.
   useEffect(() => {
@@ -233,7 +240,7 @@ export function OperationDetailModal({
           <SelectInput
             label="Categoría"
             required
-            options={categories.map((category) => ({ value: category.id, label: category.name }))}
+            options={categoryOptions}
             value={form.category_id}
             onChange={(event) => setForm({ ...form, category_id: event.target.value })}
           />
@@ -346,7 +353,7 @@ export function OperationDetailModal({
               <SelectInput
                 label="Categoría"
                 required
-                options={categories.map((category) => ({ value: category.id, label: category.name }))}
+                options={categoryOptions}
                 value={form.category_id}
                 onChange={(event) => setForm({ ...form, category_id: event.target.value })}
               />
