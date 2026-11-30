@@ -9,6 +9,13 @@ Los tests marcados @pytest.mark.postgres se omiten en modo SQLite.
 from __future__ import annotations
 
 import os
+import time
+
+# Los tests calculan "hoy" con date.today(); el servidor usa la fecha de la
+# empresa (America/Mexico_City). Sin fijar la zona, entre las 00:00 y las
+# 06:00 UTC el "hoy" de los tests es mañana para el servidor.
+os.environ["TZ"] = "America/Mexico_City"
+time.tzset()
 
 os.environ.setdefault("ENV", "test")
 os.environ.setdefault("DATABASE_URL", "sqlite://")
