@@ -23,6 +23,18 @@ class CashCutDeliver(BaseModel):
     delivered_to_account_id: str
 
 
+class CashCutHandOver(BaseModel):
+    """Corte y entrega en un paso. Sin destino, va a la caja central; sin
+    monto a entregar, se entrega todo lo contado."""
+
+    financial_account_id: str
+    date: date_type | None = None
+    counted_amount: Decimal = Field(ge=0, allow_inf_nan=False)
+    explanation: str | None = Field(default=None, max_length=500)
+    delivered_amount: Decimal | None = Field(default=None, ge=0, allow_inf_nan=False)
+    delivered_to_account_id: str | None = None
+
+
 class CashCutRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -65,3 +77,32 @@ class TodayCashRow(BaseModel):
     business_unit_name: str | None
     current_balance: Decimal
     cut: CashCutRead | None
+
+
+class PendingCashRow(BaseModel):
+    """Una caja de sucursal: cuánto guarda y desde cuándo no entrega."""
+
+    account_id: str
+    account_name: str
+    business_unit_id: str | None
+    business_unit_name: str | None
+    current_balance: Decimal
+    # Lo que debería haber hoy (apertura + entradas − salidas del día).
+    expected_today: Decimal
+    today_cut_id: str | None
+    today_cut_status: str | None
+    last_delivered_on: date_type | None
+    # None: nunca ha entregado.
+    days_without_delivery: int | None
+    pending: bool
+
+
+class PendingCashSummary(BaseModel):
+    """Recordatorio de cortes: cajas de sucursal con efectivo sin entregar hoy."""
+
+    date: date_type
+    central_account_id: str | None
+    central_account_name: str | None
+    pending_count: int
+    pending_amount: Decimal
+    items: list[PendingCashRow]

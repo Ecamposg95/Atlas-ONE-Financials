@@ -14,7 +14,16 @@ import { NO_PERMISSION, usePermissions } from '@/lib/permissions'
 import { formatDate, formatMoney, today } from '@/lib/format'
 import { useAccounts, useDimensions } from '@/lib/hooks'
 import { useAuthStore } from '@/stores/authStore'
-import type { CashCut, CashCutStatus, Page, TodayCashRow } from '@/types/api'
+import type { CashCut, CashCutStatus, Page, PendingCashRow, PendingCashSummary, TodayCashRow } from '@/types/api'
+import { deliveryAge, mostOverdue } from './deliveryAge'
+
+/** La caja que se va a cortar y entregar en un paso. */
+interface HandOverTarget {
+  account_id: string
+  account_name: string
+  business_unit_name: string | null
+  expected: string
+}
 
 const STATUS_LABELS: Record<CashCutStatus, { label: string; className: string }> = {
   OPEN: { label: 'Por contar', className: 'bg-warn/10 text-warn' },
@@ -42,6 +51,7 @@ export function CashPage() {
   const { data: accounts, isLoading: accountsLoading } = useAccounts()
   const { units, hasUnits } = useDimensions()
   const [selected, setSelected] = useState<CashCut | null>(null)
+  const [handOver, setHandOver] = useState<HandOverTarget | null>(null)
   const [filters, setFiltersState] = useState({ status: '', business_unit_id: '', account_id: '' })
   const [offset, setOffset] = useState(0)
   const setFilters = (next: Partial<typeof filters>) => {
@@ -53,6 +63,23 @@ export function CashPage() {
     queryKey: ['cash-cuts', 'today'],
     queryFn: async () => (await api.get<TodayCashRow[]>('/cash-cuts/today')).data,
   })
+  const { data: pending } = useQuery({
+    queryKey: ['cash-cuts', 'pending'],
+    queryFn: async () => (await api.get<PendingCashSummary>('/cash-cuts/pending')).data,
+  })
+  const pendingByAccount = new Map<string, PendingCashRow>((pending?.items ?? []).map((row) => [row.account_id, row]))
+  const worst = pending ? mostOverdue(pending.items) : null
+
+  function startHandOver(row: TodayCashRow | PendingCashRow) {
+    const branch = pendingByAccount.get(row.account_id)
+    const cut = 'cut' in row ? row.cut : null
+    setHandOver({
+      account_id: row.account_id,
+      account_name: row.account_name,
+      business_unit_name: row.business_unit_name,
+      expected: branch?.expected_today ?? cut?.expected_closing ?? row.current_balance,
+    })
+  }
   const { data: history } = useQuery({
     queryKey: ['cash-cuts', 'list', filters, offset],
     queryFn: async () =>
@@ -111,46 +138,109 @@ export function CashPage() {
         />
       ) : (
         <>
+          {pending && pending.pending_count > 0 ? (
+            <section className="panel mb-6 border-warn/40 p-4" aria-label="Cajas sin entregar hoy">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <h2 className="text-sm font-medium text-warn">
+                  {pending.pending_count === 1
+                    ? '1 caja de sucursal sin entregar hoy'
+                    : `${pending.pending_count} cajas de sucursal sin entregar hoy`}
+                </h2>
+                <span className="text-xs text-muted">
+                  Guardan <span className="figures text-ink">{formatMoney(pending.pending_amount)}</span>
+                  {worst ? ` · ${worst.account_name}: ${deliveryAge(worst).toLowerCase()}` : ''}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-muted">
+                {pending.central_account_name
+                  ? `Al cerrar el día, cuenta el efectivo y entrégalo a ${pending.central_account_name} en un paso.`
+                  : 'Al cerrar el día, cuenta el efectivo y entrégalo a la caja central o al banco.'}
+              </p>
+              <ul className="mt-3 divide-y divide-border">
+                {pending.items
+                  .filter((row) => row.pending)
+                  .map((row) => (
+                    <li key={row.account_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-[13px]">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-ink">{row.account_name}</span>
+                        <span className={`block text-[11px] ${row.days_without_delivery === 0 ? 'text-muted' : 'text-warn'}`}>
+                          {row.business_unit_name ? `${row.business_unit_name} · ` : ''}
+                          {deliveryAge(row)}
+                        </span>
+                      </span>
+                      <span className="figures whitespace-nowrap text-right text-ink">{formatMoney(row.current_balance)}</span>
+                      <Button
+                        className="!px-2.5 !py-1 text-xs"
+                        disabled={!canWrite}
+                        title={canWrite ? undefined : NO_PERMISSION.write}
+                        onClick={() => startHandOver(row)}
+                      >
+                        Cortar y entregar
+                      </Button>
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          ) : null}
+
           <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">Hoy</h2>
           <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {(todayRows ?? []).map((row) => (
+            {(todayRows ?? []).map((row) => {
+              const branch = pendingByAccount.get(row.account_id)
+              const isCentral = row.account_id === pending?.central_account_id
+              const canHandOver = !row.cut || row.cut.status === 'OPEN' || row.cut.status === 'COUNTED'
+              return (
               <Card key={row.account_id}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="truncate font-medium">{row.account_name}</div>
                     <div className="mt-0.5 text-xs text-muted">
-                      {row.business_unit_name ?? 'Efectivo'}
+                      {row.business_unit_name ?? (isCentral ? 'Caja central' : 'Efectivo')}
                     </div>
+                    {branch ? (
+                      <div className={`mt-0.5 text-[11px] ${branch.pending && branch.days_without_delivery !== 0 ? 'text-warn' : 'text-muted'}`}>
+                        {deliveryAge(branch)}
+                      </div>
+                    ) : null}
                   </div>
                   <div className="text-right">
                     <Money value={row.current_balance} size="lg" tone={Number(row.current_balance) < 0 ? 'neg' : 'ink'} />
                     <div className="text-[10px] uppercase tracking-wide text-muted">en caja</div>
                   </div>
                 </div>
-                <div className="mt-3 flex items-center justify-between border-t border-border pt-2.5">
-                  {row.cut ? (
-                    <>
-                      <CutStatus cut={row.cut} />
-                      <Button variant="secondary" className="!px-2.5 !py-1 text-xs" onClick={() => setSelected(row.cut)}>
-                        {row.cut.status === 'OPEN' ? 'Contar' : 'Ver corte'}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
+                  {row.cut ? <CutStatus cut={row.cut} /> : <span className="text-xs text-muted">Sin corte hoy</span>}
+                  <div className="flex flex-wrap justify-end gap-1.5">
+                    {row.cut ? (
+                      <Button variant="ghost" className="!px-2.5 !py-1 text-xs" onClick={() => setSelected(row.cut)}>
+                        Ver corte
                       </Button>
-                    </>
-                  ) : (
-                    <>
-                      <span className="text-xs text-muted">Sin corte hoy</span>
+                    ) : (
                       <Button
+                        variant="ghost"
                         className="!px-2.5 !py-1 text-xs"
                         disabled={!canWrite || openMutation.isPending}
-                        title={canWrite ? undefined : NO_PERMISSION.write}
+                        title={canWrite ? 'Abre el corte para contar y entregar por separado' : NO_PERMISSION.write}
                         onClick={() => openMutation.mutate(row.account_id)}
                       >
-                        Hacer corte
+                        Paso a paso
                       </Button>
-                    </>
-                  )}
+                    )}
+                    {canHandOver ? (
+                      <Button
+                        className="!px-2.5 !py-1 text-xs"
+                        disabled={!canWrite}
+                        title={canWrite ? undefined : NO_PERMISSION.write}
+                        onClick={() => startHandOver(row)}
+                      >
+                        Cortar y entregar
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
               </Card>
-            ))}
+              )
+            })}
           </div>
 
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -247,6 +337,20 @@ export function CashPage() {
         </>
       )}
 
+      {handOver ? (
+        <HandOverModal
+          key={handOver.account_id}
+          target={handOver}
+          centralAccountId={pending?.central_account_id ?? null}
+          onClose={() => setHandOver(null)}
+          onDone={(cut) => {
+            invalidate()
+            setHandOver(null)
+            setSelected(cut)
+          }}
+        />
+      ) : null}
+
       {selected ? (
         <CutModal
           key={selected.id + selected.status + (selected.received_at ?? '')}
@@ -259,6 +363,160 @@ export function CashPage() {
         />
       ) : null}
     </div>
+  )
+}
+
+/** Corte y entrega en un paso: cuenta, explica la diferencia y entrega a la caja central. */
+function HandOverModal({
+  target,
+  centralAccountId,
+  onClose,
+  onDone,
+}: {
+  target: HandOverTarget
+  centralAccountId: string | null
+  onClose: () => void
+  onDone: (cut: CashCut) => void
+}) {
+  const { data: accounts } = useAccounts()
+  const expected = Number(target.expected)
+  // El conteo se captura, no se supone: arranca vacío y "Cuadra" lo llena con lo esperado.
+  const [counted, setCounted] = useState('')
+  const [explanation, setExplanation] = useState('')
+  // Mientras no lo toque, lo entregado sigue a lo contado.
+  const [amount, setAmount] = useState<string | null>(null)
+  const destinations = (accounts ?? []).filter(
+    (account) => account.active && account.id !== target.account_id && (account.type === 'CASH' || account.type === 'BANK'),
+  )
+  const defaultDestination =
+    centralAccountId && centralAccountId !== target.account_id ? centralAccountId : ''
+  const [destination, setDestination] = useState(defaultDestination)
+  const [error, setError] = useState<string | null>(null)
+
+  const difference = counted === '' ? null : Number(counted) - expected
+  const toDeliver = amount ?? counted
+  const delivering = Number(toDeliver || 0) > 0
+
+  const mutation = useMutation({
+    mutationFn: async () => {
+      const payload: Record<string, unknown> = {
+        financial_account_id: target.account_id,
+        date: today(),
+        counted_amount: counted,
+        delivered_amount: toDeliver || '0',
+      }
+      if (explanation.trim()) payload.explanation = explanation.trim()
+      if (destination) payload.delivered_to_account_id = destination
+      return (await api.post<CashCut>('/cash-cuts/hand-over', payload)).data
+    },
+    onSuccess: (cut) => onDone(cut),
+    onError: (err) => setError(errorMessage(err)),
+  })
+
+  return (
+    <Modal title={`Cortar y entregar · ${target.account_name}`} open onClose={onClose} size="lg">
+      <form
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault()
+          mutation.mutate()
+        }}
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg border border-border bg-surface-2 p-3">
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">Debería haber hoy</div>
+            <div className="mt-0.5">
+              <Money value={target.expected} size="lg" />
+            </div>
+          </div>
+          <p className="max-w-xs text-xs text-muted">
+            {target.business_unit_name ? `${target.business_unit_name} · ` : ''}
+            Apertura más lo que entró menos lo que salió hoy. Se recalcula al guardar.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4">
+          <TextInput
+            label="¿Cuánto contaste?"
+            type="number"
+            min="0"
+            step="0.01"
+            required
+            autoFocus
+            value={counted}
+            onChange={(event) => setCounted(event.target.value)}
+            action={
+              <button
+                type="button"
+                className="text-[11px] font-medium text-accent hover:underline"
+                onClick={() => setCounted(expected.toFixed(2))}
+              >
+                Cuadra
+              </button>
+            }
+          />
+          <div className="space-y-1">
+            <div className="text-[11px] font-semibold tracking-wide text-muted">Diferencia</div>
+            <div className="py-2.5">
+              {difference === null ? (
+                <span className="text-sm text-muted">—</span>
+              ) : (
+                <Money value={difference} size="lg" tone={difference < 0 ? 'neg' : difference > 0 ? 'pos' : 'ink'} />
+              )}
+            </div>
+          </div>
+        </div>
+        {difference !== null && Math.abs(difference) >= 0.005 ? (
+          <TextInput
+            label={difference < 0 ? '¿Por qué falta?' : '¿Por qué sobra?'}
+            required
+            placeholder="Explica la diferencia"
+            maxLength={500}
+            value={explanation}
+            onChange={(event) => setExplanation(event.target.value)}
+            hint={
+              difference < 0
+                ? 'El faltante se registra como gasto para que la caja quede en lo contado.'
+                : 'El sobrante se registra como ingreso para que la caja quede en lo contado.'
+            }
+          />
+        ) : null}
+
+        <div className="grid grid-cols-2 gap-4 border-t border-border pt-4">
+          <TextInput
+            label="¿Cuánto entregas?"
+            type="number"
+            min="0"
+            max={counted || undefined}
+            step="0.01"
+            value={toDeliver}
+            onChange={(event) => setAmount(event.target.value)}
+            hint="Lo que se queda en caja sigue contando como disponible."
+          />
+          <SelectInput
+            label="¿A dónde?"
+            required={delivering}
+            placeholder="Elige caja central o banco"
+            options={destinations.map((account) => ({
+              value: account.id,
+              label: account.id === centralAccountId ? `${account.name} (caja central)` : account.name,
+            }))}
+            value={destination}
+            onChange={(event) => setDestination(event.target.value)}
+          />
+        </div>
+
+        {error ? <p className="text-sm text-neg">{error}</p> : null}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="submit" disabled={mutation.isPending}>
+            {mutation.isPending ? 'Guardando…' : delivering ? 'Cortar y entregar' : 'Guardar corte'}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   )
 }
 
