@@ -7,6 +7,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.company_date import organization_today
+from app.domains.dashboard.period import Period, resolve_period
 from app.models.category import Category
 from app.models.expense import Expense
 from app.models.financial_account import (
@@ -213,32 +214,38 @@ def summary(
     organization_id: str,
     business_unit_id: str | None = None,
     fiscal_entity_id: str | None = None,
+    period: Period | None = None,
 ) -> dict:
     """El tablero de Inicio. Con unidad o contribuyente, cada cifra es sólo de
-    esa dimensión; sin ellos, el negocio completo, como siempre."""
+    esa dimensión; sin ellos, el negocio completo, como siempre.
+
+    Las cifras de periodo (`monthly_*`, `previous_*`, `expense_categories`)
+    siguen `period` (HU-10.a; por defecto, el mes en curso). Los saldos (dinero,
+    tarjetas, cartera) son de hoy y las series de 6 meses no cambian: el nombre
+    `monthly_*` se conserva por compatibilidad."""
     today = organization_today(db, organization_id)
-    month_start = _month_start(today)
+    period = period or resolve_period(today)
     dims = {"business_unit_id": business_unit_id, "fiscal_entity_id": fiscal_entity_id}
 
     cash = available_cash(db, organization_id, business_unit_id)
     in_transit = in_transit_total(db, organization_id, business_unit_id)
     card_debt = _account_balances(db, organization_id, LIABILITY_ACCOUNT_TYPES, business_unit_id)
 
-    monthly_revenue = account_type_balance(db, organization_id, "REVENUE", start=month_start, end=today, **dims)
-    monthly_expenses = account_type_balance(db, organization_id, "EXPENSE", start=month_start, end=today, **dims)
-
-    # Mismo periodo del mes anterior (hasta el mismo día) para comparar peras con peras:
-    # comparar 10 días de este mes contra 30 del anterior sería engañoso.
-    previous_start = _shift_months(month_start, -1)
-    previous_end = min(
-        _shift_months(previous_start, 1) - timedelta(days=1),
-        previous_start + (today - month_start),
+    monthly_revenue = account_type_balance(
+        db, organization_id, "REVENUE", start=period.start, end=period.end, **dims
     )
+    monthly_expenses = account_type_balance(
+        db, organization_id, "EXPENSE", start=period.start, end=period.end, **dims
+    )
+
+    # El periodo anterior de la misma duración (hasta el mismo día) para comparar
+    # peras con peras: 10 días de este mes contra 30 del anterior sería engañoso.
+    previous_end = period.previous_end
     previous_revenue = account_type_balance(
-        db, organization_id, "REVENUE", start=previous_start, end=previous_end, **dims
+        db, organization_id, "REVENUE", start=period.previous_start, end=previous_end, **dims
     )
     previous_expenses = account_type_balance(
-        db, organization_id, "EXPENSE", start=previous_start, end=previous_end, **dims
+        db, organization_id, "EXPENSE", start=period.previous_start, end=previous_end, **dims
     )
 
     # Series de 6 meses desde movimientos
@@ -281,7 +288,7 @@ def summary(
         elif transaction_type == "EXPENSE":
             operations[key]["expenses"] += amount
 
-    # Distribución de gastos pagados del mes por categoría, sin IVA como el estado de resultados.
+    # Distribución de gastos pagados del periodo por categoría, sin IVA como el estado de resultados.
     expense_categories = (
         db.query(
             Category.name,
@@ -291,8 +298,8 @@ def summary(
         .filter(
             Expense.organization_id == organization_id,
             Expense.status == "PAID",
-            Expense.date >= month_start,
-            Expense.date <= today,
+            Expense.date >= period.start,
+            Expense.date <= period.end,
             *_operation_filters(Expense, business_unit_id, fiscal_entity_id),
         )
         .group_by(Category.name)
@@ -301,6 +308,7 @@ def summary(
     )
 
     return {
+        "period": period.as_dict(),
         "cash": cash,
         "in_transit_total": in_transit,
         "card_debt": card_debt,

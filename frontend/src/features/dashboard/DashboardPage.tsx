@@ -1,16 +1,20 @@
 /** Inicio «Tablero del día»: lo que pide atención hoy, cuánto dinero hay, qué
  *  hay que pagar esta semana, cómo van las sucursales y las ventas del año contra el anterior. Los filtros
- *  de unidad, contribuyente y semana viven en la URL: el tablero se comparte. */
+ *  de unidad, contribuyente, semana y periodo viven en la URL: el tablero se comparte.
+ *  HU-10.a: el periodo mueve sólo las cifras de periodo (resultados y sucursales);
+ *  dinero, semana y pendientes son siempre de hoy. */
 
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
-import { api } from '@/api/client'
+import { api, errorMessage } from '@/api/client'
 import { DimensionFilterSelects, dimensionParams, type DimensionValues } from '@/components/ui/DimensionFields'
 import { useDimensions } from '@/lib/hooks'
-import type { DashboardToday } from '@/types/api'
+import type { DashboardSummary, DashboardToday } from '@/types/api'
 import { AttentionPanel } from './AttentionPanel'
 import { BranchesPanel } from './BranchesPanel'
 import { MoneyPanel } from './MoneyPanel'
+import { periodParams, readPeriod } from './period'
+import { PeriodResultsPanel, PeriodResultsSkeleton, PeriodSelector } from './PeriodPanel'
 import { SalesByMonthChart } from './SalesByMonthChart'
 import { BranchesSkeleton, MoneySkeleton, WeekSkeleton } from './Skeletons'
 import { WeekPayablesPanel } from './WeekPayablesPanel'
@@ -48,10 +52,21 @@ export function DashboardPage() {
   }
 
   const dims = dimensionParams(dimensions)
+  const selection = readPeriod(searchParams)
+  // Un rango a medio capturar sigue mostrando el último periodo completo.
+  const period = periodParams(selection) ?? {}
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['dashboard', 'today', dims, weekOf],
+    queryKey: ['dashboard', 'today', dims, weekOf, period],
     queryFn: async () =>
-      (await api.get<DashboardToday>('/dashboard/today', { params: { ...dims, ...(weekOf ? { week_of: weekOf } : {}) } })).data,
+      (await api.get<DashboardToday>('/dashboard/today', { params: { ...dims, ...period, ...(weekOf ? { week_of: weekOf } : {}) } }))
+        .data,
+    placeholderData: (previous) => previous,
+  })
+  const summaryQuery = useQuery({
+    queryKey: ['dashboard', 'summary', dims, period],
+    queryFn: async () => (await api.get<DashboardSummary>('/dashboard/summary', { params: { ...dims, ...period } })).data,
+    placeholderData: (previous) => previous,
+    retry: false,
   })
 
   return (
@@ -80,6 +95,9 @@ export function DashboardPage() {
         ) : null}
       </div>
 
+      {/* Periodo: mueve resultados y sucursales; lo de hoy no. */}
+      <PeriodSelector selection={selection} resolved={summaryQuery.data?.period} onChange={update} />
+
       {isError ? (
         <div className="panel px-4 py-6 text-center text-sm text-muted">No se pudo cargar el tablero. Intenta de nuevo en un momento.</div>
       ) : null}
@@ -99,6 +117,14 @@ export function DashboardPage() {
           </>
         )}
       </div>
+
+      {summaryQuery.isError ? (
+        <div className="panel px-4 py-4 text-sm text-neg">{errorMessage(summaryQuery.error)}</div>
+      ) : summaryQuery.data ? (
+        <PeriodResultsPanel summary={summaryQuery.data} />
+      ) : (
+        <PeriodResultsSkeleton />
+      )}
 
       <SalesByMonthChart year={year} onYearChange={(next) => update({ anio: String(next) })} params={dims} />
     </div>

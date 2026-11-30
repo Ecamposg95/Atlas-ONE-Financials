@@ -307,20 +307,98 @@ def _treatment_breakdown(
     return sorted(result, key=lambda row: (order.get(row["treatment"], 99), -row["rate"]))
 
 
+def _recurring_assumptions(
+    db: Session, organization_id: str, today: date_type, horizon: date_type
+) -> list[dict]:
+    """Lo que las reglas recurrentes harían en el horizonte: un SUPUESTO.
+
+    Una regla no registra nada (sólo propone un borrador que alguien aprueba),
+    así que su monto no es un compromiso todavía. Se cuenta cada mes que aún no
+    tiene un borrador aprobado o rechazado: el aprobado ya es una operación
+    registrada (cuenta por pagar/cobrar o dinero movido) y el rechazado es una
+    decisión humana. Un borrador que espera aprobación sigue siendo supuesto.
+    """
+    import calendar
+
+    from app.domains.recurring.service import has_due_terms, origin_key
+    from app.models.agent import AgentProposal
+    from app.models.recurring import RecurringRule
+
+    rules = (
+        db.query(RecurringRule)
+        .filter(RecurringRule.organization_id == organization_id, RecurringRule.status == "ACTIVE")
+        .order_by(RecurringRule.day_of_month, RecurringRule.created_at)
+        .all()
+    )
+    if not rules:
+        return []
+    # Desde el mes anterior: una regla con plazo de este mes pasado aún puede vencer.
+    months: list[tuple[int, int]] = []
+    year, month = (today.year, today.month - 1) if today.month > 1 else (today.year - 1, 12)
+    while (year, month) <= (horizon.year, horizon.month):
+        months.append((year, month))
+        year, month = (year, month + 1) if month < 12 else (year + 1, 1)
+    keys = [origin_key(rule.id, y, m) for rule in rules for (y, m) in months]
+    settled = {
+        origin
+        for (origin,) in db.query(AgentProposal.origin).filter(
+            AgentProposal.organization_id == organization_id,
+            AgentProposal.origin.in_(keys),
+            AgentProposal.status != "PROPOSED",
+        )
+    }
+    items: list[dict] = []
+    for rule in rules:
+        sign = Decimal("1") if rule.kind == "INCOME" else Decimal("-1")
+        for y, m in months:
+            if origin_key(rule.id, y, m) in settled:
+                continue
+            nominal = date_type(y, m, min(rule.day_of_month, calendar.monthrange(y, m)[1]))
+            due = nominal + timedelta(days=rule.due_days) if has_due_terms(rule) else nominal
+            # Del mes anterior sólo cuenta lo que vence de hoy en adelante; lo
+            # de este mes que ya pasó y no se registró, se asume para hoy.
+            if (y, m) < (today.year, today.month) and due < today:
+                continue
+            when = max(due, today)
+            if when > horizon:
+                continue
+            items.append(
+                {
+                    "date": when,
+                    "change": Decimal(rule.amount) * sign,
+                    "description": rule.description,
+                    "basis": "assumption",
+                    "source": "recurring",
+                    "source_id": rule.id,
+                    "assumption": "Regla recurrente: aún no es una operación registrada.",
+                }
+            )
+    items.sort(key=lambda item: item["date"])
+    return items
+
+
 def cash_projection(db: Session, organization_id: str, days: int = 90) -> dict:
     """Proyección de liquidez con lo YA comprometido: no es un pronóstico.
 
-    Parte del efectivo de hoy y camina hacia adelante sumando los cobros
-    esperados y restando los pagos comprometidos en su fecha de vencimiento.
-    Lo vencido se considera exigible de inmediato.
-    """
-    from datetime import timedelta
+    Parte del efectivo disponible de hoy y camina hacia adelante sumando los
+    cobros esperados y restando los pagos comprometidos en su fecha de
+    vencimiento. Lo vencido se considera exigible de inmediato.
 
+    R1·HU-22.a · Registrado vs. supuestos. Cada punto dice su base:
+    - `registered`: saldos de cuentas disponibles, cuentas por cobrar y por
+      pagar abiertas. Son las únicas que mueven `points`, `projected_cash` y
+      `shortfall_date` (la cuenta de siempre, sin cambios).
+    - `assumption`: lo que todavía no está registrado (hoy, los meses de las
+      reglas recurrentes sin borrador aprobado). Viven aparte en
+      `assumptions`, con su propia línea `assumptions.points` que parte de la
+      registrada; nunca se mezclan con lo disponible ni adelantan la alerta.
+    """
+    from app.core.company_date import organization_today
     from app.models.financial_account import AVAILABLE_ACCOUNT_TYPES, FinancialAccount
     from app.models.payable import Payable
     from app.models.receivable import Receivable
 
-    today = date_type.today()
+    today = organization_today(db, organization_id)
     horizon = today + timedelta(days=days)
 
     # Se parte de lo disponible: lo que un procesador aún no deposita no se
@@ -337,9 +415,9 @@ def cash_projection(db: Session, organization_id: str, days: int = 90) -> dict:
         or 0
     )
 
-    def pending(model, sign: int) -> list[tuple[date_type, Decimal, str]]:
+    def pending(model, sign: int, source: str) -> list[dict]:
         rows = (
-            db.query(model.due_date, model.amount, model.amount_paid, model.description)
+            db.query(model.id, model.due_date, model.amount, model.amount_paid, model.description)
             .filter(
                 model.organization_id == organization_id,
                 model.status.in_(("OPEN", "PARTIAL")),
@@ -348,37 +426,70 @@ def cash_projection(db: Session, organization_id: str, days: int = 90) -> dict:
             .all()
         )
         items = []
-        for due_date, amount, paid, description in rows:
+        for item_id, due_date, amount, paid, description in rows:
             balance = Decimal(amount) - Decimal(paid)
             if balance <= 0:
                 continue
             # Lo vencido ya es exigible: se coloca en el día de hoy.
-            when = max(due_date, today)
-            items.append((when, balance * sign, description))
+            items.append(
+                {
+                    "date": max(due_date, today),
+                    "change": balance * sign,
+                    "description": description,
+                    "source": source,
+                    "source_id": item_id,
+                }
+            )
         return items
 
-    movements = pending(Receivable, 1) + pending(Payable, -1)
-    movements.sort(key=lambda item: item[0])
+    movements = pending(Receivable, 1, "receivable") + pending(Payable, -1, "payable")
+    movements.sort(key=lambda item: item["date"])
 
     balance = opening
-    points: list[dict] = [{"date": today, "balance": balance, "change": Decimal("0")}]
+    points: list[dict] = [
+        {"date": today, "balance": balance, "change": Decimal("0"), "basis": "registered", "source": "opening"}
+    ]
     shortfall: date_type | None = None
     inflows = Decimal("0")
     outflows = Decimal("0")
 
-    for when, change, description in movements:
+    for movement in movements:
+        change = movement["change"]
         balance += change
         if change > 0:
             inflows += change
         else:
             outflows += -change
         if shortfall is None and balance < 0:
-            shortfall = when
+            shortfall = movement["date"]
         # El concepto viaja con el punto: la agenda de compromisos del terminal
-        # necesita decir QUÉ vence, no sólo cuánto queda.
-        points.append(
-            {"date": when, "balance": balance, "change": change, "description": description}
+        # necesita decir QUÉ vence, no sólo cuánto queda; el origen, de dónde sale.
+        points.append({**movement, "balance": balance, "basis": "registered"})
+
+    # Supuestos: aparte. Su línea suma lo registrado y lo supuesto por fecha,
+    # para que la UI la dibuje distinta y nunca reemplace a la registrada.
+    assumed = _recurring_assumptions(db, organization_id, today, horizon)
+    assumed_in = sum((item["change"] for item in assumed if item["change"] > 0), Decimal("0"))
+    assumed_out = sum((-item["change"] for item in assumed if item["change"] < 0), Decimal("0"))
+    combined_points: list[dict] = []
+    combined_shortfall: date_type | None = None
+    if assumed:
+        running = opening
+        merged = sorted(
+            [(m["date"], 0, m["change"]) for m in movements] + [(a["date"], 1, a["change"]) for a in assumed],
+            key=lambda item: (item[0], item[1]),
         )
+        combined_points.append({"date": today, "balance": running})
+        for when, _order, change in merged:
+            running += change
+            if combined_shortfall is None and running < 0:
+                combined_shortfall = when
+            combined_points.append({"date": when, "balance": running})
+    assumption_items = []
+    running_assumed = Decimal("0")
+    for item in assumed:
+        running_assumed += item["change"]
+        assumption_items.append({**item, "cumulative": running_assumed})
 
     return {
         "start": today,
@@ -390,6 +501,29 @@ def cash_projection(db: Session, organization_id: str, days: int = 90) -> dict:
         # El día en que el dinero no alcanza: la alerta que nadie más da.
         "shortfall_date": shortfall,
         "points": points,
+        # R1·HU-22.a: los dos totales, por separado.
+        "registered": {
+            "opening_cash": opening,
+            "inflows": inflows,
+            "outflows": outflows,
+            "projected_cash": balance,
+            "shortfall_date": shortfall,
+        },
+        "assumptions": {
+            "items": assumption_items,
+            "inflows": assumed_in,
+            "outflows": assumed_out,
+            "net": assumed_in - assumed_out,
+            # Registrado + supuestos: sólo como escenario, nunca como disponible.
+            "projected_cash_with_assumptions": balance + assumed_in - assumed_out,
+            "shortfall_date_with_assumptions": combined_shortfall if assumed else shortfall,
+            "points": combined_points,
+            "explanation": (
+                "Los supuestos son montos que aún no están registrados como operaciones: "
+                "las reglas recurrentes de los meses que todavía no tienen un borrador "
+                "aprobado. No cuentan como dinero disponible ni mueven la alerta de faltante."
+            ),
+        },
     }
 
 

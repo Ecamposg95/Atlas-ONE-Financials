@@ -31,7 +31,8 @@ import type { AgingReport, CashProjection, DashboardSummary, NetWorth } from '@/
 /* Verde/rojo de mercado para DIRECCIÓN (sube/baja); verde/oro de Atlas Financials para
  * NATURALEZA (entra/sale). Dos lenguajes, nunca revueltos en el mismo trazo. */
 const MKT = { up: '#0ecb81', down: '#f6465d' }
-const C = { in: '#1f8a5b', out: '#c29938', risk: '#f6465d' }
+// `assumed`: la línea de supuestos (R1·HU-22.a) nunca usa el color de lo registrado.
+const C = { in: '#1f8a5b', out: '#c29938', risk: '#f6465d', assumed: '#7c6bd6' }
 
 const CATEGORY_PALETTE = [
   '#1f8a5b',
@@ -261,7 +262,7 @@ function CashTooltip({
 }) {
   if (!active || !payload?.length) return null
   const row = payload[0].payload
-  const projected = row.projected != null && row.balance == null
+  const projected = (row.projected != null || row.assumed != null) && row.balance == null
   return (
     <div style={tooltipBox} className="figures">
       <div className="mb-1 font-semibold">
@@ -272,7 +273,16 @@ function CashTooltip({
           </span>
         ) : null}
       </div>
-      <div>Saldo {formatMoney(projected ? row.projected : row.balance)}</div>
+      {projected ? (
+        <>
+          {row.projected != null ? <div>Registrado {formatMoney(row.projected)}</div> : null}
+          {row.assumed != null ? (
+            <div style={{ color: C.assumed }}>Con supuestos {formatMoney(row.assumed)}</div>
+          ) : null}
+        </>
+      ) : (
+        <div>Saldo {formatMoney(row.balance)}</div>
+      )}
       {!projected && Number(row.inflow) > 0 ? (
         <div style={{ color: MKT.up }}>+ {formatMoney(row.inflow)}</div>
       ) : null}
@@ -347,20 +357,29 @@ export function AnalysisPage() {
       inflow: Number(p.inflow),
       outflow: Number(p.outflow),
       projected: null as number | null,
+      assumed: null as number | null,
     }))
     const projection = projectionQuery.data
     if (!projection || past.length === 0) return past
     const last = past[past.length - 1]
     last.projected = last.balance
-    const future = projection.points
-      .filter((p) => p.date > last.date)
-      .map((p) => ({
-        date: p.date,
-        balance: null as number | null,
-        inflow: 0,
-        outflow: 0,
-        projected: Number(p.balance),
-      }))
+    // Registrado y «con supuestos» son dos líneas: el saldo de cada fecha es el
+    // último punto de ese día en cada una.
+    const registered = new Map<string, number>()
+    for (const p of projection.points) if (p.date > last.date) registered.set(p.date, Number(p.balance))
+    const assumedPoints = projection.assumptions?.items.length ? projection.assumptions.points : []
+    const assumed = new Map<string, number>()
+    for (const p of assumedPoints) if (p.date > last.date) assumed.set(p.date, Number(p.balance))
+    if (assumedPoints.length) last.assumed = last.balance
+    const dates = [...new Set([...registered.keys(), ...assumed.keys()])].sort()
+    const future = dates.map((date) => ({
+      date,
+      balance: null as number | null,
+      inflow: 0,
+      outflow: 0,
+      projected: registered.get(date) ?? null,
+      assumed: assumed.get(date) ?? null,
+    }))
     return [...past, ...future]
   }, [series, projectionQuery.data])
 
@@ -388,6 +407,8 @@ export function AnalysisPage() {
     const points = projectionQuery.data?.points ?? []
     return points.filter((p) => p.description).slice(0, 8)
   }, [projectionQuery.data])
+  const assumptions = projectionQuery.data?.assumptions
+  const assumedItems = assumptions?.items.slice(0, 6) ?? []
 
   const margin =
     summary && Number(summary.monthly_revenue) > 0
@@ -444,7 +465,7 @@ export function AnalysisPage() {
         <Tick
           label="Runway"
           value={runway != null ? `${runway.toFixed(1)}m` : '∞'}
-          hint={runway != null ? 'a la quema actual' : 'flujo positivo'}
+          hint={runway != null ? 'supuesto: quema promedio' : 'flujo positivo'}
           tone={runway != null && runway < 3 ? 'neg' : undefined}
         />
         <Tick
@@ -694,8 +715,23 @@ export function AnalysisPage() {
                     strokeDasharray="5 4"
                     dot={false}
                     isAnimationActive={false}
-                    connectNulls={false}
+                    connectNulls
                   />
+                  {/* Supuestos: otra línea, otro color, más tenue. Nunca reemplaza a la registrada. */}
+                  {assumedItems.length ? (
+                    <Line
+                      yAxisId="cash"
+                      type="monotone"
+                      dataKey="assumed"
+                      stroke={C.assumed}
+                      strokeWidth={1.2}
+                      strokeDasharray="1 3"
+                      strokeOpacity={0.85}
+                      dot={false}
+                      isAnimationActive={false}
+                      connectNulls
+                    />
+                  ) : null}
                   {shortfallPoint ? (
                     <ReferenceDot
                       yAxisId="cash"
@@ -722,7 +758,9 @@ export function AnalysisPage() {
           <p className="mt-2 text-[11px] text-muted">
             {mode === 'velas'
               ? 'Cada vela abre donde cerró la anterior — la única apertura honesta en una serie de fin de día. Verde si el periodo terminó arriba. MA7/MA30: promedio móvil de 7 y 30 días.'
-              : 'Línea sólida: tu efectivo, día a día, desde el libro. Punteada: compromisos ya registrados en su fecha — no es un pronóstico.'}
+              : `Línea sólida: tu efectivo, día a día, desde el libro. Punteada verde: lo registrado (cuentas por cobrar y por pagar) en su fecha — no es un pronóstico.${
+                  assumedItems.length ? ' Punteada morada: lo mismo más los supuestos (recurrentes aún no registradas).' : ''
+                }`}
             {shortfall ? (
               <span className="ml-1 font-medium text-neg">
                 El {formatDate(shortfall)} el saldo cruzaría a cero.
@@ -782,6 +820,34 @@ export function AnalysisPage() {
             >
               Agenda de compromisos
             </PanelTitle>
+            {projectionQuery.data ? (
+              <div className="mb-2 grid grid-cols-2 gap-2 text-[11px]">
+                <div className="rounded border border-border px-2 py-1.5">
+                  <p className="text-muted">Registrado</p>
+                  <p className="figures text-[12px]">
+                    <span className="text-pos">+{formatCompact(Number(projectionQuery.data.registered.inflows))}</span>{' '}
+                    <span className="text-neg">−{formatCompact(Number(projectionQuery.data.registered.outflows))}</span>
+                  </p>
+                  <p className="figures text-muted">→ {formatCompact(Number(projectionQuery.data.registered.projected_cash))}</p>
+                </div>
+                <div className="rounded border border-dashed border-border px-2 py-1.5" title={assumptions?.explanation}>
+                  <p className="text-muted">Supuestos</p>
+                  {assumptions && assumptions.items.length ? (
+                    <>
+                      <p className="figures text-[12px]">
+                        <span className="text-pos">+{formatCompact(Number(assumptions.inflows))}</span>{' '}
+                        <span className="text-neg">−{formatCompact(Number(assumptions.outflows))}</span>
+                      </p>
+                      <p className="figures text-muted">
+                        → {formatCompact(Number(assumptions.projected_cash_with_assumptions))} con supuestos
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-muted">Ninguno</p>
+                  )}
+                </div>
+              </div>
+            ) : null}
             {commitments.length === 0 ? (
               <p className="py-3 text-[12px] text-muted">
                 Sin cobros ni pagos comprometidos por delante.
@@ -817,6 +883,36 @@ export function AnalysisPage() {
                 })}
               </div>
             )}
+            {assumedItems.length ? (
+              <div className="mt-2 border-t border-dashed border-border pt-2">
+                <p className="figures mb-1 text-[10px] uppercase tracking-[0.18em] text-muted">Supuestos · no registrados</p>
+                <div className="divide-y divide-dashed divide-border">
+                  {assumedItems.map((item, index) => {
+                    const change = Number(item.change)
+                    return (
+                      <div key={`${item.source_id}-${item.date}-${index}`} className="flex items-center justify-between gap-2 py-1.5">
+                        <div className="min-w-0">
+                          <p className="truncate text-[12px] italic text-ink-soft">{item.description}</p>
+                          <p className="figures text-[10px] text-muted">
+                            {formatDate(item.date)} · recurrente
+                          </p>
+                        </div>
+                        <p className="figures shrink-0 text-[12px] text-ink-soft">
+                          {change > 0 ? '+' : '−'}
+                          {formatCompact(Math.abs(change))}
+                        </p>
+                      </div>
+                    )
+                  })}
+                </div>
+                <p className="mt-1 text-[10px] text-muted">{assumptions?.explanation}</p>
+                {assumptions?.shortfall_date_with_assumptions && !shortfall ? (
+                  <p className="mt-1 text-[10px] text-warn">
+                    Si se cumplen los supuestos, el saldo cruzaría a cero el {formatDate(assumptions.shortfall_date_with_assumptions)}.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         </div>
       </div>
