@@ -61,7 +61,7 @@ import {
   cfdiCreatePayload,
   withCustomerDefault,
 } from '@/features/fiscal/CfdiOperationFields'
-import type { Expense, Income, Page, TaxTreatment } from '@/types/api'
+import type { Expense, FinancialAccount, Income, Page, TaxTreatment } from '@/types/api'
 
 type Operation = Income & Expense
 
@@ -71,6 +71,21 @@ const PAYMENT_OPTIONS = [
   { value: 'TARJETA_DEBITO', label: 'Tarjeta de débito' },
   { value: 'TARJETA_CREDITO', label: 'Tarjeta de crédito' },
 ]
+
+const normalized = (text: string) =>
+  text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
+
+// La caja central es la caja de efectivo sin unidad (la misma regla que agrupa
+// "Caja central" en el tablero de Inicio); las cajas de sucursal llevan la suya.
+// Si hay varias, se toma la que se llama "Caja central"; si no se distingue
+// ninguna, no se propone nada.
+function centralCashAccount(accounts: FinancialAccount[] | undefined) {
+  const candidates = (accounts ?? []).filter(
+    (account) => account.active && account.type === 'CASH' && !account.business_unit_id,
+  )
+  if (candidates.length === 1) return candidates[0]
+  return candidates.find((account) => normalized(account.name) === 'caja central')
+}
 
 interface Config {
   kind: 'income' | 'expense'
@@ -239,6 +254,10 @@ export function OperationsPage({ config }: { config: Config }) {
   const { hasUnits } = useDimensions()
   // El procesador de pagos de la empresa (el más antiguo activo), si tiene.
   const processor = (accounts ?? []).find((account) => account.type === 'PROCESSOR' && account.active)
+  // En un gasto en efectivo se propone la caja central (HU-16.a): el efectivo se
+  // concentra ahí, no en las cajas de sucursal. Sólo se propone, no se impone.
+  const centralCash = centralCashAccount(accounts)
+  const [accountProposed, setAccountProposed] = useState(false)
   // Sólo los proyectos abiertos: etiquetar contra uno cerrado ensucia el reporte.
   const { data: projects } = useQuery({
     queryKey: ['projects', 'ACTIVE'],
@@ -397,6 +416,7 @@ export function OperationsPage({ config }: { config: Config }) {
     setError(null)
     setPendingFiles([])
     setCfdi(EMPTY_CFDI)
+    setAccountProposed(false)
     setForm({
       date: today(),
       description: '',
@@ -1313,11 +1333,40 @@ export function OperationsPage({ config }: { config: Config }) {
               }}
             />
           ) : null}
+          {form.paid && config.kind === 'expense' ? (
+            <SelectInput
+              label="¿Cómo lo pagaste?"
+              placeholder="Elige cómo"
+              options={PAYMENT_OPTIONS}
+              value={form.payment_method}
+              onChange={(event) => {
+                const method = event.target.value
+                const wasProposed = accountProposed && form.financial_account_id === centralCash?.id
+                let accountId = form.financial_account_id
+                let proposed = wasProposed
+                if (method === 'EFECTIVO' && centralCash && (!accountId || wasProposed)) {
+                  accountId = centralCash.id
+                  proposed = true
+                } else if (method !== 'EFECTIVO' && wasProposed) {
+                  // La propuesta era por el efectivo: con otro método, que elija.
+                  accountId = ''
+                  proposed = false
+                }
+                setAccountProposed(proposed)
+                setForm({ ...form, payment_method: method, financial_account_id: accountId })
+              }}
+            />
+          ) : null}
           {form.paid ? (
             <SelectInput
               label={config.accountLabel}
               required
               placeholder="Elige la cuenta"
+              hint={
+                accountProposed && centralCash && form.financial_account_id === centralCash.id
+                  ? `Se propone ${centralCash.name} para pagos en efectivo; puedes elegir otra.`
+                  : undefined
+              }
               options={(accounts ?? [])
                 .filter((account) => account.active)
                 .map((account) => ({ value: account.id, label: account.name }))}
@@ -1326,6 +1375,7 @@ export function OperationsPage({ config }: { config: Config }) {
                 // La unidad se preselecciona con la de la caja elegida; se puede
                 // cambiar después (un gasto de Morelos pagado desde la central).
                 const account = (accounts ?? []).find((item) => item.id === event.target.value)
+                setAccountProposed(false)
                 setForm({
                   ...form,
                   financial_account_id: event.target.value,
