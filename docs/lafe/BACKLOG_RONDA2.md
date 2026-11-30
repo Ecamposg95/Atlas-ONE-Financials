@@ -95,7 +95,7 @@ Entregado el 28-nov: un ingreso cobrado corrige categoría (con póliza de recla
 | HU-08.a | P1 | S | Filtrar por varios proveedores a la vez (hoy, uno) |
 | HU-08.b | P1 | M | Grupo de proveedores y vista "Laboratorios de referencia" |
 
-### Lote F · Visibilidad
+### Lote F · Visibilidad — **Hecho (#48)**, salvo HU-14.a (espera el estado de cuenta real)
 
 | Tarea | Prior. | Tam. | Qué |
 |---|---|---|---|
@@ -191,6 +191,7 @@ Todo en producción el 27-nov-2026. Falta la validación funcional con La Fe (cr
 | Lote C · Efectivo de sucursales (HU-16.a, HU-16.b) | #45 | Gasto en efectivo propone Caja central; recordatorio de cajas sin entregar (Caja e Inicio); corte y entrega a caja central en un paso |
 | Lote D · Vencimientos (HU-09.c, HU-09.d, HU-02.a) + interfaz | #46 | Plazo en recurrentes; anticipación de "por vencer" configurable; revertir un solo pago o cobro; Inicio con «Lo que pide atención hoy», menú por trabajo con contadores y barra inferior en teléfono, confirmaciones al guardar; el cierre de mes ya no se permite el último día |
 | Lote E · Catálogos y edición (HU-15.a, HU-18.a, HU-19.a, HU-17.a, HU-08.a, HU-08.b) | #47 | Categorías desde Configuración con bitácora (cierra REQ-03.b); cliente Particular o Empresa; varios proveedores a la vez; grupos de proveedores y vista por grupo (Laboratorios de referencia); editar y eliminar proyectos; editar activos fijos y préstamos |
+| Lote F · Visibilidad (HU-10.a, HU-13.b, R1·HU-22.a, R1·HU-12.a) | #48 | Selector de periodo en Inicio con resultados comparados; procedencia (archivo y fila) en el detalle; proyección separa registrado de supuestos (recurrentes); renglones repetidos entre estados de cuenta traslapados se detectan y omiten |
 | HU-21 · Búsqueda | #41 | Búsqueda siempre visible en Gastos e Ingresos; Ctrl K encuentra operaciones, cuentas y contactos por concepto, referencia, RFC o monto |
 
 ---
