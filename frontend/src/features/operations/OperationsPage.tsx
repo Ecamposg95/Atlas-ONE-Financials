@@ -355,7 +355,7 @@ export function OperationsPage({ config }: { config: Config }) {
         if (pendingFiles.length > 0) {
           toast('Los adjuntos no se subieron: el gasto espera autorización. Súbelos cuando quede registrado.')
         }
-        return
+        return false
       }
       // Los adjuntos necesitan el id del gasto: se suben ya creado. Si uno
       // falla, el gasto queda y el aviso dice cuál faltó.
@@ -369,22 +369,28 @@ export function OperationsPage({ config }: { config: Config }) {
       }
       if (failed.length > 0) {
         toast(`El gasto se guardó, pero no se subió: ${failed.join('; ')}.`, 'neg')
+        return false
       }
+      return true
     },
-    onSuccess: () => {
+    onSuccess: (saved) => {
       invalidate()
       closeModal()
+      // Confirmación visible: el registro nuevo puede quedar fuera de la página o del filtro.
+      if (saved) toast(config.kind === 'income' ? 'Ingreso registrado.' : 'Gasto registrado.', 'pos')
     },
     onError: (err) => setError(errorMessage(err)),
   })
 
   const payMutation = useMutation({
-    mutationFn: async ({ id, accountId }: { id: string; accountId: string }) => {
-      handlePendingApproval(
+    mutationFn: async ({ id, accountId }: { id: string; accountId: string }) =>
+      !handlePendingApproval(
         await api.post(`${config.endpoint}/${id}/pay`, { financial_account_id: accountId }),
-      )
+      ),
+    onSuccess: (paid) => {
+      invalidate()
+      if (paid) toast(config.kind === 'income' ? 'Cobro registrado.' : 'Pago registrado.', 'pos')
     },
-    onSuccess: invalidate,
     onError: (err) => window.alert(errorMessage(err)),
   })
 
@@ -395,6 +401,7 @@ export function OperationsPage({ config }: { config: Config }) {
     onSuccess: () => {
       invalidate()
       closeCancel()
+      toast('Operación cancelada.', 'pos')
     },
     onError: (err) => setError(errorMessage(err)),
   })

@@ -14,6 +14,7 @@ import { NO_PERMISSION, usePermissions } from '@/lib/permissions'
 import { formatDate, formatMoney, today } from '@/lib/format'
 import { useAccounts, useDimensions } from '@/lib/hooks'
 import { useAuthStore } from '@/stores/authStore'
+import { toast } from '@/stores/toastStore'
 import type { CashCut, CashCutStatus, Page, PendingCashRow, PendingCashSummary, TodayCashRow } from '@/types/api'
 import { deliveryAge, mostOverdue } from './deliveryAge'
 
@@ -120,6 +121,15 @@ export function CashPage() {
       <PageHeader
         title="Caja"
         description="El corte de cada caja: lo que debía haber, lo que contaste y a quién se lo entregaste."
+        actions={
+          worst && canWrite ? (
+            /* La acción del día: la caja más atrasada primero. */
+            <Button onClick={() => startHandOver(worst)}>
+              <span className="sm:hidden">Cortar y entregar</span>
+              <span className="hidden sm:inline">Cortar y entregar · {worst.account_name}</span>
+            </Button>
+          ) : null
+        }
       />
 
       {accountsLoading || todayLoading ? (
@@ -345,6 +355,10 @@ export function CashPage() {
           onClose={() => setHandOver(null)}
           onDone={(cut) => {
             invalidate()
+            toast(
+              cut.status === 'DELIVERED' ? `${handOver.account_name}: corte entregado.` : `${handOver.account_name}: corte guardado.`,
+              'pos',
+            )
             setHandOver(null)
             setSelected(cut)
           }}
