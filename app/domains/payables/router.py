@@ -6,7 +6,14 @@ from sqlalchemy.orm import Session
 from app.core.company_date import organization_today
 from app.database import get_db
 from app.domains.payables import service
-from app.domains.payables.schemas import DebtCancel, PayableCreate, PayableRead, PaymentCreate
+from app.domains.payables.schemas import (
+    DebtCancel,
+    PayableCreate,
+    PayableRead,
+    PaymentCreate,
+    PaymentReverse,
+    SettlementRead,
+)
 from app.models.contact import Vendor
 from app.models.organization import WRITE_ROLES
 from app.models.payable import Payable
@@ -159,4 +166,33 @@ def cancel_payable(
 ):
     payable = _get_payable(db, org_id, payable_id)
     payable = service.cancel_payable(db, org_id, payable, user.id, payload.reason)
+    return PayableRead.model_validate(payable)
+
+
+@router.get("/{payable_id}/payments", response_model=list[SettlementRead])
+def list_payments(
+    payable_id: str,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+):
+    payable = _get_payable(db, org_id, payable_id)
+    return [SettlementRead.model_validate(item) for item in service.list_payments(db, org_id, payable)]
+
+
+@router.post("/{payable_id}/payments/{payment_id}/reverse", response_model=PayableRead)
+def reverse_payment(
+    payable_id: str,
+    payment_id: str,
+    payload: PaymentReverse,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _membership=Depends(require_role(WRITE_ROLES)),
+):
+    """R2·HU-02.a: revierte un solo pago; la cuenta sigue viva con su saldo de vuelta."""
+    _get_payable(db, org_id, payable_id)
+    try:
+        payable = service.reverse_payment(db, org_id, payable_id, payment_id, user.id, payload.reason)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
     return PayableRead.model_validate(payable)

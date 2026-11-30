@@ -21,7 +21,17 @@ from app.services.accounting.rules import (
     reversal_of,
 )
 from app.services.change_log import record_change, snapshot
-from app.services.reversals import reverse_operation
+from app.models.transaction import FinancialTransaction
+from app.services.accounting.coa import CODE_ACCOUNTS_PAYABLE, CODE_VAT_CREDITABLE_PAID
+from app.services.reversals import (
+    entry_is_reversed,
+    entry_line_total,
+    reverse_operation,
+    reverse_settlement,
+    reversed_movement_ids,
+    settlement_entry,
+    settlement_rows,
+)
 from app.services.operation_dates import WHEN_IT_HAPPENS_HINT, assert_not_future, company_today
 from app.services.dimensions import inherit_business_unit, tag_entry, validate_dimensions
 from app.services.transactions import account_ledger_code, record_transaction
@@ -289,6 +299,83 @@ def cancel_payable(db: Session, org_id: str, payable: Payable, user_id: str, rea
     payable.cancelled_by = user_id
     payable.cancellation_reason = reason
     record_change(db, org_id, payable, "CANCEL", user_id, before=before, after=snapshot(payable), reason=reason)
+    db.commit()
+    db.refresh(payable)
+    return payable
+
+
+def list_payments(db: Session, org_id: str, payable: Payable) -> list[dict]:
+    """Los pagos de la cuenta, cada uno con si ya se revirtió y cuándo."""
+    movements = (
+        db.query(FinancialTransaction)
+        .filter(
+            FinancialTransaction.organization_id == org_id,
+            FinancialTransaction.source_type == "payable",
+            FinancialTransaction.source_id == payable.id,
+            FinancialTransaction.transaction_type == "PAYABLE_PAYMENT",
+        )
+        .order_by(FinancialTransaction.date, FinancialTransaction.created_at)
+        .all()
+    )
+    return settlement_rows(db, org_id, movements)
+
+
+def reverse_payment(
+    db: Session, org_id: str, payable_id: str, payment_id: str, user_id: str, reason: str
+) -> Payable:
+    """Revierte UN pago (R2·HU-02.a): vuelve el dinero a su cuenta, la deuda
+    sube otra vez y la cuenta recalcula su estado. El resto de los pagos y el
+    registro de la cuenta quedan como estaban.
+
+    Como la cancelación, el reverso se fecha hoy (de la empresa): si el mes
+    del pago ya se cerró, la corrección entra al mes en curso; si el mes en
+    curso está cerrado, la póliza no entra y no pasa nada.
+    """
+    payable = lock_payable(db, org_id, payable_id)
+    if payable.status == "CANCELLED":
+        raise ValueError("Esta cuenta está cancelada: sus pagos ya se revirtieron.")
+    movement = (
+        db.query(FinancialTransaction)
+        .filter(
+            FinancialTransaction.id == payment_id,
+            FinancialTransaction.organization_id == org_id,
+            FinancialTransaction.source_type == "payable",
+            FinancialTransaction.source_id == payable.id,
+            FinancialTransaction.transaction_type == "PAYABLE_PAYMENT",
+        )
+        .first()
+    )
+    if movement is None:
+        raise LookupError("Ese pago no existe en esta cuenta.")
+    if reversed_movement_ids(db, org_id, [movement.id]):
+        raise ValueError("Este pago ya fue revertido.")
+    entry = settlement_entry(
+        db, org_id, movement, kind="EGRESO", control_code=CODE_ACCOUNTS_PAYABLE, control_side="debit"
+    )
+    if entry is None or entry_is_reversed(db, org_id, entry):
+        raise ValueError("No encontré la póliza de este pago; pide a contabilidad que la revise.")
+
+    amount = Decimal(movement.amount)
+    tax_back = entry_line_total(db, entry, CODE_VAT_CREDITABLE_PAID, "debit")
+    before = snapshot(payable)
+    text = f"Reverso de pago: {payable.description} · Motivo: {reason.strip()}"[:500]
+    reverse_settlement(
+        db, org_id, movement, entry, description=text, date=company_today(db, org_id), user_id=user_id
+    )
+    payable.amount_paid = _quantize(Decimal(payable.amount_paid) - amount)
+    payable.tax_paid = _quantize(max(Decimal(payable.tax_paid) - tax_back, Decimal("0")))
+    # Vencida no se guarda: se calcula con la fecha de la empresa al leer.
+    payable.status = "PARTIAL" if payable.amount_paid > 0 else "OPEN"
+    record_change(
+        db,
+        org_id,
+        payable,
+        "REVERSE",
+        user_id,
+        before=before,
+        after={**snapshot(payable), "payment_account_id": movement.financial_account_id, "payment_date": movement.date},
+        reason=reason,
+    )
     db.commit()
     db.refresh(payable)
     return payable

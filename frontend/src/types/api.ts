@@ -436,6 +436,18 @@ export interface Debt extends Dimensioned, CfdiOperationFields, TaxFields {
   created_at: string
 }
 
+/** Un pago (cuenta por pagar) o cobro (por cobrar) y si ya se revirtió (R2·HU-02.a). */
+export interface Settlement {
+  id: string
+  date: string
+  amount: string
+  financial_account_id: string
+  created_at: string
+  reversed: boolean
+  reversal_date: string | null
+  reversed_at: string | null
+}
+
 export interface Transaction extends Dimensioned {
   id: string
   financial_account_id: string
@@ -949,6 +961,7 @@ export type HistoryAction =
   | 'DELETE'
   | 'CLOSE'
   | 'REOPEN'
+  | 'REVERSE'
 export type HistoryEntityType =
   | 'expense'
   | 'income'

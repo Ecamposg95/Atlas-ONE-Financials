@@ -21,7 +21,17 @@ from app.services.accounting.rules import (
     reversal_of,
 )
 from app.services.change_log import record_change, snapshot
-from app.services.reversals import reverse_operation
+from app.models.transaction import FinancialTransaction
+from app.services.accounting.coa import CODE_ACCOUNTS_RECEIVABLE, CODE_VAT_CHARGED_COLLECTED
+from app.services.reversals import (
+    entry_is_reversed,
+    entry_line_total,
+    reverse_operation,
+    reverse_settlement,
+    reversed_movement_ids,
+    settlement_entry,
+    settlement_rows,
+)
 from app.services.operation_dates import WHEN_IT_HAPPENS_HINT, assert_not_future, company_today
 from app.services.dimensions import inherit_business_unit, tag_entry, validate_dimensions
 from app.services.transactions import account_ledger_code, record_transaction
@@ -269,6 +279,93 @@ def update_receivable_fiscal(db: Session, org_id: str, receivable: Receivable, c
     for field, value in fiscal.items():
         setattr(receivable, field, value)
     record_change(db, org_id, receivable, "UPDATE", user_id, before=before, after=snapshot(receivable))
+    db.commit()
+    db.refresh(receivable)
+    return receivable
+
+
+def list_collections(db: Session, org_id: str, receivable: Receivable) -> list[dict]:
+    """Los cobros de la cuenta, cada uno con si ya se revirtió y cuándo."""
+    movements = (
+        db.query(FinancialTransaction)
+        .filter(
+            FinancialTransaction.organization_id == org_id,
+            FinancialTransaction.source_type == "receivable",
+            FinancialTransaction.source_id == receivable.id,
+            FinancialTransaction.transaction_type == "RECEIVABLE_COLLECTION",
+        )
+        .order_by(FinancialTransaction.date, FinancialTransaction.created_at)
+        .all()
+    )
+    return settlement_rows(db, org_id, movements)
+
+
+def reverse_collection(
+    db: Session, org_id: str, receivable_id: str, collection_id: str, user_id: str, reason: str
+) -> Receivable:
+    """Revierte UN cobro (R2·HU-02.a): el dinero sale de la cuenta donde entró,
+    el cliente vuelve a deber ese monto y la cuenta recalcula su estado.
+
+    Fechado hoy (de la empresa), como la cancelación: un cobro de un mes
+    cerrado se corrige en el mes en curso; si éste está cerrado, no entra.
+    """
+    receivable = (
+        db.query(Receivable)
+        .filter(Receivable.id == receivable_id, Receivable.organization_id == org_id)
+        .populate_existing()
+        .with_for_update(of=Receivable)
+        .first()
+    )
+    if receivable is None:
+        raise LookupError("La cuenta por cobrar no existe.")
+    if receivable.status == "CANCELLED":
+        raise ValueError("Esta cuenta está cancelada: sus cobros ya se revirtieron.")
+    movement = (
+        db.query(FinancialTransaction)
+        .filter(
+            FinancialTransaction.id == collection_id,
+            FinancialTransaction.organization_id == org_id,
+            FinancialTransaction.source_type == "receivable",
+            FinancialTransaction.source_id == receivable.id,
+            FinancialTransaction.transaction_type == "RECEIVABLE_COLLECTION",
+        )
+        .first()
+    )
+    if movement is None:
+        raise LookupError("Ese cobro no existe en esta cuenta.")
+    if reversed_movement_ids(db, org_id, [movement.id]):
+        raise ValueError("Este cobro ya fue revertido.")
+    entry = settlement_entry(
+        db, org_id, movement, kind="INGRESO", control_code=CODE_ACCOUNTS_RECEIVABLE, control_side="credit"
+    )
+    if entry is None or entry_is_reversed(db, org_id, entry):
+        raise ValueError("No encontré la póliza de este cobro; pide a contabilidad que la revise.")
+
+    amount = Decimal(movement.amount)
+    tax_back = entry_line_total(db, entry, CODE_VAT_CHARGED_COLLECTED, "credit")
+    before = snapshot(receivable)
+    text = f"Reverso de cobro: {receivable.description} · Motivo: {reason.strip()}"[:500]
+    reverse_settlement(
+        db, org_id, movement, entry, description=text, date=company_today(db, org_id), user_id=user_id
+    )
+    receivable.amount_paid = _quantize(Decimal(receivable.amount_paid) - amount)
+    receivable.tax_collected = _quantize(max(Decimal(receivable.tax_collected) - tax_back, Decimal("0")))
+    # Vencida no se guarda: se calcula con la fecha de la empresa al leer.
+    receivable.status = "PARTIAL" if receivable.amount_paid > 0 else "OPEN"
+    record_change(
+        db,
+        org_id,
+        receivable,
+        "REVERSE",
+        user_id,
+        before=before,
+        after={
+            **snapshot(receivable),
+            "payment_account_id": movement.financial_account_id,
+            "payment_date": movement.date,
+        },
+        reason=reason,
+    )
     db.commit()
     db.refresh(receivable)
     return receivable
