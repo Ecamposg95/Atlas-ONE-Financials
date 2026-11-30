@@ -69,7 +69,7 @@ Entregado el 28-nov: un ingreso cobrado corrige categoría (con póliza de recla
 | HU-05.d | P1 | S | Exportar el reporte de IVA a Excel | `reports/router.py` |
 | REQ-05.a | P1 | S | Ajuste en la configuración de Toronja para el tratamiento de IVA de lo importado (hoy fijo en tasa 0, sin clasificar). El valor lo decide Jessica (REQ-05.b) | `imports/service.py:593,617,888,909`, `ImportSettingsCard.tsx` |
 
-### Lote C · Efectivo de sucursales
+### Lote C · Efectivo de sucursales — **Hecho (#45)**
 
 | Tarea | Prior. | Tam. | Qué | Dónde |
 |---|---|---|---|---|
@@ -188,6 +188,7 @@ Todo en producción el 27-nov-2026. Falta la validación funcional con La Fe (cr
 | HU-20 · Totales | #41 | Por pagar y Por cobrar suman todo lo filtrado; Gastos e Ingresos suman sin cancelados; la selección suma entre páginas |
 | Lote A · Cifras confiables (HU-09.b, HU-12.a, HU-10.b, REQ-04) | #43 | Vencido con la fecha de la empresa; apertura en la fecha de corte; categorías sin IVA; sin fechas futuras en lo pagado y aviso de las existentes |
 | Lote B · Clasificar lo capturado (HU-02.d, HU-04.b, HU-05.c, HU-05.d, REQ-05.a) | #44 | Corregir ingresos cobrados con motivo y en lote; tratamiento y retenciones en Excel; reporte de IVA exportable; tratamiento de Toronja configurable |
+| Lote C · Efectivo de sucursales (HU-16.a, HU-16.b) | #45 | Gasto en efectivo propone Caja central; recordatorio de cajas sin entregar (Caja e Inicio); corte y entrega a caja central en un paso |
 | HU-21 · Búsqueda | #41 | Búsqueda siempre visible en Gastos e Ingresos; Ctrl K encuentra operaciones, cuentas y contactos por concepto, referencia, RFC o monto |
 
 ---
