@@ -57,7 +57,7 @@ export function Card({
 }) {
   return (
     <div
-      className={`rounded-xl border border-border bg-surface p-5 shadow-card ${className}`}
+      className={`panel p-5 ${className}`}
       onClick={onClick}
       // Una tarjeta clicable también se abre con teclado; una estática no roba el tab.
       role={onClick ? 'button' : undefined}

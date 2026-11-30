@@ -154,7 +154,7 @@ export function BatchBar({
           · {totalLabel} <span className="figures font-semibold">{formatMoney(total)}</span>
         </span>
       ) : null}
-      <div className="mx-1 h-4 w-px bg-border-strong" aria-hidden />
+      <div className="mx-1 h-4 w-px bg-border" aria-hidden />
       {children}
       <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={onClear}>
         Quitar selección

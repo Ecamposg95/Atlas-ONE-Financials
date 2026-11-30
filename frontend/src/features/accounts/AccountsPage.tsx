@@ -14,6 +14,7 @@ import { formatMoney, today } from '@/lib/format'
 import { useAccounts, useDimensions } from '@/lib/hooks'
 import type { FinancialAccount } from '@/types/api'
 import { usePermissions } from '@/lib/permissions'
+import { toast } from '@/stores/toastStore'
 
 const TYPE_LABELS: Record<string, string> = {
   CASH: 'Efectivo',
@@ -70,6 +71,7 @@ export function AccountsPage() {
       void queryClient.invalidateQueries({ queryKey: ['accounts'] })
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       void queryClient.invalidateQueries({ queryKey: ['transactions'] })
+      toast(`Pago a ${payingCard?.name ?? 'la tarjeta'} registrado.`, 'pos')
       setPayingCard(null)
       setPayError(null)
     },
@@ -95,6 +97,7 @@ export function AccountsPage() {
       void queryClient.invalidateQueries({ queryKey: ['accounts'] })
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
       void queryClient.invalidateQueries({ queryKey: ['business-units'] })
+      toast(`Cuenta «${form.name}» creada.`, 'pos')
       closeModal()
     },
     onError: (err) => setError(errorMessage(err)),
@@ -139,7 +142,11 @@ export function AccountsPage() {
       />
 
       {isLoading ? (
-        <div className="h-48 animate-pulse rounded-xl bg-surface-2" />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true" aria-label="Cargando">
+          {[0, 1, 2].map((card) => (
+            <div key={card} className="h-36 animate-pulse rounded-panel bg-surface-2" />
+          ))}
+        </div>
       ) : (accounts ?? []).length === 0 ? (
         <EmptyState
           title="Sin cuentas todavía"
@@ -185,7 +192,7 @@ export function AccountsPage() {
                     return (
                     <Card
                       key={account.id}
-                      className={`cursor-pointer transition-colors hover:border-border-strong ${overdrawn ? '!border-neg/50' : ''}`}
+                      className={`cursor-pointer transition-colors hover:border-accent/40 ${overdrawn ? '!border-neg/50' : ''}`}
                       onClick={() => navigate(`/movimientos?cuenta=${account.id}`)}
                     >
                       <div className="flex items-start justify-between gap-3">

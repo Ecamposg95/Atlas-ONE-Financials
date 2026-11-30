@@ -14,6 +14,7 @@ import { NO_PERMISSION, usePermissions } from '@/lib/permissions'
 import { formatDate, formatMoney, today } from '@/lib/format'
 import { useAccounts, useDimensions } from '@/lib/hooks'
 import { useAuthStore } from '@/stores/authStore'
+import { toast } from '@/stores/toastStore'
 import type { CashCut, CashCutStatus, Page, PendingCashRow, PendingCashSummary, TodayCashRow } from '@/types/api'
 import { deliveryAge, mostOverdue } from './deliveryAge'
 
@@ -120,10 +121,23 @@ export function CashPage() {
       <PageHeader
         title="Caja"
         description="El corte de cada caja: lo que debía haber, lo que contaste y a quién se lo entregaste."
+        actions={
+          worst && canWrite ? (
+            /* La acción del día: la caja más atrasada primero. */
+            <Button onClick={() => startHandOver(worst)}>
+              <span className="sm:hidden">Cortar y entregar</span>
+              <span className="hidden sm:inline">Cortar y entregar · {worst.account_name}</span>
+            </Button>
+          ) : null
+        }
       />
 
       {accountsLoading || todayLoading ? (
-        <div className="h-48 animate-pulse rounded-xl bg-surface-2" />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true" aria-label="Cargando">
+          {[0, 1, 2].map((card) => (
+            <div key={card} className="h-36 animate-pulse rounded-panel bg-surface-2" />
+          ))}
+        </div>
       ) : cashAccounts.length === 0 ? (
         <EmptyState
           title="Sin cajas de efectivo"
@@ -345,6 +359,10 @@ export function CashPage() {
           onClose={() => setHandOver(null)}
           onDone={(cut) => {
             invalidate()
+            toast(
+              cut.status === 'DELIVERED' ? `${handOver.account_name}: corte entregado.` : `${handOver.account_name}: corte guardado.`,
+              'pos',
+            )
             setHandOver(null)
             setSelected(cut)
           }}
