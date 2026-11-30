@@ -5,6 +5,9 @@ import { useAuthStore } from '@/stores/authStore'
 export const api = axios.create({
   baseURL: '/api',
   timeout: 15000,
+  // Listas como llave repetida (`vendor_id=a&vendor_id=b`), que es lo que
+  // entiende FastAPI; el formato por omisión de axios (`vendor_id[]=`) no.
+  paramsSerializer: { indexes: null },
 })
 
 api.interceptors.request.use((config) => {

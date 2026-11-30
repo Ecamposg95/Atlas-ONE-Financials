@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/api/client'
 import { SelectInput, TextInput } from '@/components/ui/Field'
-import type { FiscalReadiness, Page, SatOption } from '@/types/api'
+import type { FiscalReadiness, Page, PersonType, SatOption } from '@/types/api'
 
 type SatCatalog = 'c_RegimenFiscal' | 'c_UsoCFDI' | 'c_FormaPago' | 'c_MetodoPago'
 
@@ -9,7 +9,10 @@ type SatCatalog = 'c_RegimenFiscal' | 'c_UsoCFDI' | 'c_FormaPago' | 'c_MetodoPag
  * Claves vigentes de un catálogo del SAT. El filtro por tipo de persona (del RFC)
  * y por régimen lo hace el backend: la UI no decide qué es válido.
  */
-export function useSatCatalog(name: SatCatalog, params: { rfc?: string; regimen?: string } = {}) {
+export function useSatCatalog(
+  name: SatCatalog,
+  params: { rfc?: string; regimen?: string; persona?: 'fisica' | 'moral' } = {},
+) {
   const clean = Object.fromEntries(Object.entries(params).filter(([, value]) => value))
   return useQuery({
     queryKey: ['sat-catalog', name, clean],
@@ -58,19 +61,34 @@ export function FiscalFields({
   form,
   onChange,
   receptor = false,
+  personType,
 }: {
   form: FiscalForm
   onChange: (form: FiscalForm) => void
   receptor?: boolean
+  /** R2·HU-18.a: Particular o Empresa. Cambia textos y qué regímenes se ofrecen
+   *  mientras no haya RFC completo; el backend valida que cuadren. */
+  personType?: PersonType | ''
 }) {
   const rfc = form.tax_id.replace(/\s/g, '').toUpperCase()
   const rfcComplete = rfc.length === 12 || rfc.length === 13
   const generic = GENERIC_RFCS.includes(rfc)
-  const regimes = useSatCatalog('c_RegimenFiscal', rfcComplete ? { rfc } : {})
+  const company = personType === 'COMPANY'
+  const individual = personType === 'INDIVIDUAL'
+  const persona: 'moral' | 'fisica' | undefined = company ? 'moral' : individual ? 'fisica' : undefined
+  const personaParams: { rfc?: string; persona?: 'moral' | 'fisica' } = rfcComplete ? { rfc } : persona ? { persona } : {}
+  const regimes = useSatCatalog('c_RegimenFiscal', personaParams)
   const uses = useSatCatalog('c_UsoCFDI', {
-    ...(rfcComplete ? { rfc } : {}),
+    ...personaParams,
     ...(form.fiscal_regime ? { regimen: form.fiscal_regime } : {}),
   })
+  const rfcHint = !receptor
+    ? undefined
+    : company
+      ? '12 caracteres, como en su constancia de situación fiscal.'
+      : individual
+        ? '13 caracteres. Si no tiene o no pide factura: XAXX010101000 (público en general).'
+        : 'Público en general: XAXX010101000. Extranjero: XEXX010101000.'
 
   return (
     <div className="space-y-4">
@@ -80,7 +98,7 @@ export function FiscalFields({
           value={form.tax_id}
           maxLength={13}
           autoCapitalize="characters"
-          hint={receptor ? 'Público en general: XAXX010101000. Extranjero: XEXX010101000.' : undefined}
+          hint={rfcHint}
           onChange={(event) => onChange({ ...form, tax_id: event.target.value.toUpperCase() })}
         />
         <TextInput
@@ -94,9 +112,13 @@ export function FiscalFields({
         />
       </div>
       <TextInput
-        label="Razón social (opcional)"
+        label={individual ? 'Nombre fiscal (opcional)' : 'Razón social (opcional)'}
         value={form.legal_name}
-        hint="Tal como aparece en la constancia de situación fiscal, sin S.A. de C.V."
+        hint={
+          individual
+            ? 'Nombre completo tal como aparece en su constancia de situación fiscal.'
+            : 'Tal como aparece en la constancia de situación fiscal, sin S.A. de C.V.'
+        }
         onChange={(event) => onChange({ ...form, legal_name: event.target.value })}
       />
       <SelectInput

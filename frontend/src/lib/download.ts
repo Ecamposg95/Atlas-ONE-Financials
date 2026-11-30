@@ -6,7 +6,7 @@ import { api, errorMessage } from '@/api/client'
  *  responde 401. */
 export async function downloadFile(
   path: string,
-  params: Record<string, string | number>,
+  params: Record<string, string | number | string[]>,
   fallbackName: string,
 ): Promise<void> {
   const response = await api.get<Blob>(path, { params, responseType: 'blob' })

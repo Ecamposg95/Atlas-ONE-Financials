@@ -115,8 +115,9 @@ TRACKED_FIELDS: dict[str, tuple[str, ...]] = {
         "fiscal_regime",
         "fiscal_postal_code",
         "default_cfdi_use",
+        "person_type",
     ),
-    "vendor": ("name", "legal_name", "tax_id", "email", "phone", "notes", "status"),
+    "vendor": ("name", "legal_name", "tax_id", "email", "phone", "notes", "status", "group_name"),
     # Permiso de cada persona del equipo y su facultad de autorizar.
     "member": ("role", "can_authorize"),
     # Reglas de autorización de la empresa.
@@ -131,8 +132,8 @@ CREATE_FIELDS: dict[str, tuple[str, ...]] = {
     "payable": ("amount", "date", "due_date", "description", "category_id", "vendor_id", "status"),
     "receivable": ("amount", "date", "due_date", "description", "category_id", "customer_id", "status"),
     "financial_account": ("name", "type", "opening_balance", "institution", "credit_limit"),
-    "customer": ("name", "legal_name", "tax_id"),
-    "vendor": ("name", "legal_name", "tax_id"),
+    "customer": ("name", "legal_name", "tax_id", "person_type"),
+    "vendor": ("name", "legal_name", "tax_id", "group_name"),
 }
 
 _TABLE_TO_TYPE = {

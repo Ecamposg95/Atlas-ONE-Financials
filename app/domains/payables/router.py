@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.company_date import organization_today
 from app.database import get_db
+from app.domains.contacts.groups import check_vendor_ids, vendors_in_group
 from app.domains.payables import service
 from app.domains.payables.schemas import (
     DebtCancel,
@@ -43,7 +44,9 @@ def list_payables(
     # UNPAID: con saldo (abiertas y parciales), vencidas o no.
     status: str | None = Query(default=None, pattern="^(OPEN|PARTIAL|PAID|CANCELLED|OVERDUE|UNPAID|DUE_SOON)$"),
     q: str | None = Query(default=None, max_length=200),
-    vendor_id: str | None = Query(default=None, max_length=36),
+    # R2·HU-08.a: uno o varios (?vendor_id=a&vendor_id=b); uno solo sigue valiendo.
+    vendor_id: list[str] = Query(default=[]),
+    vendor_group: str | None = Query(default=None, max_length=80),
     business_unit_id: str | None = None,
     fiscal_entity_id: str | None = None,
     sort: str | None = Query(default=None, max_length=30),
@@ -57,8 +60,11 @@ def list_payables(
         query = query.filter(Payable.business_unit_id == business_unit_id)
     if fiscal_entity_id:
         query = query.filter(Payable.fiscal_entity_id == fiscal_entity_id)
-    if vendor_id:
-        query = query.filter(Payable.vendor_id == vendor_id)
+    vendor_ids = check_vendor_ids(vendor_id)
+    if vendor_ids:
+        query = query.filter(Payable.vendor_id.in_(vendor_ids))
+    if vendor_group and vendor_group.strip():
+        query = query.filter(Payable.vendor_id.in_(vendors_in_group(org_id, vendor_group)))
     today = organization_today(db, org_id)
     if status == "UNPAID":
         query = query.filter(Payable.status.in_(("OPEN", "PARTIAL")))

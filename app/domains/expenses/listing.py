@@ -4,18 +4,35 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from fastapi import Depends, Query
 from sqlalchemy import exists, or_
 from sqlalchemy.orm import Session
+
+from app.domains.contacts.groups import check_vendor_ids, vendors_in_group
 
 from app.models.category import Category
 from app.models.contact import Vendor
 from app.models.expense import Expense
 from app.models.financial_account import FinancialAccount
 from app.models.user import User
-from app.services.listing import OperationFilters, name_map, payment_label
+from app.services.listing import OperationFilters, name_map, operation_filters, payment_label
 from app.services.taxes import treatment_label
 
 STATUS_LABELS = {"PENDING": "Pendiente", "PAID": "Pagado", "CANCELLED": "Cancelado"}
+
+
+def expense_filters(
+    filters: OperationFilters = Depends(operation_filters),
+    vendor_id: list[str] = Query(
+        default=[], description="R2·HU-08.a: uno o varios proveedores (?vendor_id=a&vendor_id=b)."
+    ),
+    vendor_group: str | None = Query(default=None, max_length=80, description="R2·HU-08.b: grupo del proveedor."),
+) -> OperationFilters:
+    """Los filtros de la lista de gastos: los comunes más proveedores y grupo.
+    Los usan igual la lista y la descarga."""
+    filters.vendor_ids = check_vendor_ids(vendor_id)
+    filters.vendor_group = vendor_group.strip() if vendor_group and vendor_group.strip() else None
+    return filters
 
 
 def filter_expenses(db: Session, org_id: str, filters: OperationFilters, *, non_deductible: bool = False):
@@ -60,8 +77,13 @@ def filter_expenses(db: Session, org_id: str, filters: OperationFilters, *, non_
         query = query.filter(Expense.payment_method == filters.payment_method)
     if filters.created_by:
         query = query.filter(Expense.created_by == filters.created_by)
-    if filters.contact:
-        query = query.filter(Expense.vendor_id == filters.contact)
+    # `contact` (uno, el de siempre) y `vendor_id` (varios) se suman: es "de
+    # cualquiera de estos proveedores".
+    vendor_ids = list(dict.fromkeys([*([filters.contact] if filters.contact else []), *filters.vendor_ids]))
+    if vendor_ids:
+        query = query.filter(Expense.vendor_id.in_(vendor_ids))
+    if filters.vendor_group:
+        query = query.filter(Expense.vendor_id.in_(vendors_in_group(org_id, filters.vendor_group)))
     if filters.min_amount is not None:
         query = query.filter(Expense.amount >= filters.min_amount)
     if filters.max_amount is not None:

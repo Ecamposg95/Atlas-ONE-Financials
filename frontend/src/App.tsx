@@ -92,6 +92,10 @@ const VendorsPage = lazyRoute(
   () => import('@/features/contacts/ContactsPage'),
   (m) => () => <m.ContactsPage config={m.VENDORS_CONFIG} />,
 )
+const VendorGroupsPage = lazyRoute(
+  () => import('@/features/contacts/VendorGroupsPage'),
+  (m) => m.VendorGroupsPage,
+)
 const AccountingPage = lazyRoute(
   () => import('@/features/accounting/AccountingPage'),
   (m) => m.AccountingPage,
@@ -171,6 +175,7 @@ export function App() {
               <Route path="/por-pagar" element={<PayablesPage />} />
               <Route path="/clientes" element={<CustomersPage />} />
               <Route path="/proveedores" element={<VendorsPage />} />
+              <Route path="/proveedores/grupos" element={<VendorGroupsPage />} />
               <Route path="/contabilidad" element={<AccountingPage />} />
               <Route path="/propuestas" element={<ProposalsPage />} />
               <Route path="/reportes" element={<ReportsPage />} />

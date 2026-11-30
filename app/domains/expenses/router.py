@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.domains.expenses import service
-from app.domains.expenses.listing import expense_export_rows, filter_expenses
+from app.domains.expenses.listing import expense_export_rows, expense_filters, filter_expenses
 from app.domains.expenses.schemas import (
     ExpenseBulkUpdate,
     ExpenseCancel,
@@ -27,7 +27,6 @@ from app.services.listing import (
     check_export_size,
     export_response,
     money_total_row,
-    operation_filters,
 )
 
 router = APIRouter(prefix="/expenses", tags=["expenses"])
@@ -71,7 +70,7 @@ def _sorted(query, sort: str | None):
 
 @router.get("")
 def list_expenses(
-    filters: OperationFilters = Depends(operation_filters),
+    filters: OperationFilters = Depends(expense_filters),
     sort: str | None = Query(default=None, max_length=30),
     non_deductible: bool = Query(default=False),
     limit: int = Query(default=50, ge=1, le=200),
@@ -87,7 +86,7 @@ def list_expenses(
 
 @router.get("/export")
 def export_expenses(
-    filters: OperationFilters = Depends(operation_filters),
+    filters: OperationFilters = Depends(expense_filters),
     sort: str | None = Query(default=None, max_length=30),
     non_deductible: bool = Query(default=False),
     file_format: str = Query(default="xlsx", alias="format", pattern="^(xlsx|csv)$"),
