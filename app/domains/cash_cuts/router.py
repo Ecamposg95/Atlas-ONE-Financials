@@ -9,7 +9,9 @@ from app.domains.cash_cuts.schemas import (
     CashCutCount,
     CashCutCreate,
     CashCutDeliver,
+    CashCutHandOver,
     CashCutRead,
+    PendingCashSummary,
     TodayCashRow,
 )
 from app.models.cash_cut import CashCut
@@ -72,6 +74,53 @@ def today(
         TodayCashRow(**{**row, "cut": _read(db, org_id, row["cut"]) if row["cut"] is not None else None})
         for row in rows
     ]
+
+
+@router.get("/pending", response_model=PendingCashSummary)
+def pending(
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+):
+    """Cajas de sucursal con efectivo que hoy no han entregado su corte."""
+    return PendingCashSummary(**service.pending_overview(db, org_id))
+
+
+@router.post("/hand-over", response_model=CashCutRead)
+def hand_over(
+    payload: CashCutHandOver,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _membership=Depends(require_role(WRITE_ROLES)),
+):
+    """Corte y entrega a la caja central en un paso (mismas reglas que paso a paso).
+
+    Todo o nada: si contar o entregar falla, se deshace también el corte abierto.
+    """
+    try:
+        cut = service.hand_over(
+            db,
+            org_id,
+            account_id=payload.financial_account_id,
+            day=payload.date,
+            counted_amount=payload.counted_amount,
+            explanation=payload.explanation,
+            delivered_amount=payload.delivered_amount,
+            to_account_id=payload.delivered_to_account_id,
+            user_id=user.id,
+        )
+    except LookupError as error:
+        db.rollback()
+        raise HTTPException(status_code=404, detail=str(error))
+    except service.CashCutConflictError as error:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(error))
+    except Exception:
+        db.rollback()
+        raise
+    db.commit()
+    db.refresh(cut)
+    return _read(db, org_id, cut)
 
 
 @router.get("")
