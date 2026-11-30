@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.domains.imports import service
+from app.domains.imports.provenance import OperationProvenance, ProvenanceNotFoundError, provenance_of
 from app.domains.imports.schemas import ImportBatchDetail, ImportBatchRead, ImportRowRead, MappingRequest
 from app.models.import_batch import ImportBatch
 from app.models.organization import WRITE_ROLES
@@ -68,6 +69,20 @@ def upload(
         db.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return _detail(db, org_id, batch, None, service.PREVIEW_LIMIT, 0)
+
+
+@router.get("/provenance", response_model=OperationProvenance)
+def operation_provenance(
+    source_type: str = Query(..., pattern="^(expense|income|receivable|payable)$"),
+    source_id: str = Query(..., min_length=1, max_length=36),
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+):
+    """De dónde salió una operación: archivo y fila importados, o quién la capturó."""
+    try:
+        return provenance_of(db, org_id, source_type, source_id)
+    except ProvenanceNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.get("/{batch_id}")

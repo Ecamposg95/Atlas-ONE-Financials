@@ -3,7 +3,7 @@
  *  estaba; confirmar crea todas las operaciones o ninguna. */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FileSpreadsheet, Receipt, TrendingDown, TrendingUp, Upload, Wallet } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -87,7 +87,9 @@ export function ImportPage() {
   const fileInput = useRef<HTMLInputElement>(null)
   const [kind, setKind] = useState<ImportKind>('TORONJA')
   const [file, setFile] = useState<File | null>(null)
-  const [batchId, setBatchId] = useState<string | null>(null)
+  // «Ver importación» desde el detalle de una operación llega con ?lote=<id>.
+  const [searchParams] = useSearchParams()
+  const [batchId, setBatchId] = useState<string | null>(() => searchParams.get('lote'))
   const [statusFilter, setStatusFilter] = useState<'' | ImportRowStatus>('')
   const [offset, setOffset] = useState(0)
   const [error, setError] = useState<string | null>(null)

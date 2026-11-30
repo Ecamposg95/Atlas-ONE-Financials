@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/Button'
 import { HistoryTimeline } from '@/components/ui/HistoryTimeline'
 import { Money } from '@/components/ui/Money'
 import { CfdiFields, cfdiChanges, cfdiFrom } from '@/features/fiscal/CfdiOperationFields'
+import { ProvenanceLine } from '@/features/imports/ProvenanceLine'
 import { formatDate, formatMoney } from '@/lib/format'
 import { useAccounts } from '@/lib/hooks'
 import type { Contact, Debt, JournalEntry, LedgerAccount, Page, Settlement } from '@/types/api'
@@ -161,6 +162,7 @@ export function DebtDetailPanel({
                   ? `Venció ${formatDate(debt.due_date)}`
                   : `Vence en ${-days} día${days === -1 ? '' : 's'} (${formatDate(debt.due_date)})`}
             </p>
+            <ProvenanceLine sourceType={sourceType} sourceId={debt.id} className="mt-1" />
           </div>
           <button
             type="button"
