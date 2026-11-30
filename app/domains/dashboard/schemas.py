@@ -97,3 +97,33 @@ class DashboardToday(BaseModel):
     week: WeekPanel
     approvals: ApprovalsPanel
     branches: BranchesPanel
+
+
+# --- «Lo que pide atención hoy» (GET /dashboard/attention) ---------------------
+
+
+class AttentionPayables(BaseModel):
+    overdue_count: int
+    overdue_amount: Decimal
+    upcoming_count: int
+    upcoming_amount: Decimal
+    upcoming_days: int
+
+
+class AttentionCounts(BaseModel):
+    income_count: int
+    expense_count: int
+
+
+class AttentionMonths(BaseModel):
+    count: int
+    oldest: date | None
+
+
+class DashboardAttention(BaseModel):
+    today: date
+    payables: AttentionPayables
+    unclassified: AttentionCounts
+    future_dated: AttentionCounts
+    open_months: AttentionMonths
+    can_close_months: bool

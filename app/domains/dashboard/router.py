@@ -4,8 +4,8 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.domains.dashboard import service, today
-from app.domains.dashboard.schemas import DashboardToday
+from app.domains.dashboard import attention, service, today
+from app.domains.dashboard.schemas import DashboardAttention, DashboardToday
 from app.models.organization import OrganizationMember
 from app.security.deps import get_current_membership, get_current_org_id
 
@@ -52,3 +52,13 @@ def dashboard_today(
         business_unit_id=business_unit_id or None,
         fiscal_entity_id=fiscal_entity_id or None,
     )
+
+
+@router.get("/attention", response_model=DashboardAttention)
+def dashboard_attention(
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    membership: OrganizationMember = Depends(get_current_membership),  # todos los roles
+):
+    """Lo que pide atención hoy: sólo conteos, sin tocar saldos."""
+    return attention.attention(db, org_id, membership)
