@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, errorMessage } from '@/api/client'
 import { Button } from '@/components/ui/Button'
 import { HistoryTimeline } from '@/components/ui/HistoryTimeline'
@@ -15,7 +15,7 @@ import { Money } from '@/components/ui/Money'
 import { CfdiFields, cfdiChanges, cfdiFrom } from '@/features/fiscal/CfdiOperationFields'
 import { formatDate, formatMoney } from '@/lib/format'
 import { useAccounts } from '@/lib/hooks'
-import type { Contact, Debt, JournalEntry, LedgerAccount, Page, Transaction } from '@/types/api'
+import type { Contact, Debt, JournalEntry, LedgerAccount, Page, Settlement } from '@/types/api'
 
 function daysBetween(iso: string): number {
   const due = new Date(`${iso}T00:00:00`)
@@ -51,16 +51,13 @@ export function DebtDetailPanel({
   canAccounting: boolean
 }) {
   const sourceType = kind === 'receivables' ? 'receivable' : 'payable'
+  const settlementPath = kind === 'receivables' ? 'collections' : 'payments'
+  const queryClient = useQueryClient()
 
   const { data: accounts } = useAccounts()
   const movementsQuery = useQuery({
-    queryKey: ['transactions', 'source', sourceType, debt.id],
-    queryFn: async () =>
-      (
-        await api.get<Page<Transaction>>('/transactions', {
-          params: { source_type: sourceType, source_id: debt.id },
-        })
-      ).data,
+    queryKey: [kind, debt.id, settlementPath],
+    queryFn: async () => (await api.get<Settlement[]>(`/${kind}/${debt.id}/${settlementPath}`)).data,
   })
   const entriesQuery = useQuery({
     queryKey: ['journal-entry', sourceType, debt.id],
@@ -106,9 +103,43 @@ export function DebtDetailPanel({
     onError: (err) => setCfdiMessage({ tone: 'neg', text: errorMessage(err) }),
   })
 
+  // R2·HU-02.a: revertir UN pago o cobro sin cancelar la cuenta completa.
+  const [reverseMessage, setReverseMessage] = useState<string | null>(null)
+  const reverseSettlement = useMutation({
+    mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
+      await api.post(`/${kind}/${debt.id}/${settlementPath}/${id}/reverse`, { reason: reason.trim() })
+    },
+    onSuccess: () => {
+      setReverseMessage(null)
+      void queryClient.invalidateQueries({ queryKey: [kind, debt.id, settlementPath] })
+      void queryClient.invalidateQueries({ queryKey: ['journal-entry', sourceType, debt.id] })
+      void queryClient.invalidateQueries({ queryKey: ['transactions'] })
+      onSaved?.()
+    },
+    onError: (err) => setReverseMessage(errorMessage(err)),
+  })
+
+  function askReverse(settlement: Settlement) {
+    const what = kind === 'receivables' ? 'cobro' : 'pago'
+    const effect =
+      kind === 'receivables'
+        ? `Los ${formatMoney(settlement.amount)} salen de ${accountName(settlement.financial_account_id)} y el cliente vuelve a deberlos.`
+        : `Los ${formatMoney(settlement.amount)} regresan a ${accountName(settlement.financial_account_id)} y vuelves a deberlos.`
+    const reason = window.prompt(
+      `Revertir el ${what} del ${formatDate(settlement.date)}. ${effect} ` +
+        'Se registra un reverso con fecha de hoy; el original no se borra. ¿Por qué lo reviertes?',
+    )
+    if (reason === null) return
+    if (reason.trim().length < 3) {
+      window.alert(`Escribe el motivo: queda en el historial junto con quién revirtió el ${what}.`)
+      return
+    }
+    reverseSettlement.mutate({ id: settlement.id, reason })
+  }
+
   const days = daysBetween(debt.due_date)
   const open = ['OPEN', 'PARTIAL', 'OVERDUE'].includes(debt.display_status)
-  const movements = movementsQuery.data?.items ?? []
+  const movements = movementsQuery.data ?? []
   const entries = entriesQuery.data?.items ?? []
 
   return (
@@ -181,12 +212,32 @@ export function DebtDetailPanel({
                         {kind === 'receivables' ? 'entró a' : 'salió de'}{' '}
                         {accountName(movement.financial_account_id)}
                       </span>
+                      {movement.reversed ? (
+                        <span className="ml-2 text-xs text-neg">
+                          Revertido{movement.reversal_date ? ` el ${formatDate(movement.reversal_date)}` : ''}
+                        </span>
+                      ) : null}
                     </span>
-                    <span className="figures font-medium">{formatMoney(movement.amount)}</span>
+                    <span className="flex items-center gap-2">
+                      <span className={`figures font-medium ${movement.reversed ? 'text-muted line-through' : ''}`}>
+                        {formatMoney(movement.amount)}
+                      </span>
+                      {canWrite && !movement.reversed && debt.status !== 'CANCELLED' ? (
+                        <Button
+                          variant="ghost"
+                          className="!px-2 !py-1 text-xs"
+                          disabled={reverseSettlement.isPending}
+                          onClick={() => askReverse(movement)}
+                        >
+                          Revertir
+                        </Button>
+                      ) : null}
+                    </span>
                   </li>
                 ))}
               </ul>
             )}
+            {reverseMessage ? <p className="mt-2 text-sm text-neg">{reverseMessage}</p> : null}
           </section>
 
           {canAccounting ? (

@@ -6,12 +6,20 @@ from sqlalchemy.orm import Session
 from app.core.company_date import organization_today
 from app.database import get_db
 from app.domains.payables import service
-from app.domains.payables.schemas import DebtCancel, PayableCreate, PayableRead, PaymentCreate
+from app.domains.payables.schemas import (
+    DebtCancel,
+    PayableCreate,
+    PayableRead,
+    PaymentCreate,
+    PaymentReverse,
+    SettlementRead,
+)
 from app.models.contact import Vendor
 from app.models.organization import WRITE_ROLES
 from app.models.payable import Payable
 from app.models.user import User
 from app.schemas.common import apply_sort, paginate
+from app.services.due_soon import due_soon_end, organization_due_soon_days
 from app.security.deps import get_current_org_id, get_current_user, require_role
 from app.services import approvals
 from app.services.operation_dates import WHEN_IT_HAPPENS_HINT, assert_not_future
@@ -33,7 +41,7 @@ def _get_payable(db: Session, org_id: str, payable_id: str) -> Payable:
 @router.get("")
 def list_payables(
     # UNPAID: con saldo (abiertas y parciales), vencidas o no.
-    status: str | None = Query(default=None, pattern="^(OPEN|PARTIAL|PAID|CANCELLED|OVERDUE|UNPAID)$"),
+    status: str | None = Query(default=None, pattern="^(OPEN|PARTIAL|PAID|CANCELLED|OVERDUE|UNPAID|DUE_SOON)$"),
     q: str | None = Query(default=None, max_length=200),
     vendor_id: str | None = Query(default=None, max_length=36),
     business_unit_id: str | None = None,
@@ -58,6 +66,13 @@ def list_payables(
         query = query.filter(
             Payable.status.in_(("OPEN", "PARTIAL")),
             Payable.due_date < today,
+        )
+    elif status == "DUE_SOON":
+        # R2·HU-09.d: de hoy a la anticipación de la empresa (o al domingo).
+        query = query.filter(
+            Payable.status.in_(("OPEN", "PARTIAL")),
+            Payable.due_date >= today,
+            Payable.due_date <= due_soon_end(organization_due_soon_days(db, org_id), today),
         )
     elif status:
         query = query.filter(Payable.status == status)
@@ -159,4 +174,33 @@ def cancel_payable(
 ):
     payable = _get_payable(db, org_id, payable_id)
     payable = service.cancel_payable(db, org_id, payable, user.id, payload.reason)
+    return PayableRead.model_validate(payable)
+
+
+@router.get("/{payable_id}/payments", response_model=list[SettlementRead])
+def list_payments(
+    payable_id: str,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+):
+    payable = _get_payable(db, org_id, payable_id)
+    return [SettlementRead.model_validate(item) for item in service.list_payments(db, org_id, payable)]
+
+
+@router.post("/{payable_id}/payments/{payment_id}/reverse", response_model=PayableRead)
+def reverse_payment(
+    payable_id: str,
+    payment_id: str,
+    payload: PaymentReverse,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _membership=Depends(require_role(WRITE_ROLES)),
+):
+    """R2·HU-02.a: revierte un solo pago; la cuenta sigue viva con su saldo de vuelta."""
+    _get_payable(db, org_id, payable_id)
+    try:
+        payable = service.reverse_payment(db, org_id, payable_id, payment_id, user.id, payload.reason)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
     return PayableRead.model_validate(payable)

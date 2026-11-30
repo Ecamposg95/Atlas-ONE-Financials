@@ -14,6 +14,7 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
+from app.core.company_date import organization_today
 from app.models.accounting import JournalEntry
 from app.models.fixed_asset import FixedAsset
 from app.services.accounting.engine import _quantize
@@ -143,7 +144,7 @@ def run_depreciation(
     # La depreciación se asienta al cierre del mes. Correrla antes pondría una
     # póliza con fecha futura, que no aparece en ningún reporte hasta que llegue
     # ese día: el activo se vería intacto y el gasto, perdido.
-    if period_end > date_type.today():
+    if period_end >= organization_today(db, organization_id):
         raise ValueError(
             f"El mes {period_key} todavía no termina. La depreciación se asienta al cierre."
         )

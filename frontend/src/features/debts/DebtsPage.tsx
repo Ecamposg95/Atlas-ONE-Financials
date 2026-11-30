@@ -112,6 +112,7 @@ export const PAYABLES_CONFIG: Config = {
 const STATUS_FILTERS = [
   { value: '', label: 'Todas' },
   { value: 'OPEN', label: 'Abiertas' },
+  { value: 'DUE_SOON', label: 'Por vencer' },
   { value: 'OVERDUE', label: 'Vencidas' },
   { value: 'PAID', label: 'Pagadas' },
   { value: 'CANCELLED', label: 'Canceladas' },

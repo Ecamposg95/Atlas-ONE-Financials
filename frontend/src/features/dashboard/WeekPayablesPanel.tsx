@@ -25,16 +25,26 @@ function ApprovalTag({ approval }: { approval: DashboardWeekItem['approval'] }) 
   return null
 }
 
+/** R2·HU-09.d: la ventana es la semana o la anticipación de la empresa. */
+function windowLabel(leadDays: number | null | undefined): string {
+  if (!leadDays) return 'esta semana'
+  return leadDays === 1 ? 'hoy y mañana' : `en los próximos ${leadDays} días`
+}
+
 export function WeekPayablesPanel({ week }: { week: DashboardWeek }) {
   const grown = useGrowOnce()
   const amounts = week.days.map((day) => Number(day.amount))
   const max = Math.max(...amounts, 0)
   const count = week.items.length
+  const label = windowLabel(week.lead_days)
+  // Con muchos días, las cifras y fechas de cada barra se encimarían: se rotulan algunas.
+  const dense = week.days.length > 10
+  const labelEvery = Math.ceil(week.days.length / 8)
 
   return (
-    <section className="panel flex min-w-0 flex-col overflow-hidden p-4" aria-label={`Por pagar esta semana: ${formatMoney(week.total)} en ${count} pagos`}>
+    <section className="panel flex min-w-0 flex-col overflow-hidden p-4" aria-label={`Por pagar ${label}: ${formatMoney(week.total)} en ${count} pagos`}>
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-[13px] font-medium text-ink-soft">Por pagar esta semana</h2>
+        <h2 className="text-[13px] font-medium text-ink-soft">Por pagar {label}</h2>
         {count > 0 ? (
           <span className="figures whitespace-nowrap text-xs text-muted">
             {formatWhole(week.total)} · {count} {count === 1 ? 'pago' : 'pagos'}
@@ -44,7 +54,7 @@ export function WeekPayablesPanel({ week }: { week: DashboardWeek }) {
 
       {count === 0 ? (
         <div className="mt-4 flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-border px-4 py-8 text-center">
-          <p className="text-sm text-ink">No hay pagos programados esta semana</p>
+          <p className="text-sm text-ink">No hay pagos programados {label}</p>
           <p className="mt-1 text-xs text-muted">Lo que registres con fecha de vencimiento aparece aquí, día por día.</p>
           <Link to="/por-pagar?nueva=1" className="mt-4">
             <Button variant="secondary">Registrar cuenta por pagar</Button>
@@ -52,15 +62,16 @@ export function WeekPayablesPanel({ week }: { week: DashboardWeek }) {
         </div>
       ) : (
         <>
-          <div className="mt-3 flex h-[112px] items-end gap-1.5 border-b border-border" role="img" aria-label="Pagos por día de la semana">
+          <div className="mt-3 flex h-[112px] items-end gap-1.5 border-b border-border" role="img" aria-label="Pagos por día">
             {week.days.map((day, index) => {
               const amount = amounts[index]
+              const labeled = !dense || index % labelEvery === 0
               const pending = Number(day.pending_approval_amount)
               const height = max > 0 && amount > 0 ? Math.max((amount / max) * 62, 6) : 3
               const parts = dayParts(day.date)
               return (
-                <div key={day.date} className="flex flex-1 flex-col items-center justify-end gap-1">
-                  <span className="figures text-[10.5px] text-ink-soft">{amount > 0 ? formatWhole(amount) : ''}</span>
+                <div key={day.date} className="flex min-w-0 flex-1 flex-col items-center justify-end gap-1">
+                  <span className="figures text-[10.5px] text-ink-soft">{amount > 0 && !dense ? formatWhole(amount) : ''}</span>
                   <span
                     className={`w-[70%] rounded-t-[3px] transition-[height] duration-500 ease-out ${
                       amount === 0 ? 'bg-border' : pending > 0 ? 'bg-warn' : 'bg-neg/85'
@@ -68,10 +79,10 @@ export function WeekPayablesPanel({ week }: { week: DashboardWeek }) {
                     style={{ height: grown ? height : 3 }}
                     title={`${parts.weekday} ${parts.day}: ${formatMoney(amount)}`}
                   />
-                  <span className="pb-1 text-center text-[11px] leading-tight text-ink-soft">
+                  <span className={`pb-1 text-center text-[11px] leading-tight text-ink-soft ${labeled ? '' : 'invisible'}`}>
                     {parts.weekday}
                     <br />
-                    <span className="text-[10px] text-muted">{parts.day}</span>
+                    <span className="whitespace-nowrap text-[10px] text-muted">{parts.day}</span>
                   </span>
                 </div>
               )

@@ -16,7 +16,7 @@ router = APIRouter(tags=["history"])
 
 ENTITY_PATTERN = (
     "^(expense|income|payable|receivable|transfer|financial_account|category|customer|vendor|proposal"
-    "|opening_balance|period|fiscal_year|member|organization|import_settings)$"
+    "|opening_balance|period|fiscal_year|member|organization|import_settings|reminder_settings)$"
 )
 ACTION_PATTERN = "^(" + "|".join(CHANGE_ACTIONS) + ")$"
 

@@ -355,7 +355,7 @@ export function OperationsPage({ config }: { config: Config }) {
         if (pendingFiles.length > 0) {
           toast('Los adjuntos no se subieron: el gasto espera autorización. Súbelos cuando quede registrado.')
         }
-        return
+        return false
       }
       // Los adjuntos necesitan el id del gasto: se suben ya creado. Si uno
       // falla, el gasto queda y el aviso dice cuál faltó.
@@ -369,22 +369,28 @@ export function OperationsPage({ config }: { config: Config }) {
       }
       if (failed.length > 0) {
         toast(`El gasto se guardó, pero no se subió: ${failed.join('; ')}.`, 'neg')
+        return false
       }
+      return true
     },
-    onSuccess: () => {
+    onSuccess: (saved) => {
       invalidate()
       closeModal()
+      // Confirmación visible: el registro nuevo puede quedar fuera de la página o del filtro.
+      if (saved) toast(config.kind === 'income' ? 'Ingreso registrado.' : 'Gasto registrado.', 'pos')
     },
     onError: (err) => setError(errorMessage(err)),
   })
 
   const payMutation = useMutation({
-    mutationFn: async ({ id, accountId }: { id: string; accountId: string }) => {
-      handlePendingApproval(
+    mutationFn: async ({ id, accountId }: { id: string; accountId: string }) =>
+      !handlePendingApproval(
         await api.post(`${config.endpoint}/${id}/pay`, { financial_account_id: accountId }),
-      )
+      ),
+    onSuccess: (paid) => {
+      invalidate()
+      if (paid) toast(config.kind === 'income' ? 'Cobro registrado.' : 'Pago registrado.', 'pos')
     },
-    onSuccess: invalidate,
     onError: (err) => window.alert(errorMessage(err)),
   })
 
@@ -395,6 +401,7 @@ export function OperationsPage({ config }: { config: Config }) {
     onSuccess: () => {
       invalidate()
       closeCancel()
+      toast('Operación cancelada.', 'pos')
     },
     onError: (err) => setError(errorMessage(err)),
   })
@@ -749,8 +756,20 @@ export function OperationsPage({ config }: { config: Config }) {
         ) : null}
       </PageHeader>
 
+      {/* Llega desde Inicio o del reporte de IVA: decir cómo resolverlo rápido. */}
+      {filters.tax_treatment === 'UNCLASSIFIED' && canWrite && items.length > 0 ? (
+        <div className="panel mb-4 border-accent/30 bg-accent-soft/40 px-4 py-3 text-sm text-ink-soft">
+          <span className="font-medium text-ink">Estas operaciones tienen el IVA sin clasificar.</span>{' '}
+          Para resolver varias a la vez, márcalas y usa «Corregir en lote» → Tratamiento de IVA.
+        </div>
+      ) : null}
+
       {isLoading ? (
-        <div className="h-48 animate-pulse rounded-xl bg-surface-2" />
+        <div className="space-y-2" aria-busy="true" aria-label="Cargando">
+          {[0, 1, 2, 3, 4].map((row) => (
+            <div key={row} className="h-12 animate-pulse rounded-panel bg-surface-2" />
+          ))}
+        </div>
       ) : items.length === 0 ? (
         hasFilters ? (
           <EmptyState

@@ -14,6 +14,7 @@ import { DimensionsCard } from '@/features/settings/DimensionsCard'
 import { FiscalDataCard } from '@/features/settings/FiscalDataCard'
 import { HistoryCard } from '@/features/settings/HistoryCard'
 import { ImportSettingsCard } from '@/features/settings/ImportSettingsCard'
+import { RemindersCard } from '@/features/settings/RemindersCard'
 import { TeamCard } from '@/features/settings/TeamCard'
 import { NO_PERMISSION, usePermissions } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/authStore'
@@ -102,6 +103,7 @@ export function SettingsPage() {
       {canAdmin ? <DimensionsCard /> : null}
       {canAdmin ? <ImportSettingsCard /> : null}
       {canAdmin ? <ApprovalsCard /> : null}
+      {canAdmin ? <RemindersCard /> : null}
       <TeamCard />
       <HistoryCard />
       {canAdmin ? <AgentKeysSection /> : null}

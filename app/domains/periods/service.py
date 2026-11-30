@@ -15,6 +15,7 @@ from decimal import Decimal
 from sqlalchemy import extract, func
 from sqlalchemy.orm import Session
 
+from app.core.company_date import organization_today
 from app.models.accounting import Account, JournalEntry, JournalEntryLine
 from app.models.fiscal_year import FiscalYearLock
 from app.models.period import PeriodLock
@@ -68,7 +69,8 @@ def close_period(
     notes: str | None = None,
 ) -> PeriodLock:
     start, end = _month_bounds(year, month)
-    if end > date_type.today():
+    # El mes termina cuando acaba su último día: ese día todavía se registra.
+    if end >= organization_today(db, organization_id):
         raise ValueError("No puedes cerrar un mes que todavía no termina.")
     if is_closed(db, organization_id, year, month):
         raise ValueError("Ese mes ya está cerrado.")
@@ -134,7 +136,7 @@ def reopen_period(
 
 def list_periods(db: Session, organization_id: str, months: int = 12) -> list[dict]:
     """Los últimos meses con su estado y lo que se movió en cada uno."""
-    today = date_type.today()
+    today = organization_today(db, organization_id)
     rows: list[dict] = []
 
     for offset in range(months):
@@ -166,7 +168,7 @@ def list_periods(db: Session, organization_id: str, months: int = 12) -> list[di
                 "entries": totals[0],
                 "movement": Decimal(totals[1] or 0),
                 "closed": is_closed(db, organization_id, year, month),
-                "can_close": end <= today,
+                "can_close": end < today,
             }
         )
     return rows
@@ -234,7 +236,7 @@ def close_year(
     # Antes de revisar el estado: dos cierres simultáneos asentarían dos pólizas
     # de cierre que ninguna pantalla puede deshacer.
     lock_organization(db, organization_id)
-    if date_type(year, 12, 31) >= date_type.today():
+    if date_type(year, 12, 31) >= organization_today(db, organization_id):
         raise ValueError(f"El ejercicio {year} todavía no termina.")
     if is_year_closed(db, organization_id, year):
         raise ValueError(f"El ejercicio {year} ya está cerrado.")
@@ -319,7 +321,7 @@ def entry_folio(db: Session, organization_id: str, entry_id: str | None) -> str 
 
 def list_years(db: Session, organization_id: str) -> list[dict]:
     """Del año de la póliza más antigua al año en curso, el más reciente primero."""
-    today = date_type.today()
+    today = organization_today(db, organization_id)
     oldest = (
         db.query(func.min(JournalEntry.date))
         .filter(JournalEntry.organization_id == organization_id, JournalEntry.status == "POSTED")

@@ -416,6 +416,11 @@ export interface ApprovalSettings {
   member_capture_limit: string | null
 }
 
+/** R2·HU-09.d: días de anticipación de "por vencer"; null = la semana en curso. */
+export interface ReminderSettings {
+  due_soon_days: number | null
+}
+
 export type DebtDisplayStatus = 'OPEN' | 'PARTIAL' | 'PAID' | 'CANCELLED' | 'OVERDUE'
 
 export interface Debt extends Dimensioned, CfdiOperationFields, TaxFields {
@@ -434,6 +439,18 @@ export interface Debt extends Dimensioned, CfdiOperationFields, TaxFields {
   is_overdue: boolean
   notes: string | null
   created_at: string
+}
+
+/** Un pago (cuenta por pagar) o cobro (por cobrar) y si ya se revirtió (R2·HU-02.a). */
+export interface Settlement {
+  id: string
+  date: string
+  amount: string
+  financial_account_id: string
+  created_at: string
+  reversed: boolean
+  reversal_date: string | null
+  reversed_at: string | null
 }
 
 export interface Transaction extends Dimensioned {
@@ -949,6 +966,7 @@ export type HistoryAction =
   | 'DELETE'
   | 'CLOSE'
   | 'REOPEN'
+  | 'REVERSE'
 export type HistoryEntityType =
   | 'expense'
   | 'income'
@@ -965,6 +983,8 @@ export type HistoryEntityType =
   | 'fiscal_year'
   | 'member'
   | 'organization'
+  | 'import_settings'
+  | 'reminder_settings'
 
 export interface HistoryFieldChange {
   field: string
@@ -1035,6 +1055,8 @@ export interface DashboardWeekItem {
 export interface DashboardWeek {
   start: string
   end: string
+  /** null = la semana (lunes a domingo); un número = de hoy a N días (anticipación de la empresa). */
+  lead_days?: number | null
   days: DashboardWeekDay[]
   items: DashboardWeekItem[]
   total: string
@@ -1076,6 +1098,23 @@ export interface DashboardToday {
   week: DashboardWeek
   approvals: DashboardApprovals
   branches: DashboardBranches
+}
+
+/** `GET /dashboard/attention`: lo que pide atención hoy (sólo conteos). */
+export interface DashboardAttention {
+  /** «Hoy» en la zona de la empresa. */
+  today: string
+  payables: {
+    overdue_count: number
+    overdue_amount: string
+    upcoming_count: number
+    upcoming_amount: string
+    upcoming_days: number
+  }
+  unclassified: { income_count: number; expense_count: number }
+  future_dated: { income_count: number; expense_count: number }
+  open_months: { count: number; oldest: string | null }
+  can_close_months: boolean
 }
 
 export interface AnalyticsSeriesPoint {

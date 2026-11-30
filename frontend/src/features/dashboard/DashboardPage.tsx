@@ -1,5 +1,5 @@
-/** Inicio «Tablero del día»: cuánto dinero hay, qué hay que pagar esta semana,
- *  cómo van las sucursales y las ventas del año contra el anterior. Los filtros
+/** Inicio «Tablero del día»: lo que pide atención hoy, cuánto dinero hay, qué
+ *  hay que pagar esta semana, cómo van las sucursales y las ventas del año contra el anterior. Los filtros
  *  de unidad, contribuyente y semana viven en la URL: el tablero se comparte. */
 
 import { useQuery } from '@tanstack/react-query'
@@ -7,11 +7,9 @@ import { useSearchParams } from 'react-router-dom'
 import { api } from '@/api/client'
 import { DimensionFilterSelects, dimensionParams, type DimensionValues } from '@/components/ui/DimensionFields'
 import { useDimensions } from '@/lib/hooks'
-import { useAuthStore } from '@/stores/authStore'
 import type { DashboardToday } from '@/types/api'
-import { ApprovalStrip } from './ApprovalStrip'
+import { AttentionPanel } from './AttentionPanel'
 import { BranchesPanel } from './BranchesPanel'
-import { CashCutStrip } from './CashCutStrip'
 import { MoneyPanel } from './MoneyPanel'
 import { SalesByMonthChart } from './SalesByMonthChart'
 import { BranchesSkeleton, MoneySkeleton, WeekSkeleton } from './Skeletons'
@@ -27,7 +25,6 @@ function weekLabel(start: string, end: string): string {
 
 export function DashboardPage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const userName = useAuthStore((state) => state.user?.name ?? '')
   const { hasUnits } = useDimensions()
 
   const dimensions: DimensionValues = {
@@ -59,6 +56,9 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-3">
+      {/* Saludo y pendientes del día: pagos, autorizaciones, cajas, IVA y cierres. */}
+      <AttentionPanel approvals={data?.approvals} />
+
       {/* Barra compacta: unidad · contribuyente · semana. Sólo lo que la empresa tiene. */}
       <div className="flex flex-wrap items-center gap-2">
         <DimensionFilterSelects value={dimensions} onChange={setDimensions} />
@@ -79,9 +79,6 @@ export function DashboardPage() {
           </button>
         ) : null}
       </div>
-
-      {data ? <ApprovalStrip approvals={data.approvals} userName={userName} /> : null}
-      <CashCutStrip />
 
       {isError ? (
         <div className="panel px-4 py-6 text-center text-sm text-muted">No se pudo cargar el tablero. Intenta de nuevo en un momento.</div>
