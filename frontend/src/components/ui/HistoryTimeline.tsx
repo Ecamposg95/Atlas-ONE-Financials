@@ -22,6 +22,7 @@ export const ACTION_LABELS: Record<HistoryAction, string> = {
   DELETE: 'Eliminó',
   CLOSE: 'Cerró',
   REOPEN: 'Reabrió',
+  REVERSE: 'Revirtió un pago o cobro',
 }
 
 const ACTION_DOT: Record<HistoryAction, string> = {
@@ -34,6 +35,7 @@ const ACTION_DOT: Record<HistoryAction, string> = {
   DELETE: 'bg-neg',
   CLOSE: 'bg-accent',
   REOPEN: 'bg-warn',
+  REVERSE: 'bg-neg',
 }
 
 export const SOURCE_LABELS: Record<HistoryEvent['source'], string> = {

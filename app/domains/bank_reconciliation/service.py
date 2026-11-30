@@ -22,6 +22,7 @@ from app.models.financial_account import ASSET_ACCOUNT_TYPES, FinancialAccount
 from app.models.transaction import INFLOW_TYPES, FinancialTransaction
 from app.services.imports.tabular import TabularFormatError, read_table
 from app.services.imports.values import clean_text, parse_date, parse_money
+from app.services.reversals import reversed_movement_ids
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_LINES = 5000
@@ -492,7 +493,9 @@ def reversed_ids(db: Session, org_id: str, transactions: list[FinancialTransacti
         .all()
     )
     undone = {(source_type.removesuffix("_reversal"), source_id) for source_type, source_id in rows}
-    return {t.id for t in transactions if (t.source_type, t.source_id) in undone}
+    # Un pago o cobro revertido suelto (R2·HU-02.a) deshace sólo ese movimiento.
+    singly = reversed_movement_ids(db, org_id, [t.id for t in transactions])
+    return {t.id for t in transactions if (t.source_type, t.source_id) in undone or t.id in singly}
 
 
 def summarize(

@@ -37,6 +37,24 @@ class DebtCancel(BaseModel):
     reason: str = Field(min_length=3, max_length=500)
 
 
+class PaymentReverse(BaseModel):
+    # R2·HU-02.a: revertir un pago siempre explica por qué; queda en el historial.
+    reason: str = Field(min_length=3, max_length=300)
+
+
+class SettlementRead(BaseModel):
+    """Un pago (o cobro) de la cuenta y si ya se revirtió."""
+
+    id: str
+    date: date_type
+    amount: Decimal
+    financial_account_id: str
+    created_at: datetime
+    reversed: bool
+    reversal_date: date_type | None = None
+    reversed_at: datetime | None = None
+
+
 class PayableRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

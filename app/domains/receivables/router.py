@@ -12,6 +12,7 @@ from app.domains.receivables.schemas import (
     ReceivableFiscalUpdate,
     ReceivableRead,
 )
+from app.domains.payables.schemas import PaymentReverse, SettlementRead
 from app.models.organization import WRITE_ROLES
 from app.models.receivable import Receivable
 from app.models.user import User
@@ -155,4 +156,33 @@ def cancel_receivable(
 ):
     receivable = _get_receivable(db, org_id, receivable_id)
     receivable = service.cancel_receivable(db, org_id, receivable, user.id, payload.reason)
+    return ReceivableRead.model_validate(receivable)
+
+
+@router.get("/{receivable_id}/collections", response_model=list[SettlementRead])
+def list_collections(
+    receivable_id: str,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+):
+    receivable = _get_receivable(db, org_id, receivable_id)
+    return [SettlementRead.model_validate(item) for item in service.list_collections(db, org_id, receivable)]
+
+
+@router.post("/{receivable_id}/collections/{collection_id}/reverse", response_model=ReceivableRead)
+def reverse_collection(
+    receivable_id: str,
+    collection_id: str,
+    payload: PaymentReverse,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _membership=Depends(require_role(WRITE_ROLES)),
+):
+    """R2·HU-02.a: revierte un solo cobro; la cuenta sigue viva con su saldo de vuelta."""
+    _get_receivable(db, org_id, receivable_id)
+    try:
+        receivable = service.reverse_collection(db, org_id, receivable_id, collection_id, user.id, payload.reason)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
     return ReceivableRead.model_validate(receivable)
