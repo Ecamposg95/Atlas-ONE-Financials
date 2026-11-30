@@ -1237,6 +1237,8 @@ export interface BankStatement {
 
 export interface BankStatementDetail {
   statement: BankStatement
+  /** Sólo al importar: renglones omitidos porque ya estaban cargados. */
+  duplicates_skipped?: number
   summary: {
     lines_count: number
     deposits: string
@@ -1270,5 +1272,33 @@ export interface BankStatementPreview {
   period_end: string | null
   deposits: string
   withdrawals: string
-  rows: { row_number: number; date: string; description: string; reference: string | null; amount: string }[]
+  rows: BankPreviewRow[]
+  /** Con la cuenta elegida: renglones que ya entraron con otro estado de cuenta. */
+  new_count?: number
+  duplicates_count?: number
+  duplicates?: BankPreviewRow[]
+  overlaps?: BankStatementOverlap[]
+}
+
+export interface BankStatementRef {
+  statement_id: string
+  filename: string
+  created_at: string
+  period_start: string
+  period_end: string
+}
+
+export interface BankPreviewRow {
+  row_number: number
+  date: string
+  description: string
+  reference: string | null
+  amount: string
+  duplicate_of?: BankStatementRef | null
+}
+
+export interface BankStatementOverlap extends BankStatementRef {
+  overlap_start: string
+  overlap_end: string
+  duplicates: number
 }
