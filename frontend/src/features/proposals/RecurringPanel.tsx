@@ -30,7 +30,14 @@ interface RecurringRule {
   vendor_id: string | null
   financial_account_id: string | null
   day_of_month: number
+  /** R2·HU-09.c: días después del día de la regla en que vence; null = sin plazo. */
+  due_days: number | null
   status: 'ACTIVE' | 'PAUSED'
+}
+
+function dueLabel(days: number | null): string | null {
+  if (days === null) return null
+  return days === 0 ? 'vence ese día' : `vence a ${days} ${days === 1 ? 'día' : 'días'}`
 }
 
 export function currentPeriod(): { year: number; month: number; label: string } {
@@ -74,6 +81,7 @@ export function RecurringPanel() {
     contact_id: '',
     financial_account_id: '',
     day_of_month: '1',
+    due_days: '',
   })
 
   const { data: accounts } = useAccounts()
@@ -108,6 +116,7 @@ export function RecurringPanel() {
         day_of_month: Number(form.day_of_month),
       }
       if (form.financial_account_id) payload.financial_account_id = form.financial_account_id
+      else if (form.due_days.trim()) payload.due_days = Number(form.due_days)
       if (form.contact_id)
         payload[form.kind === 'INCOME' ? 'customer_id' : 'vendor_id'] = form.contact_id
       await api.post('/recurring', payload)
@@ -116,7 +125,7 @@ export function RecurringPanel() {
       invalidate()
       setModalOpen(false)
       setError(null)
-      setForm({ ...form, description: '', amount: '', contact_id: '' })
+      setForm({ ...form, description: '', amount: '', contact_id: '', due_days: '' })
     },
     onError: (err) => setError(errorMessage(err)),
   })
@@ -219,6 +228,7 @@ export function RecurringPanel() {
               </td>
               <td className="whitespace-nowrap px-4 py-2.5 text-muted">
                 El día {rule.day_of_month}
+                {rule.due_days !== null ? ` · ${dueLabel(rule.due_days)}` : ''}
               </td>
               <td className="figures px-4 py-2.5 text-right">{formatMoney(rule.amount)}</td>
               <td className="px-4 py-2.5">
@@ -332,6 +342,24 @@ export function RecurringPanel() {
             value={form.financial_account_id}
             onChange={(event) => setForm({ ...form, financial_account_id: event.target.value })}
           />
+          {form.financial_account_id ? null : (
+            <TextInput
+              label="Plazo de vencimiento en días (opcional)"
+              type="number"
+              min="0"
+              max="120"
+              step="1"
+              inputMode="numeric"
+              placeholder="15"
+              value={form.due_days}
+              onChange={(event) => setForm({ ...form, due_days: event.target.value })}
+              hint={
+                form.kind === 'INCOME'
+                  ? 'Días después del día de la regla. Con plazo y cliente, llega como cuenta por cobrar y aparece en vencimientos.'
+                  : 'Días después del día de la regla. Con plazo y proveedor, llega como cuenta por pagar y aparece en vencimientos.'
+              }
+            />
+          )}
           <p className="text-xs text-muted">
             Con cuenta, el borrador llega listo como pagado desde ella; sin cuenta, llega por
             pagar y decides después.

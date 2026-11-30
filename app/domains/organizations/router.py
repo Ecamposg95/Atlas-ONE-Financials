@@ -23,6 +23,7 @@ from app.security.passwords import hash_password
 from app.security.deps import get_current_org_id, get_current_user, require_role
 from app.services import approvals
 from app.services.change_log import record_change, snapshot
+from app.services.due_soon import MAX_DUE_SOON_DAYS, MIN_DUE_SOON_DAYS
 from app.services.onboarding import provision_organization
 
 router = APIRouter(prefix="/organizations", tags=["organizations"])
@@ -203,6 +204,53 @@ def update_approval_settings(
     db.commit()
     db.refresh(organization)
     return ApprovalSettings.model_validate(organization, from_attributes=True)
+
+
+# --- Recordatorios: anticipación de "por vencer" (R2·HU-09.d) -----------------
+
+
+class ReminderSettings(BaseModel):
+    """`due_soon_days` vacío = la semana en curso (de hoy al domingo)."""
+
+    due_soon_days: int | None = Field(default=None, ge=MIN_DUE_SOON_DAYS, le=MAX_DUE_SOON_DAYS)
+
+
+@router.get("/current/reminders", response_model=ReminderSettings)
+def get_reminder_settings(
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+):
+    return ReminderSettings.model_validate(db.get(Organization, org_id), from_attributes=True)
+
+
+@router.patch("/current/reminders", response_model=ReminderSettings)
+def update_reminder_settings(
+    payload: ReminderSettings,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _role: None = Depends(require_role((ROLE_OWNER, ROLE_ADMIN))),
+):
+    organization = db.get(Organization, org_id)
+    changes = payload.model_dump(exclude_unset=True)
+    if "due_soon_days" in changes:
+        before = {"due_soon_days": organization.due_soon_days}
+        organization.due_soon_days = changes["due_soon_days"]
+        # Qué se avisa y con cuánta anticipación es una decisión: queda en la bitácora.
+        record_change(
+            db,
+            org_id,
+            organization,
+            "UPDATE",
+            user.id,
+            before=before,
+            after={"due_soon_days": organization.due_soon_days},
+            entity_type="reminder_settings",
+            entity_id=org_id,
+        )
+    db.commit()
+    db.refresh(organization)
+    return ReminderSettings.model_validate(organization, from_attributes=True)
 
 
 # --- Equipo: el backend ya distinguía cinco roles, pero no había forma de usarlos ---

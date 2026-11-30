@@ -33,6 +33,11 @@ class RecurringRule(Base, UUIDPKMixin, TenantMixin, AuditMixin):
     )
     # 1–28: la regla de la casa para no pelear con febrero.
     day_of_month = Column(Integer, nullable=False, default=1)
+    # R2·HU-09.c · Plazo de vencimiento: días después del día de la regla. Con
+    # plazo (y contacto, sin cuenta), el borrador es una cuenta por pagar o por
+    # cobrar con su vencimiento y aparece en vencimientos; null = como siempre,
+    # un gasto o ingreso pendiente sin fecha de vencimiento.
+    due_days = Column(Integer, nullable=True)
     status = Column(String(20), nullable=False, default="ACTIVE")  # RECURRING_STATUSES
     notes = Column(String(1000), nullable=True)
     created_by = Column(String(36), ForeignKey("users.id"), nullable=True)

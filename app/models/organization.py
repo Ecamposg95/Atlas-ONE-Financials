@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from sqlalchemy import JSON, Boolean, Column, Date, ForeignKey, Numeric, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Column, Date, ForeignKey, Integer, Numeric, String, UniqueConstraint
 
 from app.database import Base
 from app.models.mixins import AuditMixin, UUIDPKMixin
@@ -29,6 +29,9 @@ class Organization(Base, UUIDPKMixin, AuditMixin):
     # (MEMBER) no captura por encima de su límite (null = sin límite).
     approval_threshold = Column(Numeric(14, 2), nullable=True)
     member_capture_limit = Column(Numeric(14, 2), nullable=True)
+    # R2·HU-09.d · Anticipación de "por vencer": días hacia adelante que se
+    # avisan. null = la semana en curso (de hoy al domingo), como siempre.
+    due_soon_days = Column(Integer, nullable=True)
     # Fecha de corte: el día en que la empresa empieza en Atlas Financials. Todo
     # saldo de apertura (y cada ajuste posterior) va fechado aquí, no el día en
     # que se capturó. `opening_status` dice si la apertura ya se confirmó con

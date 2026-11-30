@@ -53,6 +53,8 @@ class WeekItem(BaseModel):
 class WeekPanel(BaseModel):
     start: date
     end: date
+    # R2·HU-09.d: null = la semana (lunes a domingo); un número = de hoy a N días.
+    lead_days: int | None = None
     days: list[WeekDay]
     items: list[WeekItem]
     total: Decimal

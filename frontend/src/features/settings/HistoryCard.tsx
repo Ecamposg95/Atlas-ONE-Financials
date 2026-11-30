@@ -23,6 +23,7 @@ const ENTITY_OPTIONS = [
   { value: 'proposal', label: 'Autorizaciones y propuestas' },
   { value: 'member', label: 'Equipo y permisos' },
   { value: 'organization', label: 'Reglas de autorización' },
+  { value: 'reminder_settings', label: 'Anticipación de vencimientos' },
 ]
 
 const ENTITY_NOUN: Record<string, string> = {
@@ -40,6 +41,7 @@ const ENTITY_NOUN: Record<string, string> = {
   fiscal_year: 'Ejercicio',
   member: 'Equipo',
   organization: 'Autorizaciones',
+  reminder_settings: 'Vencimientos',
   opening_balance: 'Apertura',
 }
 
