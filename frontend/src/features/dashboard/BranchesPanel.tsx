@@ -33,7 +33,11 @@ function Sparkline({ points }: { points: DashboardBranchRow['sparkline'] }) {
 }
 
 function Delta({ row }: { row: DashboardBranchRow }) {
-  if (row.delta_pct === null) return <span className="text-[11.5px] text-muted">sin base</span>
+  if (row.delta_pct === null) {
+    // Sin ventas no hay «−100 %»: la unidad no registró en el periodo.
+    const text = Number(row.sales) === 0 ? 'sin ventas' : 'sin base'
+    return <span className="text-[11.5px] text-muted" title={Number(row.sales) === 0 ? 'No registró ventas en el periodo' : 'Sin periodo anterior con ventas para comparar'}>{text}</span>
+  }
   const value = Number(row.delta_pct)
   const label = `${value > 0 ? '+' : value < 0 ? '−' : '='} ${Math.abs(value).toFixed(0)}%`
   const tone = value > 0 ? 'bg-accent/10 text-accent' : value < 0 ? 'bg-neg/10 text-neg' : 'text-muted'

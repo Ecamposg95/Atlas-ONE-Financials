@@ -215,7 +215,7 @@ export function AssistantPage() {
   )
 
   return (
-    <div className="-my-6 flex h-[calc(100vh-7.5rem)] flex-col sm:-my-8 sm:h-[calc(100vh-8.5rem)]">
+    <div className="-my-5 flex h-[calc(100dvh-7.5rem)] flex-col sm:-my-8 sm:h-[calc(100dvh-8.5rem)]">
       <div className="flex items-center justify-between gap-3 border-b border-border py-3">
         <div className="flex min-w-0 items-center gap-2.5">
           <button

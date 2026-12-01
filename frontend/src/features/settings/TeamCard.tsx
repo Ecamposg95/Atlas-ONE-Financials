@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Button'
 import { SelectInput, TextInput } from '@/components/ui/Field'
 import { Card } from '@/components/ui/Table'
 import { ASSIGNABLE_ROLES, NO_PERMISSION, ROLE_INFO, roleLabel, usePermissions } from '@/lib/permissions'
+import { toast } from '@/stores/toastStore'
 
 interface Member {
   id: string
@@ -53,6 +54,7 @@ export function TeamCard() {
       setOpen(false)
       setError(null)
       setForm({ email: '', name: '', role: 'MEMBER', password: '' })
+      toast(`Listo: ${form.name || form.email} ya tiene acceso.`, 'pos')
     },
     onError: (err) => setError(errorMessage(err)),
   })
@@ -61,7 +63,10 @@ export function TeamCard() {
     mutationFn: async ({ id, role }: { id: string; role: string }) => {
       await api.patch(`/organizations/current/members/${id}`, { role })
     },
-    onSuccess: invalidate,
+    onSuccess: () => {
+      invalidate()
+      toast('Rol actualizado.', 'pos')
+    },
     onError: (err) => window.alert(errorMessage(err)),
   })
 

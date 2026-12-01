@@ -11,7 +11,7 @@ import { TextInput } from '@/components/ui/Field'
 import { Modal } from '@/components/ui/Modal'
 import { Money } from '@/components/ui/Money'
 import { PageHeader } from '@/components/ui/PageHeader'
-import { Table } from '@/components/ui/Table'
+import { Table, TableSkeleton } from '@/components/ui/Table'
 import { loadCompanies, switchCompany } from '@/lib/companies'
 import { roleLabel } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/authStore'
@@ -114,7 +114,7 @@ export function PortfolioPage() {
       />
 
       {isLoading ? (
-        <div className="h-48 animate-pulse rounded-xl bg-surface-2" />
+        <TableSkeleton columns={5} />
       ) : error ? (
         <EmptyState
           title="No pudimos cargar tus empresas"

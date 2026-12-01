@@ -9,7 +9,7 @@ import { SelectInput, TextInput } from '@/components/ui/Field'
 import { Modal } from '@/components/ui/Modal'
 import { Money } from '@/components/ui/Money'
 import { PageHeader } from '@/components/ui/PageHeader'
-import { Table } from '@/components/ui/Table'
+import { Table, TableSkeleton } from '@/components/ui/Table'
 import { TableFooter } from '@/components/ui/Pagination'
 import {
   DimensionChips,
@@ -328,7 +328,7 @@ export function TransactionsPage() {
       </PageHeader>
 
       {isLoading ? (
-        <div className="h-48 animate-pulse rounded-xl bg-surface-2" />
+        <TableSkeleton columns={6} />
       ) : items.length === 0 ? (
         hasFilters ? (
           <EmptyState

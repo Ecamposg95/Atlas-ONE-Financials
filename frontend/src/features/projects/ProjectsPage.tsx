@@ -14,7 +14,7 @@ import { SelectInput, TextInput } from '@/components/ui/Field'
 import { Modal } from '@/components/ui/Modal'
 import { Money } from '@/components/ui/Money'
 import { PageHeader } from '@/components/ui/PageHeader'
-import { Card, Table } from '@/components/ui/Table'
+import { Card, Table, TableSkeleton } from '@/components/ui/Table'
 import { formatMoney } from '@/lib/format'
 import { useContacts } from '@/lib/hooks'
 import type { ProjectRow, ProjectsResponse, ProjectUsage } from '@/types/api'
@@ -170,7 +170,7 @@ export function ProjectsPage() {
       />
 
       {isLoading ? (
-        <div className="h-48 animate-pulse rounded-xl bg-surface-2" />
+        <TableSkeleton columns={5} />
       ) : projects.length === 0 ? (
         <EmptyState
           title="Sin proyectos todavía"

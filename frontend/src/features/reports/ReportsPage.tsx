@@ -13,7 +13,7 @@ import {
 import { Money } from '@/components/ui/Money'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Card, Table } from '@/components/ui/Table'
-import { formatCompact, formatDate, formatMonth, formatMoney, monthStart, today } from '@/lib/format'
+import { comparableSince, formatCompact, formatDate, formatDayMonthYear, formatMonth, formatMoney, monthStart, today } from '@/lib/format'
 import type {
   AgingReport,
   BalanceSheet,
@@ -271,7 +271,9 @@ export function ReportsPage() {
     enabled: tab === 'patrimonio',
   })
 
-  const previousByCode = previousProfitLossQuery.data
+  const trackingStart = profitLossQuery.data?.tracking_start ?? null
+  const comparable = comparableSince(previousRange.start, previousRange.end, trackingStart)
+  const previousByCode = previousProfitLossQuery.data && comparable
     ? {
         revenue: new Map(
           previousProfitLossQuery.data.revenue.map((line) => [line.code, line.amount]),
@@ -336,7 +338,7 @@ export function ReportsPage() {
                 type="button"
                 onClick={() => setTab(item.key)}
                 className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm transition-colors ${
-                  tab === item.key ? 'bg-accent text-white font-medium' : 'text-muted hover:text-ink'
+                  tab === item.key ? 'bg-accent font-medium text-on-accent' : 'text-muted hover:text-ink'
                 }`}
               >
                 {item.label}
@@ -393,17 +395,24 @@ export function ReportsPage() {
 
       {tab === 'pl' && profitLossQuery.data ? (
         <Card className="max-w-2xl space-y-6">
-          <p className="text-xs text-muted">
-            Comparado contra el periodo anterior de la misma duración (
-            {formatDate(previousRange.start)} – {formatDate(previousRange.end)}).
-          </p>
+          {comparable ? (
+            <p className="text-xs text-muted">
+              Comparado contra el periodo anterior de la misma duración (
+              {formatDate(previousRange.start)} – {formatDate(previousRange.end)}).
+            </p>
+          ) : (
+            <p className="rounded-md bg-surface-2 px-2 py-1 text-xs text-ink-soft">
+              Sin comparativo: empezaste en Atlas Financials el {formatDayMonthYear(trackingStart as string)} y el
+              periodo anterior es de antes.
+            </p>
+          )}
           <ReportSection
             title="Ingresos"
             lines={profitLossQuery.data.revenue}
             total={profitLossQuery.data.total_revenue}
             totalLabel="Total de ingresos"
             previous={previousByCode?.revenue}
-            previousTotal={previousProfitLossQuery.data?.total_revenue}
+            previousTotal={comparable ? previousProfitLossQuery.data?.total_revenue : undefined}
           />
           <ReportSection
             title="Gastos"
@@ -411,7 +420,7 @@ export function ReportsPage() {
             total={profitLossQuery.data.total_expenses}
             totalLabel="Total de gastos"
             previous={previousByCode?.expenses}
-            previousTotal={previousProfitLossQuery.data?.total_expenses}
+            previousTotal={comparable ? previousProfitLossQuery.data?.total_expenses : undefined}
             goodWhenUp={false}
           />
           <div className="flex items-center justify-between rounded-lg bg-accent-soft px-4 py-3">

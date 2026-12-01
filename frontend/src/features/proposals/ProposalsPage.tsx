@@ -5,7 +5,7 @@ import { api, errorMessage } from '@/api/client'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { PageHeader } from '@/components/ui/PageHeader'
-import { Card } from '@/components/ui/Table'
+import { Card, TableSkeleton } from '@/components/ui/Table'
 import { formatDate, formatMoney } from '@/lib/format'
 import { useAccounts, useCategories } from '@/lib/hooks'
 import { RecurringPanel, usePendingRecurring } from '@/features/proposals/RecurringPanel'
@@ -252,7 +252,7 @@ export function ProposalsPage() {
         description="Lo que capturó tu equipo por encima del umbral y lo que sugieren tus agentes. Nada se registra sin aprobación."
       >
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {[
               { value: 'PROPOSED', label: 'Pendientes' },
               { value: 'APPROVED', label: 'Aprobadas' },
@@ -268,7 +268,7 @@ export function ProposalsPage() {
               </button>
             ))}
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {SOURCE_FILTERS.map((filter) => (
               <button
                 key={filter.param}
@@ -300,7 +300,7 @@ export function ProposalsPage() {
       ) : null}
 
       {isLoading ? (
-        <div className="h-48 animate-pulse rounded-xl bg-surface-2" />
+        <TableSkeleton columns={5} />
       ) : items.length === 0 ? (
         sourceFilter.source === 'approval' ? (
           <EmptyState

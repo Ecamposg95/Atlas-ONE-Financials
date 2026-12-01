@@ -464,6 +464,10 @@ def branches_panel(
             if bases:
                 average = sum(bases, Decimal("0")) / len(bases)
                 delta_pct, delta_basis = _pct(sales, average), "avg_3m"
+        if sales == 0:
+            # Sin ventas en el tramo no hay «−100 %»: la unidad no registró aquí
+            # (o no abrió), no se desplomó. La UI dice «sin ventas».
+            delta_pct = delta_basis = None
         rows.append({"unit": unit, "sales": _money(sales), "delta_pct": delta_pct, "delta_basis": delta_basis})
 
     rows.sort(key=lambda r: (-r["sales"], r["unit"].sort_order, r["unit"].name))
@@ -546,6 +550,10 @@ def branches_panel_range(
             delta_pct, delta_basis = _pct(sales, previous_year), "previous_year"
         elif previous:
             delta_pct, delta_basis = _pct(sales, previous), "previous_period"
+        if sales == 0:
+            # Sin ventas en el tramo no hay «−100 %»: la unidad no registró aquí
+            # (o no abrió), no se desplomó. La UI dice «sin ventas».
+            delta_pct = delta_basis = None
         rows.append({"unit": unit, "sales": _money(sales), "delta_pct": delta_pct, "delta_basis": delta_basis})
 
     rows.sort(key=lambda r: (-r["sales"], r["unit"].sort_order, r["unit"].name))

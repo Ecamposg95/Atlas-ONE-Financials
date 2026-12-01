@@ -7,12 +7,13 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { TextInput } from '@/components/ui/Field'
 import { Modal } from '@/components/ui/Modal'
 import { PageHeader } from '@/components/ui/PageHeader'
-import { Table } from '@/components/ui/Table'
+import { Table, TableSkeleton } from '@/components/ui/Table'
 import { TableFooter } from '@/components/ui/Pagination'
 import { FiscalFields, ReadinessBadge, ReadinessPanel, type FiscalForm } from '@/features/fiscal/FiscalFields'
 import { useVendorGroups } from '@/components/ui/VendorFilter'
 import type { Contact, Page, PersonType } from '@/types/api'
 import { usePermissions } from '@/lib/permissions'
+import { toast } from '@/stores/toastStore'
 
 interface Config {
   resource: 'customers' | 'vendors'
@@ -172,6 +173,7 @@ export function ContactsPage({ config }: { config: Config }) {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: [config.resource] })
+      toast(editing ? `«${form.name}» actualizado.` : `«${form.name}» agregado a ${isCustomer ? 'tus clientes' : 'tus proveedores'}.`, 'pos')
       closeModal()
     },
     onError: (err) => setError(errorMessage(err)),
@@ -230,7 +232,7 @@ export function ContactsPage({ config }: { config: Config }) {
       </PageHeader>
 
       {isLoading ? (
-        <div className="h-48 animate-pulse rounded-xl bg-surface-2" />
+        <TableSkeleton columns={5} />
       ) : items.length === 0 ? (
         <EmptyState
           title={config.emptyTitle}

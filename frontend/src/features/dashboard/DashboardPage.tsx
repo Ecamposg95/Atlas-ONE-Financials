@@ -74,7 +74,9 @@ export function DashboardPage() {
       {/* Saludo y pendientes del día: pagos, autorizaciones, cajas, IVA y cierres. */}
       <AttentionPanel approvals={data?.approvals} />
 
-      {/* Barra compacta: unidad · contribuyente · semana. Sólo lo que la empresa tiene. */}
+      {/* Una sola barra: unidad · contribuyente · semana (lo de hoy) y el periodo
+          (resultados y sucursales). Sólo lo que la empresa tiene. */}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 py-1">
       <div className="flex flex-wrap items-center gap-2">
         <DimensionFilterSelects value={dimensions} onChange={setDimensions} />
         <label className="flex items-center gap-2 text-xs text-muted">
@@ -97,6 +99,7 @@ export function DashboardPage() {
 
       {/* Periodo: mueve resultados y sucursales; lo de hoy no. */}
       <PeriodSelector selection={selection} resolved={summaryQuery.data?.period} onChange={update} />
+      </div>
 
       {isError ? (
         <div className="panel px-4 py-6 text-center text-sm text-muted">No se pudo cargar el tablero. Intenta de nuevo en un momento.</div>

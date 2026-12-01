@@ -20,7 +20,8 @@ import { JournalEntryModal } from '@/components/ui/JournalEntryModal'
 import { Modal } from '@/components/ui/Modal'
 import { Money } from '@/components/ui/Money'
 import { PageHeader } from '@/components/ui/PageHeader'
-import { Table, Card, STICKY_CELL } from '@/components/ui/Table'
+import { RowMenu } from '@/components/ui/RowMenu'
+import { Table, Card, STICKY_CELL, TableSkeleton } from '@/components/ui/Table'
 import { TaxSelect } from '@/components/ui/TaxSelect'
 import { defaultTreatment } from '@/lib/taxes'
 import { TableFooter } from '@/components/ui/Pagination'
@@ -53,6 +54,7 @@ import { formatDate, formatMoney, today } from '@/lib/format'
 import { useAccounts, useCategories, useContacts, useDimensions } from '@/lib/hooks'
 import { usePermissions } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/authStore'
+import { toast } from '@/stores/toastStore'
 import type { Debt, Page } from '@/types/api'
 
 interface Config {
@@ -254,24 +256,28 @@ export function DebtsPage({ config }: { config: Config }) {
       if (form.business_unit_id) payload.business_unit_id = form.business_unit_id
       if (form.fiscal_entity_id) payload.fiscal_entity_id = form.fiscal_entity_id
       if (config.kind === 'receivables') Object.assign(payload, cfdiCreatePayload(cfdi))
-      await api.post(config.endpoint, payload)
+      return handlePendingApproval(await api.post(config.endpoint, payload))
     },
-    onSuccess: () => {
+    onSuccess: (pending) => {
       invalidate()
       closeModal()
+      if (!pending) toast(config.kind === 'receivables' ? 'Cuenta por cobrar registrada.' : 'Cuenta por pagar registrada.', 'pos')
     },
     onError: (err) => setError(errorMessage(err)),
   })
 
   const payMutation = useMutation({
     mutationFn: async () => {
-      if (!payTarget) return
-      handlePendingApproval(
+      if (!payTarget) return true
+      return handlePendingApproval(
         await api.post(`${config.endpoint}/${payTarget.id}/${config.payEndpoint}`, payForm),
       )
     },
-    onSuccess: async () => {
+    onSuccess: async (pending) => {
       invalidate()
+      if (!pending) {
+        toast(`${config.kind === 'receivables' ? 'Cobro' : 'Pago'} de ${formatMoney(payForm.amount)} registrado.`, 'pos')
+      }
       // El detalle abierto se vuelve a pedir: con la copia vieja, el siguiente
       // pago propondría el saldo anterior y el servidor lo rechazaría.
       if (detailFor && payTarget && detailFor.id === payTarget.id) {
@@ -287,7 +293,10 @@ export function DebtsPage({ config }: { config: Config }) {
     mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
       await api.post(`${config.endpoint}/${id}/cancel`, { reason: reason.trim() })
     },
-    onSuccess: invalidate,
+    onSuccess: () => {
+      invalidate()
+      toast('Cuenta cancelada; su registro contable quedó revertido.', 'pos')
+    },
     onError: (err) => window.alert(errorMessage(err)),
   })
 
@@ -418,7 +427,7 @@ export function DebtsPage({ config }: { config: Config }) {
         }
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {STATUS_FILTERS.map((filter) => (
               <button
                 key={filter.value}
@@ -486,7 +495,7 @@ export function DebtsPage({ config }: { config: Config }) {
       ) : null}
 
       {isLoading ? (
-        <div className="h-48 animate-pulse rounded-xl bg-surface-2" />
+        <TableSkeleton columns={6} />
       ) : items.length === 0 ? (
         <EmptyState
           title={config.emptyTitle}
@@ -525,6 +534,7 @@ export function DebtsPage({ config }: { config: Config }) {
           </Button>
         </BatchBar>
         <Table
+          dense
           headers={[
             <RowCheckbox
               key="all"
@@ -537,13 +547,12 @@ export function DebtsPage({ config }: { config: Config }) {
             <SortableHeader key="v" field="due_date" label="Vence" sort={sort} onSort={setSort} />,
             ...(hasUnits ? ['Unidad'] : []),
             'Estado',
-            <span key="p" className="block text-right">Pagado / Total</span>,
             <span key="s" className="block text-right">
               <SortableHeader field="amount" label="Saldo" sort={sort} onSort={setSort} align="right" />
             </span>,
             '',
           ]}
-          secondary={hasUnits ? [5, 6, 7] : [5, 6]}
+          secondary={hasUnits ? [5, 6] : [5]}
           stickyLast
           footer={<TableFooter page={data!} onOffsetChange={setOffset} noun="cuentas" />}
         >
@@ -552,7 +561,7 @@ export function DebtsPage({ config }: { config: Config }) {
               key={debt.id}
               className={`hover:bg-surface-2/50 ${selection.selected.has(debt.id) ? 'bg-accent-soft/40' : ''}`}
             >
-              <td className="w-10 px-4 py-2.5">
+              <td className="w-10 px-3 py-2.5">
                 <RowCheckbox
                   checked={selection.selected.has(debt.id)}
                   onChange={() => selection.toggle(debt.id)}
@@ -560,69 +569,76 @@ export function DebtsPage({ config }: { config: Config }) {
                 />
               </td>
               <td
-                className="cursor-pointer px-4 py-2.5 font-medium"
+                className="cursor-pointer px-3 py-2.5 font-medium"
                 onClick={() => setDetailFor(debt)}
               >
                 {contactName(debt)}
               </td>
-              <td className="max-w-[18rem] cursor-pointer px-4 py-2.5" onClick={() => setDetailFor(debt)}>
+              <td className="max-w-[18rem] cursor-pointer px-3 py-2.5" onClick={() => setDetailFor(debt)}>
                 <span className="line-clamp-2 underline-offset-2 hover:underline" title={debt.description}>
                   {debt.description}
                 </span>
               </td>
-              <td className={`whitespace-nowrap px-4 py-2.5 ${debt.is_overdue ? 'font-medium text-neg' : 'text-muted'}`}>
+              <td className={`whitespace-nowrap px-3 py-2.5 ${debt.is_overdue ? 'font-medium text-neg' : 'text-muted'}`}>
                 {formatDate(debt.due_date)}
               </td>
               {hasUnits ? (
-                <td className="whitespace-nowrap px-4 py-2.5 text-muted">{debt.business_unit_name ?? '—'}</td>
+                <td className="whitespace-nowrap px-3 py-2.5 text-muted">{debt.business_unit_name ?? '—'}</td>
               ) : null}
-              <td className="px-4 py-2.5">
+              <td className="px-3 py-2.5">
                 <DebtStatusBadge debt={debt} />
               </td>
-              <td className="figures whitespace-nowrap px-4 py-2.5 text-right text-muted">
-                {formatMoney(debt.amount_paid)} / {formatMoney(debt.amount)}
-              </td>
-              <td className="px-4 py-2.5 text-right">
+              <td className="whitespace-nowrap px-3 py-2.5 text-right">
                 <Money value={debt.balance} tone={debt.display_status === 'CANCELLED' ? 'muted' : 'ink'} />
+                {/* Lo pagado vive bajo el saldo: una columna menos y la tabla cabe. */}
+                <span className="figures block text-[11px] text-muted">
+                  {Number(debt.amount_paid) > 0
+                    ? `${formatMoney(debt.amount_paid)} de ${formatMoney(debt.amount)}`
+                    : `de ${formatMoney(debt.amount)}`}
+                </span>
               </td>
-              <td className={`px-4 py-2.5 text-right ${STICKY_CELL}`}>
-                <div className="flex justify-end gap-1.5 whitespace-nowrap">
-                  {/* La póliza vive en Contabilidad: Captura y Consulta no la ven (403). */}
-                  {canAccounting ? (
-                    <Button
-                      variant="ghost"
-                      className="!px-2 !py-1 text-xs"
-                      onClick={() => setEntryFor(debt)}
-                    >
-                      Póliza
-                    </Button>
-                  ) : null}
+              <td className={`px-3 py-2.5 text-right ${STICKY_CELL}`}>
+                <div className="flex items-center justify-end gap-1 whitespace-nowrap">
                   {canWrite && ['OPEN', 'PARTIAL', 'OVERDUE'].includes(debt.display_status) ? (
-                    <>
                     <Button variant="secondary" className="!px-2.5 !py-1 text-xs" onClick={() => openPayModal(debt)}>
                       {config.payAction}
                     </Button>
-                    {Number(debt.amount_paid) === 0 ? (
-                      <Button
-                        variant="ghost"
-                        className="!px-2 !py-1 text-xs"
-                        onClick={() => {
-                          const reason = window.prompt(
-                            '¿Por qué cancelas esta cuenta? Se revertirá su registro contable y el motivo queda en el historial.',
-                          )
-                          if (reason === null) return
-                          if (reason.trim().length < 3) {
-                            window.alert('Escribe el motivo de la cancelación: queda en el historial.')
-                            return
-                          }
-                          cancelMutation.mutate({ id: debt.id, reason })
-                        }}
-                      >
-                        Cancelar
-                      </Button>
-                    ) : null}
-                    </>
-                  ) : null}
+                  ) : (
+                    <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => setDetailFor(debt)}>
+                      Detalle
+                    </Button>
+                  )}
+                  <RowMenu
+                    label={`Más acciones de ${debt.description}`}
+                    items={[
+                      ...(canWrite && ['OPEN', 'PARTIAL', 'OVERDUE'].includes(debt.display_status)
+                        ? [{ label: 'Ver detalle', onSelect: () => setDetailFor(debt) }]
+                        : []),
+                      // La póliza vive en Contabilidad: Captura y Consulta no la ven (403).
+                      ...(canAccounting ? [{ label: 'Ver póliza', onSelect: () => setEntryFor(debt) }] : []),
+                      ...(canWrite &&
+                      ['OPEN', 'PARTIAL', 'OVERDUE'].includes(debt.display_status) &&
+                      Number(debt.amount_paid) === 0
+                        ? [
+                            {
+                              label: 'Cancelar…',
+                              danger: true,
+                              onSelect: () => {
+                                const reason = window.prompt(
+                                  '¿Por qué cancelas esta cuenta? Se revertirá su registro contable y el motivo queda en el historial.',
+                                )
+                                if (reason === null) return
+                                if (reason.trim().length < 3) {
+                                  window.alert('Escribe el motivo de la cancelación: queda en el historial.')
+                                  return
+                                }
+                                cancelMutation.mutate({ id: debt.id, reason })
+                              },
+                            },
+                          ]
+                        : []),
+                    ]}
+                  />
                 </div>
               </td>
             </tr>

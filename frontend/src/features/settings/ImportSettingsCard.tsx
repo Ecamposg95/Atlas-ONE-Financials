@@ -14,6 +14,7 @@ import { Card } from '@/components/ui/Table'
 import { useAccounts, useCategories, useContacts } from '@/lib/hooks'
 import { TREATMENT_LABELS } from '@/lib/taxes'
 import type { ImportSettings, ToronjaTaxTreatment } from '@/types/api'
+import { toast } from '@/stores/toastStore'
 
 const EMPTY = {
   bank_account_id: '',
@@ -70,7 +71,8 @@ export function ImportSettingsCard() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['import-settings'] })
       setError(null)
-      setMessage('Cambios guardados.')
+      setMessage(null)
+      toast('Ajustes de importación guardados.', 'pos')
     },
     onError: (err) => {
       setMessage(null)
