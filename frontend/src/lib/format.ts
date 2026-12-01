@@ -92,3 +92,24 @@ export function monthStart(): string {
   const month = String(now.getMonth() + 1).padStart(2, '0')
   return `${now.getFullYear()}-${month}-01`
 }
+
+/** ¿Se vale comparar contra el periodo anterior? No si cae completo o en su
+ *  mayoría antes de que la empresa empezara en Atlas (misma regla que el
+ *  backend en Inicio): la diferencia sólo diría que antes no se registraba. */
+export function comparableSince(previousStart: string, previousEnd: string, trackingStart?: string | null): boolean {
+  if (!trackingStart || previousStart >= trackingStart) return true
+  const day = 86400000
+  const a = new Date(`${previousStart}T00:00:00`).getTime()
+  const b = new Date(`${previousEnd}T00:00:00`).getTime()
+  const t = new Date(`${trackingStart}T00:00:00`).getTime()
+  const total = Math.round((b - a) / day) + 1
+  const before = Math.round((Math.min(b, t - day) - a) / day) + 1
+  return before * 2 <= total
+}
+
+/** «1 nov 2026». */
+export function formatDayMonthYear(iso: string): string {
+  const [year, month, day] = iso.split('-').map(Number)
+  const name = new Date(year, month - 1, day).toLocaleDateString('es-MX', { month: 'short' }).replace('.', '')
+  return `${day} ${name} ${year}`
+}

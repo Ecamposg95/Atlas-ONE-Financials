@@ -5,7 +5,7 @@
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Segmented'
-import { formatMoney } from '@/lib/format'
+import { formatDayMonthYear, formatMoney } from '@/lib/format'
 import type { DashboardSummary } from '@/types/api'
 import { PERIOD_OPTIONS, rangeLabel, rangeProblem, type PeriodKey, type PeriodSelection } from './period'
 
@@ -64,14 +64,16 @@ export function PeriodSelector({
 function Delta({ current, previous, upIsGood }: { current: number; previous: number; upIsGood: boolean }) {
   const diff = current - previous
   if (previous === 0 && current === 0) return <span className="text-xs text-muted">sin movimiento</span>
+  // Contra cero no hay comparación honesta: «+$900 mil» sólo repite la cifra.
+  if (previous === 0) return <span className="text-xs text-muted">sin base para comparar</span>
   if (diff === 0) return <span className="text-xs text-muted">igual</span>
   const good = diff > 0 === upIsGood
-  const pct = previous !== 0 ? Math.abs((diff / Math.abs(previous)) * 100) : null
+  const pct = Math.abs((diff / Math.abs(previous)) * 100)
   return (
     <span className={`figures rounded px-1.5 py-0.5 text-xs font-medium ${good ? 'bg-accent/10 text-accent' : 'bg-neg/10 text-neg'}`}>
       {diff > 0 ? '+' : '−'}
       {formatMoney(Math.abs(diff))}
-      {pct !== null && pct < 1000 ? ` · ${pct.toFixed(0)}%` : ''}
+      {pct < 1000 ? ` · ${pct.toFixed(0)}%` : ''}
     </span>
   )
 }
@@ -82,21 +84,26 @@ function Figure({
   previous,
   upIsGood,
   tone,
+  compare,
 }: {
   label: string
   value: number
   previous: number
   upIsGood: boolean
   tone?: 'neg'
+  /** Falso cuando el periodo anterior es de antes de usar Atlas. */
+  compare: boolean
 }) {
   return (
     <div className="min-w-0">
       <p className="text-xs text-muted">{label}</p>
       <p className={`figures mt-0.5 text-2xl ${tone === 'neg' ? 'text-neg' : 'text-ink'}`}>{formatMoney(value)}</p>
-      <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted">
-        <Delta current={value} previous={previous} upIsGood={upIsGood} />
-        <span className="figures">antes {formatMoney(previous)}</span>
-      </p>
+      {compare ? (
+        <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted">
+          <Delta current={value} previous={previous} upIsGood={upIsGood} />
+          {previous !== 0 ? <span className="figures">antes {formatMoney(previous)}</span> : null}
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -121,16 +128,25 @@ export function PeriodResultsPanel({ summary }: { summary: DashboardSummary }) {
   const profit = Number(summary.monthly_profit)
   const categories = summary.expense_categories.slice(0, 5)
   const topCategory = Math.max(1, ...categories.map((row) => Number(row.amount)))
-  const empty = revenue === 0 && expenses === 0 && Number(summary.previous_revenue) === 0 && Number(summary.previous_expenses) === 0
+  const compare = summary.comparison?.available ?? true
+  const previousEmpty = !compare || (Number(summary.previous_revenue) === 0 && Number(summary.previous_expenses) === 0)
+  const empty = revenue === 0 && expenses === 0 && previousEmpty
+  const started = summary.comparison?.tracking_start ?? null
 
   return (
     <section className="panel p-4" aria-label={`Resultados del periodo ${rangeLabel(period.start, period.end)}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
         <h2 className="text-[13px] font-medium text-ink-soft">Resultados del periodo</h2>
         <span className="figures text-xs text-muted">
-          {rangeLabel(period.start, period.end)} · comparado con {rangeLabel(period.previous_start, period.previous_end)}
+          {rangeLabel(period.start, period.end)}
+          {compare ? ` · comparado con ${rangeLabel(period.previous_start, period.previous_end)}` : ''}
         </span>
       </div>
+      {!compare && started ? (
+        <p className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-surface-2 px-2 py-1 text-xs text-ink-soft">
+          Sin comparativo: empezaste en Atlas Financials el {formatDayMonthYear(started)} y el periodo anterior es de antes.
+        </p>
+      ) : null}
 
       {empty ? (
         <div className="mt-4 flex flex-col items-center justify-center rounded-lg border border-dashed border-border px-4 py-6 text-center">
@@ -142,14 +158,15 @@ export function PeriodResultsPanel({ summary }: { summary: DashboardSummary }) {
         </div>
       ) : (
         <div className="mt-3 grid gap-4 lg:grid-cols-[1fr_1fr_1fr_1.3fr]">
-          <Figure label="Ventas" value={revenue} previous={Number(summary.previous_revenue)} upIsGood />
-          <Figure label="Gastos" value={expenses} previous={Number(summary.previous_expenses)} upIsGood={false} />
+          <Figure label="Ventas" value={revenue} previous={Number(summary.previous_revenue)} upIsGood compare={compare} />
+          <Figure label="Gastos" value={expenses} previous={Number(summary.previous_expenses)} upIsGood={false} compare={compare} />
           <Figure
             label="Utilidad"
             value={profit}
             previous={Number(summary.previous_profit)}
             upIsGood
             tone={profit < 0 ? 'neg' : undefined}
+            compare={compare}
           />
           <div className="min-w-0">
             <p className="text-xs text-muted">Gastos pagados por categoría</p>

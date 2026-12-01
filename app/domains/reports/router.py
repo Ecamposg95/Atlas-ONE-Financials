@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.company_date import organization_today
 from app.database import get_db
+from app.domains.dashboard.service import tracking_start
 from app.domains.reports import service
 from app.domains.reports.export import XLSX_MEDIA_TYPE, to_csv, to_xlsx
 from app.security.deps import get_current_org_id
@@ -34,7 +35,10 @@ def profit_loss(
     org_id: str = Depends(get_current_org_id),
 ):
     default_start, default_end = _default_month_range(db, org_id)
-    return service.profit_loss(db, org_id, start or default_start, end or default_end, **dims)
+    report = service.profit_loss(db, org_id, start or default_start, end or default_end, **dims)
+    # Desde cuándo la empresa lleva sus números aquí: la UI no compara contra
+    # un periodo anterior a esa fecha (sólo diría que antes no se registraba).
+    return {**report, "tracking_start": tracking_start(db, org_id)}
 
 
 @router.get("/balance-sheet")

@@ -16,6 +16,7 @@ from app.models.financial_account import (
     LIABILITY_ACCOUNT_TYPES,
     FinancialAccount,
 )
+from app.models.organization import Organization
 from app.models.payable import Payable
 from app.models.receivable import Receivable
 from app.models.transaction import INFLOW_TYPES, FinancialTransaction, not_opening_adjustment
@@ -209,6 +210,42 @@ def cash_flow_series(
     return {"granularity": granularity, "points": ordered}
 
 
+def tracking_start(db: Session, organization_id: str) -> date | None:
+    """Desde cuándo lleva la empresa sus números en Atlas: la fecha de corte
+    (apertura) si la fijó; si no, su primer ingreso o gasto registrado. Antes
+    de esa fecha el libro sólo tiene lo que alguien capturó de muestra o de
+    arrastre, no un mes completo."""
+    opening = db.query(Organization.opening_date).filter(Organization.id == organization_id).scalar()
+    if opening is not None:
+        return opening
+    return (
+        db.query(func.min(FinancialTransaction.date))
+        .filter(
+            FinancialTransaction.organization_id == organization_id,
+            FinancialTransaction.status == "ACTIVE",
+            FinancialTransaction.transaction_type.in_(("INCOME", "EXPENSE")),
+            not_opening_adjustment(),
+        )
+        .scalar()
+    )
+
+
+def comparison_status(period: Period, start: date | None) -> dict:
+    """¿Se vale comparar el periodo con el anterior? No, si el anterior cae
+    completo o en su mayoría antes de que la empresa empezara en Atlas: «+$833
+    mil contra $45 mil» o «+127 %» sólo dirían que antes no se registraba.
+
+    `reason`: `before_start` (el periodo anterior es previo al arranque) o
+    null. Que la base sea cero lo resuelve la UI: es la misma regla por cifra."""
+    if start is None or period.previous_start >= start:
+        return {"available": True, "reason": None, "tracking_start": start}
+    previous_days = (period.previous_end - period.previous_start).days + 1
+    days_before = (min(period.previous_end, start - timedelta(days=1)) - period.previous_start).days + 1
+    if days_before * 2 > previous_days:
+        return {"available": False, "reason": "before_start", "tracking_start": start}
+    return {"available": True, "reason": None, "tracking_start": start}
+
+
 def summary(
     db: Session,
     organization_id: str,
@@ -319,6 +356,7 @@ def summary(
         "previous_expenses": previous_expenses,
         "previous_profit": previous_revenue - previous_expenses,
         "previous_period_end": previous_end,
+        "comparison": comparison_status(period, tracking_start(db, organization_id)),
         "receivables": outstanding(db, organization_id, Receivable, **dims),
         "overdue_receivables": outstanding(db, organization_id, Receivable, overdue_only=True, today=today, **dims),
         "payables": outstanding(db, organization_id, Payable, **dims),

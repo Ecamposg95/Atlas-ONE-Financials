@@ -541,6 +541,14 @@ export interface DashboardSummary {
   previous_expenses: number
   previous_profit: number
   previous_period_end?: string
+  /** Si el periodo anterior es de antes de que la empresa empezara en Atlas,
+   *  no se compara: la diferencia sólo diría que antes no se registraba. */
+  comparison?: {
+    available: boolean
+    reason: 'before_start' | null
+    /** Fecha de corte o, sin ella, la primera operación registrada. */
+    tracking_start: string | null
+  }
   receivables: number
   overdue_receivables: number
   payables: number
@@ -578,6 +586,8 @@ export interface ProfitLoss {
   total_revenue: number
   total_expenses: number
   net_profit: number
+  /** Desde cuándo la empresa lleva sus números en Atlas (corte o primera operación). */
+  tracking_start?: string | null
 }
 
 export interface BalanceSheet {
