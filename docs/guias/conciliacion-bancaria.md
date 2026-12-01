@@ -16,7 +16,8 @@ Se concilian cuentas de banco y procesadores de pago. La caja de efectivo se rev
 1. Entra a **Dinero → Conciliación** y elige **Subir estado de cuenta**.
 2. Elige la cuenta y el archivo. Aparece una vista previa con los renglones como los leyó el sistema. Nada se guarda todavía.
 3. Revisa las columnas. El sistema reconoce los encabezados más comunes (Fecha, Concepto, Referencia, Cargo, Abono, Importe). Si alguno quedó mal, cámbialo en los selectores.
-4. Elige **Importar y conciliar**.
+   Si el archivo se traslapa con un estado de cuenta ya cargado en la misma cuenta (por ejemplo, noviembre completo y luego del 15 de noviembre al 15 de diciembre), aparece un aviso con las fechas en común y cada renglón se marca como **Nueva** o **Ya cargada**. Los ya cargados se omiten al importar. Dos cargos idénticos el mismo día cuentan por separado: si antes entró uno y el archivo nuevo trae dos, se importa el segundo. Si un renglón marcado como ya cargado sí es un movimiento distinto, ábrelo en **Ver los renglones ya cargados** y márcalo para incluirlo.
+4. Elige **Importar y conciliar**. Al abrir la conciliación verás cuántos movimientos se omitieron por estar ya cargados.
 5. Elige **Conciliar lo seguro**. El sistema liga los renglones que sólo tienen un movimiento posible del mismo importe, con fecha a 7 días o menos. Lo dudoso se queda pendiente.
 6. Resuelve cada renglón pendiente:
    - **Confirmar**: acepta la propuesta que muestra el sistema.

@@ -83,7 +83,7 @@ class BranchRow(BaseModel):
     sales: Decimal
     share: Decimal
     delta_pct: Decimal | None
-    delta_basis: Literal["previous_year", "avg_3m"] | None
+    delta_basis: Literal["previous_year", "avg_3m", "previous_period"] | None
     sparkline: list[SparkPoint]
     cut: Literal["DELIVERED", "LATE", "MISSING", "NA"]
 
@@ -92,9 +92,23 @@ class BranchesPanel(BaseModel):
     month: date | None
     origin: Literal["live", "historical"]
     rows: list[BranchRow]
+    # HU-10.a: con un periodo elegido, las ventas son de `start` a `end` y
+    # `month` es null; sin periodo (el mes en curso) ambos son null.
+    start: date | None = None
+    end: date | None = None
+
+
+class PeriodInfo(BaseModel):
+    preset: Literal["this_month", "last_month", "quarter", "year", "custom"]
+    start: date
+    end: date
+    days: int
+    previous_start: date
+    previous_end: date
 
 
 class DashboardToday(BaseModel):
+    period: PeriodInfo
     money: MoneyPanel
     week: WeekPanel
     approvals: ApprovalsPanel

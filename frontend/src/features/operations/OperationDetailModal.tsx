@@ -18,6 +18,7 @@ import { Money } from '@/components/ui/Money'
 import { Segmented } from '@/components/ui/Segmented'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { CfdiFields, EMPTY_CFDI, cfdiChanges, cfdiFrom } from '@/features/fiscal/CfdiOperationFields'
+import { ProvenanceLine } from '@/features/imports/ProvenanceLine'
 import { formatDate, formatMoney } from '@/lib/format'
 import { TaxSelect } from '@/components/ui/TaxSelect'
 import { TREATMENT_LABELS, defaultTreatment } from '@/lib/taxes'
@@ -193,6 +194,13 @@ export function OperationDetailModal({
         />
         <StatusBadge status={operation.status} paidLabel={paidLabel} />
       </div>
+      {tab === 'detail' ? (
+        <ProvenanceLine
+          sourceType={endpoint === '/income' ? 'income' : 'expense'}
+          sourceId={operation.id}
+          className="-mt-2 mb-4"
+        />
+      ) : null}
 
       {tab === 'history' ? (
         <div className="max-h-[60vh] overflow-y-auto pr-1">

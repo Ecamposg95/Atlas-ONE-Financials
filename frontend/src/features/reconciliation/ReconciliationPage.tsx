@@ -9,11 +9,13 @@ import { Modal } from '@/components/ui/Modal'
 import { Money } from '@/components/ui/Money'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Card, Table } from '@/components/ui/Table'
+import { RowCheckbox } from '@/components/ui/TableTools'
 import { usePermissions } from '@/lib/permissions'
 import { formatDate, formatMoney } from '@/lib/format'
 import { useAccounts } from '@/lib/hooks'
 import type {
   BankLine,
+  BankPreviewRow,
   BankStatement,
   BankStatementDetail,
   BankStatementPreview,
@@ -63,6 +65,8 @@ export function ReconciliationPage() {
   const selectedId = params.get('estado')
   const setSelectedId = (id: string | null) => setParams(id ? { estado: id } : {})
   const [uploading, setUploading] = useState(false)
+  // Aviso del alta (renglones omitidos por estar ya cargados) para la vista del estado.
+  const [importNotice, setImportNotice] = useState<string | null>(null)
   const { canWrite } = usePermissions()
   const { data: accounts, isLoading: accountsLoading } = useAccounts()
   const bankAccounts = (accounts ?? []).filter((a) => RECONCILABLE.includes(a.type) && a.active)
@@ -73,7 +77,18 @@ export function ReconciliationPage() {
   })
 
   if (selectedId) {
-    return <StatementView id={selectedId} canWrite={canWrite} onBack={() => setSelectedId(null)} />
+    return (
+      <StatementView
+        key={selectedId}
+        id={selectedId}
+        canWrite={canWrite}
+        initialNotice={importNotice}
+        onBack={() => {
+          setImportNotice(null)
+          setSelectedId(null)
+        }}
+      />
+    )
   }
 
   return (
@@ -141,13 +156,33 @@ export function ReconciliationPage() {
         <UploadModal
           accounts={bankAccounts.map((a) => ({ value: a.id, label: a.name }))}
           onClose={() => setUploading(false)}
-          onCreated={(id) => {
+          onCreated={(id, skipped) => {
             setUploading(false)
+            setImportNotice(skippedMessage(skipped))
             setSelectedId(id)
           }}
         />
       ) : null}
     </div>
+  )
+}
+
+function skippedMessage(skipped: number | undefined): string | null {
+  if (!skipped) return null
+  return skipped === 1
+    ? '1 movimiento ya estaba cargado en otro estado de cuenta y se omitió.'
+    : `${skipped} movimientos ya estaban cargados en otro estado de cuenta y se omitieron.`
+}
+
+function DuplicateTag({ row }: { row: BankPreviewRow }) {
+  if (!row.duplicate_of) return <span className="text-xs text-muted">Nueva</span>
+  return (
+    <span
+      className="inline-flex whitespace-nowrap rounded-full bg-warn/10 px-2 py-0.5 text-xs font-medium text-warn"
+      title={row.duplicate_of.filename}
+    >
+      Ya cargada ({formatDate(row.duplicate_of.period_start)} – {formatDate(row.duplicate_of.period_end)})
+    </span>
   )
 }
 
@@ -158,7 +193,7 @@ function UploadModal({
 }: {
   accounts: { value: string; label: string }[]
   onClose: () => void
-  onCreated: (id: string) => void
+  onCreated: (id: string, skipped: number | undefined) => void
 }) {
   const queryClient = useQueryClient()
   const [accountId, setAccountId] = useState(accounts[0]?.value ?? '')
@@ -167,20 +202,29 @@ function UploadModal({
   const [closingBalance, setClosingBalance] = useState('')
   const [preview, setPreview] = useState<BankStatementPreview | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Renglones que parecen ya cargados pero la persona confirma que son nuevos.
+  const [included, setIncluded] = useState<Set<number>>(new Set())
 
-  function form(chosen: File, map: Record<string, string>) {
+  function form(chosen: File, map: Record<string, string>, account: string = accountId) {
     const data = new FormData()
     data.append('file', chosen)
     if (Object.keys(map).length) data.append('mapping', JSON.stringify(map))
+    // Con la cuenta, la vista previa marca lo que ya entró con otro estado de cuenta.
+    if (account) data.append('financial_account_id', account)
     return data
   }
 
   const previewMutation = useMutation({
-    mutationFn: async ({ chosen, map }: { chosen: File; map: Record<string, string> }) =>
-      (await api.post<BankStatementPreview>('/bank-statements/preview', form(chosen, map), { timeout: 120000 })).data,
+    mutationFn: async ({ chosen, map, account }: { chosen: File; map: Record<string, string>; account?: string }) =>
+      (
+        await api.post<BankStatementPreview>('/bank-statements/preview', form(chosen, map, account), {
+          timeout: 120000,
+        })
+      ).data,
     onSuccess: (data) => {
       setPreview(data)
       setMapping(data.mapping)
+      setIncluded(new Set())
       setError(null)
     },
     onError: (err) => {
@@ -192,13 +236,13 @@ function UploadModal({
   const createMutation = useMutation({
     mutationFn: async () => {
       const data = form(file!, mapping)
-      data.append('financial_account_id', accountId)
+      if (included.size) data.append('include_rows', JSON.stringify([...included]))
       if (closingBalance.trim()) data.append('closing_balance', closingBalance.trim())
       return (await api.post<BankStatementDetail>('/bank-statements', data, { timeout: 120000 })).data
     },
     onSuccess: (detail) => {
       void queryClient.invalidateQueries({ queryKey: ['bank-statements'] })
-      onCreated(detail.statement.id)
+      onCreated(detail.statement.id, detail.duplicates_skipped)
     },
     onError: (err) => setError(errorMessage(err)),
   })
@@ -214,7 +258,16 @@ function UploadModal({
   }
 
   const columnOptions = (preview?.columns ?? []).map((c) => ({ value: c, label: c }))
-  const ready = Boolean(file && preview && !preview.problem && preview.total_rows > 0 && accountId)
+  const duplicatesCount = preview?.duplicates_count ?? 0
+  const importable = (preview?.new_count ?? preview?.total_rows ?? 0) + included.size
+  const ready = Boolean(file && preview && !preview.problem && importable > 0 && accountId)
+
+  function toggleIncluded(rowNumber: number) {
+    const next = new Set(included)
+    if (next.has(rowNumber)) next.delete(rowNumber)
+    else next.add(rowNumber)
+    setIncluded(next)
+  }
 
   return (
     <Modal title="Subir estado de cuenta" open onClose={onClose} size="lg">
@@ -225,7 +278,17 @@ function UploadModal({
       </p>
 
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
-        <SelectInput label="Cuenta" options={accounts} value={accountId} onChange={(e) => setAccountId(e.target.value)} />
+        <SelectInput
+          label="Cuenta"
+          options={accounts}
+          value={accountId}
+          onChange={(e) => {
+            const next = e.target.value
+            setAccountId(next)
+            // Lo ya cargado depende de la cuenta: se vuelve a revisar.
+            if (file) previewMutation.mutate({ chosen: file, map: mapping, account: next })
+          }}
+        />
         <TextInput
           label="Saldo final del estado de cuenta (opcional)"
           inputMode="decimal"
@@ -285,6 +348,24 @@ function UploadModal({
                   ? ` Se omiten ${preview.skipped_count} renglones sin fecha o sin importe (encabezados, totales).`
                   : ''}
               </p>
+              {(preview.overlaps ?? []).map((overlap) => (
+                <p key={overlap.statement_id} className="mt-3 rounded bg-warn/10 px-3 py-2 text-sm text-warn">
+                  Este archivo se traslapa del {formatDate(overlap.overlap_start)} al {formatDate(overlap.overlap_end)}{' '}
+                  con el estado de cuenta cargado el {formatDate(overlap.created_at)} ({overlap.filename}).{' '}
+                  {overlap.duplicates
+                    ? `${overlap.duplicates} ${overlap.duplicates === 1 ? 'renglón ya está cargado' : 'renglones ya están cargados'} ahí.`
+                    : 'Ningún renglón coincide con lo ya cargado.'}
+                </p>
+              ))}
+              {duplicatesCount ? (
+                <p className="mt-3 text-sm text-ink-soft">
+                  Se importarán <span className="figures font-medium text-ink">{importable}</span> movimientos nuevos.{' '}
+                  {duplicatesCount - included.size > 0
+                    ? `${duplicatesCount - included.size} ya estaban cargados y se omitirán.`
+                    : ''}
+                  {importable === 0 ? ' No hay nada nuevo que importar en este archivo.' : ''}
+                </p>
+              ) : null}
               <div className="mt-3 max-h-56 overflow-auto rounded border border-border">
                 <table className="w-full text-xs">
                   <tbody className="divide-y divide-border">
@@ -296,11 +377,51 @@ function UploadModal({
                         <td className="px-3 py-1.5 text-right">
                           <Signed value={row.amount} />
                         </td>
+                        {preview.overlaps?.length ? (
+                          <td className="px-3 py-1.5 text-right">
+                            <DuplicateTag row={row} />
+                          </td>
+                        ) : null}
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+              {preview.duplicates?.length ? (
+                <details className="mt-3 rounded border border-border">
+                  <summary className="cursor-pointer px-3 py-2 text-sm font-medium">
+                    Ver los {duplicatesCount} renglones ya cargados
+                  </summary>
+                  <p className="px-3 pb-2 text-xs text-muted">
+                    Marca un renglón sólo si es un movimiento distinto que el banco repitió con los mismos datos.
+                  </p>
+                  <div className="max-h-56 overflow-auto border-t border-border">
+                    <table className="w-full text-xs">
+                      <tbody className="divide-y divide-border">
+                        {preview.duplicates.map((row) => (
+                          <tr key={row.row_number}>
+                            <td className="px-3 py-1.5">
+                              <RowCheckbox
+                                checked={included.has(row.row_number)}
+                                onChange={() => toggleIncluded(row.row_number)}
+                                label={`Incluir de todos modos el renglón ${row.row_number}`}
+                              />
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-1.5 text-muted">{formatDate(row.date)}</td>
+                            <td className="px-3 py-1.5">{row.description}</td>
+                            <td className="px-3 py-1.5 text-right">
+                              <Signed value={row.amount} />
+                            </td>
+                            <td className="max-w-[160px] truncate px-3 py-1.5 text-muted">
+                              {row.duplicate_of?.filename}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              ) : null}
             </>
           )}
         </div>
@@ -318,14 +439,24 @@ function UploadModal({
   )
 }
 
-function StatementView({ id, canWrite, onBack }: { id: string; canWrite: boolean; onBack: () => void }) {
+function StatementView({
+  id,
+  canWrite,
+  initialNotice,
+  onBack,
+}: {
+  id: string
+  canWrite: boolean
+  initialNotice?: string | null
+  onBack: () => void
+}) {
   const queryClient = useQueryClient()
   const { canAdmin } = usePermissions()
   const [filter, setFilter] = useState<'ALL' | 'PENDING' | 'DIFF'>('ALL')
   const [picking, setPicking] = useState<BankLine | null>(null)
   const [ignoring, setIgnoring] = useState<BankLine | null>(null)
   const [balance, setBalance] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(initialNotice ?? null)
 
   const { data, isLoading } = useQuery({
     queryKey: ['bank-statements', 'detail', id],
