@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
   Activity,
   Bot,
@@ -150,6 +150,14 @@ const QUICK_ACTIONS = [
 export function AppLayout() {
   const [navOpen, setNavOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const mainRef = useRef<HTMLElement>(null)
+  const { pathname } = useLocation()
+
+  // Quien se desplaza es <main>, no la ventana: al cambiar de pantalla se
+  // regresa arriba (el navegador sólo lo haría con el scroll del documento).
+  useEffect(() => {
+    mainRef.current?.scrollTo({ top: 0 })
+  }, [pathname])
 
   // ⌘K / Ctrl+K abre la paleta desde cualquier pantalla; Esc cierra el menú en teléfono.
   useEffect(() => {
@@ -180,7 +188,10 @@ export function AppLayout() {
   useApplyBrand()
 
   return (
-    <div className="flex h-full">
+    /* El armazón es fijo: `relative` + `overflow-hidden` hacen de esta caja el
+       bloque contenedor de todo lo posicionado de adentro, así nada (un
+       `sr-only`, un tooltip) puede estirar el documento por debajo del pie. */
+    <div className="app-shell relative flex h-full overflow-hidden">
       {navOpen ? (
         <div
           className="fixed inset-0 z-40 bg-black/50 lg:hidden"
@@ -285,7 +296,9 @@ export function AppLayout() {
           onOpenNav={() => setNavOpen(true)}
           onOpenPalette={() => setPaletteOpen(true)}
         />
-        <main className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+        {/* `relative`: lo absoluto de las pantallas se desplaza con ellas dentro
+            de main en vez de medirse contra la ventana. */}
+        <main ref={mainRef} className="relative min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
           <div className="mx-auto min-w-0 max-w-6xl px-4 py-5 sm:px-6 sm:py-8 lg:px-10">
             <Outlet />
           </div>

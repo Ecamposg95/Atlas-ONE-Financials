@@ -324,8 +324,10 @@ main::-webkit-scrollbar-thumb {
   a[download] {
     display: none !important;
   }
-  main {
+  main,
+  .app-shell {
     overflow: visible !important;
+    height: auto !important;
   }
   body {
     background: #fff !important;
