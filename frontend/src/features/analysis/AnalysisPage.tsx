@@ -205,7 +205,7 @@ function Tick({
 
 function PanelTitle({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) {
   return (
-    <div className="mb-2 flex items-center justify-between gap-2">
+    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
       <span className="figures text-[10px] font-semibold uppercase tracking-[0.18em] text-muted">
         {children}
       </span>
@@ -436,7 +436,7 @@ export function AnalysisPage() {
   }, [series])
 
   return (
-    <div className="terminal -mx-4 -my-6 min-h-full bg-bg px-4 py-4 sm:-mx-6 sm:-my-8 sm:px-6 sm:py-5 lg:-mx-10 lg:px-10">
+    <div className="terminal -mx-4 -my-5 min-h-full bg-bg px-4 py-4 sm:-mx-6 sm:-my-8 sm:px-6 sm:py-5 lg:-mx-8 lg:px-8">
       {/* ── Listón: el estado del negocio en una línea de terminal ── */}
       <div className="flex flex-wrap gap-y-2 overflow-x-auto rounded-lg border border-border bg-surface px-3 py-2">
         <Tick label="Disponible" value={summary ? formatMoney(summary.cash) : '—'} />
@@ -481,7 +481,7 @@ export function AnalysisPage() {
         />
       </div>
 
-      <div className="mt-3 grid gap-3 xl:grid-cols-3">
+      <div className="mt-3 grid gap-3 xl:grid-cols-3 [&>*]:min-w-0">
         {/* ── La gráfica principal ── */}
         <div className="rounded-lg border border-border bg-surface p-3 xl:col-span-2">
           <PanelTitle
@@ -918,7 +918,7 @@ export function AnalysisPage() {
       </div>
 
       {/* ── Fila de contexto ── */}
-      <div className="mt-3 grid gap-3 lg:grid-cols-3">
+      <div className="mt-3 grid gap-3 lg:grid-cols-3 [&>*]:min-w-0">
         <div className="rounded-lg border border-border bg-surface p-3">
           <PanelTitle>Gasto por categoría · 6 meses</PanelTitle>
           <div style={{ height: 185 }}>

@@ -109,7 +109,7 @@
   --surface-2: 0 0% 12%;
   --ink: 0 0% 92%;
   --ink-soft: 0 0% 70%;
-  --muted: 0 0% 50%;
+  --muted: 0 0% 57%; /* #919191: 5.4:1 sobre el panel; con 50 % quedaba en 4.4 */
   --border: 0 0% 17%;
   --accent: 120 100% 39%; /* #00c800, el verde del sitio */
   --accent-strong: 120 100% 33%; /* #00a800 */
@@ -117,7 +117,7 @@
   --accent-soft: 120 40% 11%;
   --rail: 0 0% 4%;
   --rail-ink: 0 0% 92%;
-  --rail-muted: 0 0% 50%;
+  --rail-muted: 0 0% 57%;
   --rail-hi: 0 0% 100%;
   --pos: 120 100% 39%;
   --neg: 5 75% 64%;

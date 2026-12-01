@@ -5,7 +5,7 @@ import { api, errorMessage } from '@/api/client'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { PageHeader } from '@/components/ui/PageHeader'
-import { Card } from '@/components/ui/Table'
+import { Card, TableSkeleton } from '@/components/ui/Table'
 import { formatDate, formatMoney } from '@/lib/format'
 import { useAccounts, useCategories } from '@/lib/hooks'
 import { RecurringPanel, usePendingRecurring } from '@/features/proposals/RecurringPanel'
@@ -300,7 +300,7 @@ export function ProposalsPage() {
       ) : null}
 
       {isLoading ? (
-        <div className="h-48 animate-pulse rounded-xl bg-surface-2" />
+        <TableSkeleton columns={5} />
       ) : items.length === 0 ? (
         sourceFilter.source === 'approval' ? (
           <EmptyState

@@ -15,7 +15,7 @@ import { Money } from '@/components/ui/Money'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { RowMenu } from '@/components/ui/RowMenu'
-import { Table } from '@/components/ui/Table'
+import { Table, TableSkeleton } from '@/components/ui/Table'
 import { TaxSelect } from '@/components/ui/TaxSelect'
 import { ISR_RETENTION_RATES, IVA_RETENTION_RATES, defaultTreatment, splitTotal } from '@/lib/taxes'
 import { JournalEntryModal } from '@/components/ui/JournalEntryModal'
@@ -786,11 +786,7 @@ export function OperationsPage({ config }: { config: Config }) {
       ) : null}
 
       {isLoading ? (
-        <div className="space-y-2" aria-busy="true" aria-label="Cargando">
-          {[0, 1, 2, 3, 4].map((row) => (
-            <div key={row} className="h-12 animate-pulse rounded-panel bg-surface-2" />
-          ))}
-        </div>
+        <TableSkeleton columns={7} />
       ) : items.length === 0 ? (
         hasFilters ? (
           <EmptyState

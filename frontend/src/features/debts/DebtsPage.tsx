@@ -21,7 +21,7 @@ import { Modal } from '@/components/ui/Modal'
 import { Money } from '@/components/ui/Money'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { RowMenu } from '@/components/ui/RowMenu'
-import { Table, Card, STICKY_CELL } from '@/components/ui/Table'
+import { Table, Card, STICKY_CELL, TableSkeleton } from '@/components/ui/Table'
 import { TaxSelect } from '@/components/ui/TaxSelect'
 import { defaultTreatment } from '@/lib/taxes'
 import { TableFooter } from '@/components/ui/Pagination'
@@ -495,7 +495,7 @@ export function DebtsPage({ config }: { config: Config }) {
       ) : null}
 
       {isLoading ? (
-        <div className="h-48 animate-pulse rounded-xl bg-surface-2" />
+        <TableSkeleton columns={6} />
       ) : items.length === 0 ? (
         <EmptyState
           title={config.emptyTitle}

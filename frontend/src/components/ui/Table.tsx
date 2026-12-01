@@ -50,6 +50,35 @@ export function Table({
   )
 }
 
+/** Mientras carga una lista: la forma de la tabla (encabezado y filas), no un
+ *  bloque gris. Las barras varían de ancho para que se lea como texto. */
+export function TableSkeleton({ rows = 6, columns = 5 }: { rows?: number; columns?: number }) {
+  const widths = ['w-24', 'w-40', 'w-28', 'w-20', 'w-16', 'w-32']
+  return (
+    <div className="panel overflow-hidden" aria-busy="true" aria-label="Cargando">
+      <div className="flex gap-6 border-b border-border bg-surface-2/40 px-4 py-3">
+        {Array.from({ length: columns }, (_, index) => (
+          <div key={index} className="h-2.5 w-16 animate-pulse rounded bg-surface-2" />
+        ))}
+      </div>
+      <div className="divide-y divide-border">
+        {Array.from({ length: rows }, (_, row) => (
+          <div key={row} className="flex items-center gap-6 px-4 py-3.5">
+            {Array.from({ length: columns }, (_, column) => (
+              <div
+                key={column}
+                className={`h-3 animate-pulse rounded bg-surface-2 ${widths[(row + column) % widths.length]} ${
+                  column === columns - 1 ? 'ml-auto' : ''
+                }`}
+              />
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export function Card({
   children,
   className = '',

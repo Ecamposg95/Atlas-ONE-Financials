@@ -198,7 +198,7 @@ export function CashPage() {
           ) : null}
 
           <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">Hoy</h2>
-          <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">
             {(todayRows ?? []).map((row) => {
               const branch = pendingByAccount.get(row.account_id)
               const isCentral = row.account_id === pending?.central_account_id
@@ -217,7 +217,7 @@ export function CashPage() {
                       </div>
                     ) : null}
                   </div>
-                  <div className="text-right">
+                  <div className="shrink-0 text-right">
                     <Money value={row.current_balance} size="lg" tone={Number(row.current_balance) < 0 ? 'neg' : 'ink'} />
                     <div className="text-[10px] uppercase tracking-wide text-muted">en caja</div>
                   </div>
