@@ -14,6 +14,7 @@ import { Modal } from '@/components/ui/Modal'
 import { Money } from '@/components/ui/Money'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { StatusBadge } from '@/components/ui/StatusBadge'
+import { RowMenu } from '@/components/ui/RowMenu'
 import { Table } from '@/components/ui/Table'
 import { TaxSelect } from '@/components/ui/TaxSelect'
 import { ISR_RETENTION_RATES, IVA_RETENTION_RATES, defaultTreatment, splitTotal } from '@/lib/taxes'
@@ -869,6 +870,7 @@ export function OperationsPage({ config }: { config: Config }) {
           </Button>
         </BatchBar>
         <Table
+          dense
           headers={[
             <RowCheckbox
               key="all"
@@ -897,47 +899,51 @@ export function OperationsPage({ config }: { config: Config }) {
               key={item.id}
               className={`hover:bg-surface-2/50 ${selection.selected.has(item.id) ? 'bg-accent-soft/40' : ''}`}
             >
-              <td className="w-10 px-4 py-2.5">
+              <td className="w-10 px-3 py-2.5">
                 <RowCheckbox
                   checked={selection.selected.has(item.id)}
                   onChange={() => selection.toggle(item.id)}
                   label={`Seleccionar ${item.description}`}
                 />
               </td>
-              <td className="whitespace-nowrap px-4 py-2.5 text-muted">{formatDate(item.date)}</td>
-              <td className="px-4 py-2.5 font-medium">
+              <td className="whitespace-nowrap px-3 py-2.5 text-muted">{formatDate(item.date)}</td>
+              <td className="min-w-[8rem] px-3 py-2.5 font-medium">
                 {item.description}
                 {item.deductibility_warning ? (
                   <span
-                    className="ml-2 cursor-help rounded-full bg-warn/10 px-1.5 py-0.5 text-[11px] font-medium text-warn"
+                    className="ml-2 inline-block cursor-help whitespace-nowrap rounded-full bg-warn/10 px-1.5 py-0.5 align-[1px] text-[11px] font-medium text-warn"
                     title={item.deductibility_warning}
                   >
                     No deducible
                   </span>
                 ) : null}
               </td>
-              <td className="px-4 py-2.5 text-muted">
+              <td className="px-3 py-2.5 text-muted">
                 {contactName(config.contactField === 'customer_id' ? item.customer_id : item.vendor_id)}
               </td>
-              <td className="px-4 py-2.5 text-muted">{categoryName(item.category_id)}</td>
+              <td className="px-3 py-2.5 text-muted">{categoryName(item.category_id)}</td>
               {/* Con qué se movió el dinero: es la pregunta que da origen a Atlas Financials. */}
-              <td className="whitespace-nowrap px-4 py-2.5 text-muted">
-                {accountLabel(item.financial_account_id)}
+              <td className="max-w-[10rem] px-3 py-2.5 text-muted">
+                <span className="block truncate" title={accountLabel(item.financial_account_id)}>
+                  {accountLabel(item.financial_account_id)}
+                </span>
               </td>
               {hasUnits ? (
-                <td className="whitespace-nowrap px-4 py-2.5 text-muted">
-                  {item.business_unit_name ?? '—'}
+                <td className="max-w-[9rem] px-3 py-2.5 text-muted">
+                  <span className="block truncate" title={item.business_unit_name ?? undefined}>
+                    {item.business_unit_name ?? '—'}
+                  </span>
                 </td>
               ) : null}
-              <td className="px-4 py-2.5">
+              <td className="px-3 py-2.5">
                 <StatusBadge status={item.status} paidLabel={config.paidLabel} />
               </td>
-              <td className="px-4 py-2.5 text-right">
+              <td className="px-3 py-2.5 text-right">
                 {/* Sin color: en una lista donde todo es ingreso (o todo gasto), pintar
                     cada cifra no informa. El estado ya lo dice la insignia. */}
                 <Money value={item.amount} tone={item.status === 'CANCELLED' ? 'muted' : 'ink'} />
               </td>
-              <td className="px-4 py-2.5 text-right">
+              <td className="px-3 py-2.5 text-right">
                 <div className="flex justify-end gap-1.5">
                   {config.kind === 'expense' ? (
                     <Button
@@ -957,25 +963,7 @@ export function OperationsPage({ config }: { config: Config }) {
                       ) : null}
                     </Button>
                   ) : null}
-                  <Button
-                    variant="ghost"
-                    className="!px-2 !py-1 text-xs"
-                    onClick={() => setDetailFor(item)}
-                  >
-                    {item.status === 'PENDING' && canWrite ? 'Editar' : 'Detalle'}
-                  </Button>
-                  {/* La póliza vive en Contabilidad: Captura y Consulta no la ven (403). */}
-                  {item.status === 'PAID' && canAccounting ? (
-                    <Button
-                      variant="ghost"
-                      className="!px-2 !py-1 text-xs"
-                      onClick={() => setEntryFor(item)}
-                    >
-                      Póliza
-                    </Button>
-                  ) : null}
-                {canWrite && item.status === 'PENDING' ? (
-                  <>
+                  {canWrite && item.status === 'PENDING' ? (
                     <Button
                       variant="secondary"
                       className="!px-2.5 !py-1 text-xs"
@@ -991,18 +979,27 @@ export function OperationsPage({ config }: { config: Config }) {
                     >
                       {config.payAction}
                     </Button>
-                  </>
-                ) : null}
-                {/* Pendiente o ya pagada: el API cancela las dos; la pagada con reverso. */}
-                {canWrite && item.status !== 'CANCELLED' ? (
-                  <Button
-                    variant="ghost"
-                    className="!px-2 !py-1 text-xs"
-                    onClick={() => openCancel(item)}
-                  >
-                    Cancelar
-                  </Button>
-                ) : null}
+                  ) : (
+                    <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => setDetailFor(item)}>
+                      Detalle
+                    </Button>
+                  )}
+                  <RowMenu
+                    label={`Más acciones de ${item.description}`}
+                    items={[
+                      ...(canWrite && item.status === 'PENDING'
+                        ? [{ label: 'Editar', onSelect: () => setDetailFor(item) }]
+                        : []),
+                      // La póliza vive en Contabilidad: Captura y Consulta no la ven (403).
+                      ...(item.status === 'PAID' && canAccounting
+                        ? [{ label: 'Ver póliza', onSelect: () => setEntryFor(item) }]
+                        : []),
+                      // Pendiente o ya pagada: el API cancela las dos; la pagada con reverso.
+                      ...(canWrite && item.status !== 'CANCELLED'
+                        ? [{ label: 'Cancelar…', onSelect: () => openCancel(item), danger: true }]
+                        : []),
+                    ]}
+                  />
                 </div>
               </td>
             </tr>

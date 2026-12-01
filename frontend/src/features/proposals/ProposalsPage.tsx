@@ -252,7 +252,7 @@ export function ProposalsPage() {
         description="Lo que capturó tu equipo por encima del umbral y lo que sugieren tus agentes. Nada se registra sin aprobación."
       >
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {[
               { value: 'PROPOSED', label: 'Pendientes' },
               { value: 'APPROVED', label: 'Aprobadas' },
@@ -268,7 +268,7 @@ export function ProposalsPage() {
               </button>
             ))}
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {SOURCE_FILTERS.map((filter) => (
               <button
                 key={filter.param}

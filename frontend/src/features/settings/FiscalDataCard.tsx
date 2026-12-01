@@ -7,6 +7,7 @@ import { FiscalFields, ReadinessPanel, fiscalPayload, type FiscalForm } from '@/
 import { usePermissions } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/authStore'
 import type { Organization } from '@/types/api'
+import { toast } from '@/stores/toastStore'
 
 /** Datos de la empresa como emisora de facturas, con el indicador de lo que falta. */
 export function FiscalDataCard() {
@@ -29,7 +30,8 @@ export function FiscalDataCard() {
         organizations: state.organizations.map((company) => (company.id === updated.id ? updated : company)),
       }))
       setError(null)
-      setMessage('Datos fiscales guardados.')
+      setMessage(null)
+      toast('Datos fiscales guardados.', 'pos')
     },
     onError: (err) => {
       setMessage(null)

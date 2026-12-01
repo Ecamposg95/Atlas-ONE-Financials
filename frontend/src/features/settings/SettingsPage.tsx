@@ -20,6 +20,7 @@ import { TeamCard } from '@/features/settings/TeamCard'
 import { NO_PERMISSION, usePermissions } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/authStore'
 import type { AgentKey, Organization } from '@/types/api'
+import { toast } from '@/stores/toastStore'
 
 export function SettingsPage() {
   const { organization, user } = useAuthStore()
@@ -47,7 +48,8 @@ export function SettingsPage() {
         ),
       }))
       setError(null)
-      setMessage('Cambios guardados.')
+      setMessage(null)
+      toast('Datos de la empresa guardados.', 'pos')
     },
     onError: (err) => {
       setMessage(null)

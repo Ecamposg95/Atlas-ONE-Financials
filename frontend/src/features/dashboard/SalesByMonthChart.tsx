@@ -219,7 +219,8 @@ export function SalesByMonthChart({
                     strokeDasharray="2 3"
                     label={{
                       value: openingLabel(data.opening_date!),
-                      position: openingIndex >= 7 ? 'insideTopRight' : 'insideTopLeft',
+                      // Abajo: arriba choca con la etiqueta «nov en curso» del punto vivo.
+                      position: openingIndex >= 7 ? 'insideBottomRight' : 'insideBottomLeft',
                       fill: 'var(--color-ink-soft)',
                       fontSize: 10.5,
                     }}

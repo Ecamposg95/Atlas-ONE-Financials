@@ -8,6 +8,7 @@ import { Card } from '@/components/ui/Table'
 import { usePermissions } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/authStore'
 import type { AssistantStatus, AssistantUsage, Organization } from '@/types/api'
+import { toast } from '@/stores/toastStore'
 
 const REASONS: Record<string, string> = {
   sin_llave: 'Se activa cuando se conecte la llave de Claude.',
@@ -47,6 +48,7 @@ export function AssistantCard() {
       }))
       setBudget(null)
       setError(null)
+      toast('Ajustes del asistente guardados.', 'pos')
       void queryClient.invalidateQueries({ queryKey: ['assistant-status'] })
       void queryClient.invalidateQueries({ queryKey: ['assistant-usage'] })
     },

@@ -9,6 +9,7 @@ export function Table({
   footer,
   secondary,
   stickyLast = false,
+  dense = false,
 }: {
   headers: (string | ReactNode)[]
   children: ReactNode
@@ -19,17 +20,20 @@ export function Table({
   /** La última columna (acciones) queda fija a la derecha: si la tabla no cabe,
    *  se desplaza el resto y el botón sigue a la vista. Sus celdas llevan `STICKY_CELL`. */
   stickyLast?: boolean
+  /** Celdas con 12px de margen lateral en vez de 16: para tablas anchas que
+   *  deben caber sin scroll lateral en una laptop. Las filas usan `px-3`. */
+  dense?: boolean
 }) {
   return (
-    <div className="rounded-xl border border-border bg-surface shadow-card">
+    <div className="panel overflow-hidden">
       <div className="overflow-x-auto">
         <table className="w-full text-sm" data-secondary={secondary?.join(' ')}>
           <thead>
-            <tr className="border-b border-border text-left">
+            <tr className="border-b border-border bg-surface-2/40 text-left">
               {headers.map((header, index) => (
                 <th
                   key={index}
-                  className={`whitespace-nowrap px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted ${
+                  className={`whitespace-nowrap ${dense ? 'px-3' : 'px-4'} py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted ${
                     stickyLast && index === headers.length - 1 ? STICKY_CELL : ''
                   }`}
                 >

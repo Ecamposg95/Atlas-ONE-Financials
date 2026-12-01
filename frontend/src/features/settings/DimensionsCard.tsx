@@ -21,6 +21,7 @@ import {
 } from '@/features/fiscal/FiscalFields'
 import { useDimensions } from '@/lib/hooks'
 import type { BusinessUnit, FiscalEntity } from '@/types/api'
+import { toast } from '@/stores/toastStore'
 
 const KINDS = [
   { value: 'MATRIZ', label: 'Matriz' },
@@ -116,6 +117,7 @@ function UnitsSection({ units }: { units: BusinessUnit[] }) {
     },
     onSuccess: () => {
       invalidate()
+      toast(editing ? `Unidad «${form.name}» actualizada.` : `Unidad «${form.name}» creada.`, 'pos')
       reset()
     },
     onError: (err) => setError(errorMessage(err)),
@@ -125,7 +127,10 @@ function UnitsSection({ units }: { units: BusinessUnit[] }) {
     mutationFn: async (unit: BusinessUnit) => {
       await api.patch(`/business-units/${unit.id}`, { active: !unit.active })
     },
-    onSuccess: invalidate,
+    onSuccess: (_data, unit) => {
+      invalidate()
+      toast(unit.active ? `«${unit.name}» quedó inactiva.` : `«${unit.name}» vuelve a estar activa.`, 'pos')
+    },
     onError: (err) => window.alert(errorMessage(err)),
   })
 
@@ -279,6 +284,7 @@ function EntitiesSection({ entities }: { entities: FiscalEntity[] }) {
     },
     onSuccess: () => {
       invalidate()
+      toast(editing ? `Contribuyente «${form.name}» actualizado.` : `Contribuyente «${form.name}» creado.`, 'pos')
       reset()
     },
     onError: (err) => setError(errorMessage(err)),
@@ -288,7 +294,10 @@ function EntitiesSection({ entities }: { entities: FiscalEntity[] }) {
     mutationFn: async (entity: FiscalEntity) => {
       await api.patch(`/fiscal-entities/${entity.id}`, { active: !entity.active })
     },
-    onSuccess: invalidate,
+    onSuccess: (_data, entity) => {
+      invalidate()
+      toast(entity.active ? `«${entity.name}» quedó inactivo.` : `«${entity.name}» vuelve a estar activo.`, 'pos')
+    },
     onError: (err) => window.alert(errorMessage(err)),
   })
 

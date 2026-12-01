@@ -299,7 +299,7 @@ export function AppLayout() {
         {/* `relative`: lo absoluto de las pantallas se desplaza con ellas dentro
             de main en vez de medirse contra la ventana. */}
         <main ref={mainRef} className="relative min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
-          <div className="mx-auto min-w-0 max-w-6xl px-4 py-5 sm:px-6 sm:py-8 lg:px-10">
+          <div className="mx-auto min-w-0 max-w-6xl px-4 py-5 sm:px-6 sm:py-8 lg:px-8">
             <Outlet />
           </div>
         </main>

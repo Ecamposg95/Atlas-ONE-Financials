@@ -13,6 +13,7 @@ import { FiscalFields, ReadinessBadge, ReadinessPanel, type FiscalForm } from '@
 import { useVendorGroups } from '@/components/ui/VendorFilter'
 import type { Contact, Page, PersonType } from '@/types/api'
 import { usePermissions } from '@/lib/permissions'
+import { toast } from '@/stores/toastStore'
 
 interface Config {
   resource: 'customers' | 'vendors'
@@ -172,6 +173,7 @@ export function ContactsPage({ config }: { config: Config }) {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: [config.resource] })
+      toast(editing ? `«${form.name}» actualizado.` : `«${form.name}» agregado a ${isCustomer ? 'tus clientes' : 'tus proveedores'}.`, 'pos')
       closeModal()
     },
     onError: (err) => setError(errorMessage(err)),
