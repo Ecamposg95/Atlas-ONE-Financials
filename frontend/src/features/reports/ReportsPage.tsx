@@ -338,7 +338,7 @@ export function ReportsPage() {
                 type="button"
                 onClick={() => setTab(item.key)}
                 className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm transition-colors ${
-                  tab === item.key ? 'bg-accent text-white font-medium' : 'text-muted hover:text-ink'
+                  tab === item.key ? 'bg-accent font-medium text-on-accent' : 'text-muted hover:text-ink'
                 }`}
               >
                 {item.label}
