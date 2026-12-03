@@ -721,7 +721,7 @@ export function OperationsPage({ config }: { config: Config }) {
           {/* Chips: lo aplicado se ve y se quita sin abrir el panel. */}
           {filters.start || filters.end ? (
             <FilterChip
-              label={`${filters.start || '…'} → ${filters.end || '…'}`}
+              label={`${filters.start ? formatDate(filters.start) : '…'} → ${filters.end ? formatDate(filters.end) : '…'}`}
               onRemove={() => setFilters({ start: '', end: '' })}
             />
           ) : null}

@@ -252,7 +252,7 @@ export function TransactionsPage() {
           ) : null}
           {urlFilters.start || urlFilters.end ? (
             <FilterChip
-              label={`${urlFilters.start || '…'} → ${urlFilters.end || '…'}`}
+              label={`${urlFilters.start ? formatDate(urlFilters.start) : '…'} → ${urlFilters.end ? formatDate(urlFilters.end) : '…'}`}
               onRemove={() => setUrlFilters({ start: '', end: '' })}
             />
           ) : null}
