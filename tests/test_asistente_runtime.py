@@ -91,7 +91,9 @@ def test_turno_de_solo_texto_y_forma_de_la_peticion(db, world):
     assert "temperature" not in req and "top_p" not in req
     assert req["system"][-1]["cache_control"] == {"type": "ephemeral"}
     assert "Hoy es" not in req["system"][0]["text"]            # el system es estable
-    assert all(t["strict"] is True for t in req["tools"])
+    # Sin strict: el catálogo rebasa los límites del API (20 herramientas y 16
+    # parámetros opcionales estrictos); Pydantic valida cada llamada.
+    assert all("strict" not in t for t in req["tools"])
     assert all(t["input_schema"]["additionalProperties"] is False for t in req["tools"])
     assert req["tools"][-1]["cache_control"] == {"type": "ephemeral"}
     assert "cache_control" not in req["tools"][0]
