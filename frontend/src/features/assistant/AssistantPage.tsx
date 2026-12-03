@@ -18,6 +18,11 @@ import type {
 import { toast } from '@/stores/toastStore'
 import { confirmDialog } from '@/stores/dialogStore'
 
+/** Un turno encadena varias llamadas a Claude y herramientas: 15–30 s es normal,
+ * así que el límite general de 15 s del cliente lo cortaba aunque el servidor
+ * terminara bien. */
+const ASSISTANT_TURN_TIMEOUT_MS = 180_000
+
 const EXAMPLES = [
   '¿Cuánto dinero tengo disponible?',
   '¿Qué pagos vencen esta semana?',
@@ -105,7 +110,11 @@ export function AssistantPage() {
         id = (await api.post<AssistantConversationLite>('/assistant/conversations')).data.id
         select(id)
       }
-      await api.post<AssistantMessage>(`/assistant/conversations/${id}/messages`, { text })
+      await api.post<AssistantMessage>(
+        `/assistant/conversations/${id}/messages`,
+        { text },
+        { timeout: ASSISTANT_TURN_TIMEOUT_MS },
+      )
       return id
     },
     onMutate: (text) => {
@@ -116,7 +125,13 @@ export function AssistantPage() {
       void queryClient.invalidateQueries({ queryKey: ['assistant-conversation', id] })
       invalidateAfterTurn()
     },
-    onError: (err) => setError(errorMessage(err)),
+    onError: (err) => {
+      setError(errorMessage(err))
+      // Si el navegador dejó de esperar, el servidor pudo terminar y guardar la
+      // respuesta: recargarla evita que parezca perdida.
+      void queryClient.invalidateQueries({ queryKey: ['assistant-conversation'] })
+      invalidateAfterTurn()
+    },
     onSettled: () => setPendingText(null),
   })
 
