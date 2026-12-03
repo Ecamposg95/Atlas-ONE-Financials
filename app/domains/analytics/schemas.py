@@ -53,9 +53,16 @@ class TargetPoint(BaseModel):
     value: Decimal
 
 
+class SeriesComparison(BaseModel):
+    available: bool
+    reason: Literal["before_start"] | None
+    tracking_start: date | None
+
+
 class AnalyticsSeries(BaseModel):
     points: list[SeriesPoint]
     previous: list[ComparePoint] | None
+    comparison: SeriesComparison | None = None
     target: list[TargetPoint] | None
     opening_date: date | None
     historical_available: bool
