@@ -46,7 +46,7 @@ def test_sin_llave_status_no_disponible_y_mensajes_503(client):
     headers, *_ = _setup(client)
     status = client.get("/api/assistant/status", headers=headers).json()
     assert status == {
-        "available": False, "reason": "sin_llave", "model": "claude-opus-5-5", "model_name": "Claude Opus 5.5",
+        "available": False, "reason": "sin_llave", "model": "claude-haiku-5-5", "model_name": "Claude Haiku 5.5",
         "budget_usd": "20", "spent_usd": "0.000000", "remaining_usd": "20.000000",
     }
     conv_id = _new_conversation(client, headers)
@@ -77,7 +77,7 @@ def test_turno_de_texto_por_api_y_listado(client, fake):
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["role"] == "assistant" and body["text"] == "Hola, ¿qué revisamos?"
-    assert body["steps"] == [] and body["actions"] == [] and body["cost_usd"] == "0.014000"
+    assert body["steps"] == [] and body["actions"] == [] and body["cost_usd"] == "0.000350"  # Haiku 5.5: 1000*0.10 + 500*0.50 / 1e6
 
     listing = client.get("/api/assistant/conversations", headers=headers).json()
     assert listing["total"] == 1 and listing["items"][0]["title"] == "hola"
@@ -204,7 +204,7 @@ def test_uso_del_mes_por_usuario_y_dia(client, fake):
     fake._turns = [_turn([_tool_use("list_accounts", {}, "t")]), _turn([_text("ok")], stop_reason="end_turn")]
     client.post(f"/api/assistant/conversations/{conv_id}/messages", headers=headers, json={"text": "hola"})
     usage = client.get("/api/assistant/usage", headers=headers).json()
-    assert usage["calls"] == 2 and Decimal(usage["total_usd"]) == Decimal("0.028000")
+    assert usage["calls"] == 2 and Decimal(usage["total_usd"]) == Decimal("0.000700")
     assert usage["by_user"][0]["label"] == "Dueño" and usage["by_user"][0]["calls"] == 2
     assert len(usage["by_day"]) == 1 and usage["budget_usd"] == "20"
     assert client.get("/api/assistant/usage?month=2020-01", headers=headers).json()["calls"] == 0

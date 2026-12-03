@@ -249,6 +249,11 @@ def _audited(db, organization_id, user, name, raw_input, outcome: ToolOutcome, s
 def _record_usage(db, *, organization_id, user_id, model, usage, row: AssistantMessage) -> Decimal:
     tokens = usage_tokens(usage) if usage is not None else usage_tokens({})
     cost = cost_usd(model, tokens)
+    logger.info(
+        "assistant call model=%s input_tokens=%d output_tokens=%d cache_read_tokens=%d cache_write_tokens=%d cost_usd=%s org=%s",
+        model, tokens["input_tokens"], tokens["output_tokens"], tokens["cache_read_tokens"],
+        tokens["cache_write_tokens"], cost, organization_id,
+    )
     db.add(AiUsage(organization_id=organization_id, user_id=user_id, model=model, cost_usd=cost, **tokens))
     row.input_tokens, row.output_tokens = tokens["input_tokens"], tokens["output_tokens"]
     row.cache_read_tokens, row.cache_write_tokens = tokens["cache_read_tokens"], tokens["cache_write_tokens"]

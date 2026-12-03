@@ -18,6 +18,10 @@ os.environ["TZ"] = "America/Mexico_City"
 time.tzset()
 
 os.environ.setdefault("ENV", "test")
+# El asistente en pruebas: modelo fijo y sin llave real, aunque el `.env` local
+# traiga una (app.config carga el `.env` sin pisar lo que ya está aquí).
+os.environ["ANTHROPIC_MODEL"] = "claude-haiku-5-5"
+os.environ["ANTHROPIC_API_KEY"] = ""
 os.environ.setdefault("DATABASE_URL", "sqlite://")
 
 import pytest

@@ -28,7 +28,7 @@ from app.models.organization import ROLE_ADMIN, ROLE_OWNER, WRITE_ROLES, Organiz
 from app.models.user import User
 from app.security.deps import get_current_membership, get_current_org_id, get_current_user, require_role
 from app.services.ai import budget as budget_service
-from app.services.ai.client import build_client
+from app.services.ai.client import api_error_detail, build_client
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 
@@ -165,6 +165,13 @@ def send_message(
         raise HTTPException(status_code=409, detail="El asistente sigue trabajando en esta conversación; espera a que termine.")
     except budget_service.BudgetExhausted as exc:
         raise HTTPException(status_code=402, detail=str(exc))
+    except Exception as exc:
+        # Lo que sobrevivió a los reintentos del SDK: mensaje claro, no un 500.
+        mapped = api_error_detail(exc)
+        if mapped is None:
+            raise
+        db.rollback()
+        raise HTTPException(status_code=mapped[0], detail=mapped[1]) from exc
     return _message_out(db, result.final)
 
 

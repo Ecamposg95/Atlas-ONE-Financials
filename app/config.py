@@ -15,6 +15,9 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# Modelo del asistente si no se fija ANTHROPIC_MODEL (ni el alias AI_MODEL).
+DEFAULT_AI_MODEL = "claude-haiku-5-5"
+
 _DEV_SECRET = "arca-dev-secret-key-not-for-production-use-0000"
 _DEV_DATABASE_URL = "sqlite:///./arca_dev.db"
 
@@ -46,6 +49,8 @@ class Settings:
     ai_effort: str
     ai_max_tokens: int
     ai_budget_default_usd: Decimal
+    ai_timeout_seconds: float = 120.0
+    ai_max_retries: int = 3
     # CFDI (ADR-017/018): apagado hasta que haya servicio de llaves y proveedor.
     # Detalle de valores en app/services/cfdi/configuracion.py.
     cfdi_timbrado_habilitado: bool = False
@@ -94,10 +99,13 @@ def _build_settings() -> Settings:
         login_max_failures=int(os.getenv("LOGIN_MAX_FAILURES", "5")),
         login_lock_minutes=int(os.getenv("LOGIN_LOCK_MINUTES", "15")),
         agent_rate_per_minute=int(os.getenv("AGENT_RATE_PER_MINUTE", "120")),
-        ai_model=os.getenv("AI_MODEL", "claude-opus-5-5"),
+        # ANTHROPIC_MODEL manda; AI_MODEL queda como alias de la configuración anterior.
+        ai_model=(os.getenv("ANTHROPIC_MODEL") or os.getenv("AI_MODEL") or DEFAULT_AI_MODEL).strip(),
         ai_effort=os.getenv("AI_EFFORT", "medium"),
         ai_max_tokens=int(os.getenv("AI_MAX_TOKENS", "16000")),
         ai_budget_default_usd=Decimal(os.getenv("AI_BUDGET_DEFAULT_USD", "20")),
+        ai_timeout_seconds=float(os.getenv("AI_TIMEOUT_SECONDS", "120")),
+        ai_max_retries=int(os.getenv("AI_MAX_RETRIES", "3")),
         cfdi_timbrado_habilitado=os.getenv("CFDI_TIMBRADO_HABILITADO", "false").lower() == "true",
         cfdi_firmante=os.getenv("CFDI_FIRMANTE", "kms").strip().lower(),
         cfdi_proveedor=os.getenv("CFDI_PROVEEDOR", "prodigia").strip().lower(),
