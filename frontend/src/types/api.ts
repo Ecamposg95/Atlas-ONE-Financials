@@ -1268,6 +1268,8 @@ export interface AnalyticsSeriesPoint {
 export interface AnalyticsSeries {
   points: AnalyticsSeriesPoint[]
   previous: { period: string; value: string; origin: 'historical' | 'live' }[] | null
+  /** Sin base completa en el año anterior: no hay «vs año pasado». */
+  comparison?: ComparisonStatus | null
   target: { period: string; value: string }[] | null
   opening_date: string | null
   historical_available: boolean

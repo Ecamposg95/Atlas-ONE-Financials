@@ -12,7 +12,7 @@ import {
 } from 'recharts'
 import { api } from '@/api/client'
 import { Button } from '@/components/ui/Button'
-import { formatCompact, formatMoney } from '@/lib/format'
+import { formatCompact, formatDayMonthYear, formatMoney } from '@/lib/format'
 import type { AnalyticsSeries } from '@/types/api'
 import { ChartSkeleton } from './Skeletons'
 
@@ -189,6 +189,12 @@ export function SalesByMonthChart({
         </div>
       </div>
       {data.historical_note ? <p className="mt-1 text-xs text-muted">{data.historical_note}.</p> : null}
+      {data.comparison && !data.comparison.available ? (
+        <p className="mt-1 text-xs text-muted">
+          Sin comparativo contra {year - 1}
+          {data.comparison.tracking_start ? `: hay ventas completas desde el ${formatDayMonthYear(data.comparison.tracking_start)}` : ''}.
+        </p>
+      ) : null}
 
       {!hasAnything ? (
         <div className="mt-4 flex flex-col items-center justify-center rounded-lg border border-dashed border-border px-4 py-10 text-center">

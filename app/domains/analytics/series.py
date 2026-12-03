@@ -173,11 +173,22 @@ def series(
 
     points = _points(db, organization_id, opening, start, end, grain, business_unit_id, fiscal_entity_id)
     previous = None
+    comparison = None
     if compare == "previous_year":
+        data_start = sales_data_start(db, organization)
+        # Un mes (o día) del año anterior sólo sirve de base si cae completo
+        # dentro de los datos; el mes en que arrancaron queda fuera por parcial.
         previous = [
             {"period": p["period"], "value": p["value"], "origin": p["origin"]}
             for p in _points(db, organization_id, opening, _shift_year(start, -1), _shift_year(end, -1), grain, business_unit_id, fiscal_entity_id)
+            if comparable_from(data_start, p["period"])
         ]
+        available = bool(previous) or comparable_from(data_start, _shift_year(start, -1))
+        comparison = {
+            "available": available,
+            "reason": None if available else "before_start",
+            "tracking_start": data_start,
+        }
     target = None
     if grain == "month" and not business_unit_id and not fiscal_entity_id:
         rows = (
@@ -201,11 +212,42 @@ def series(
     return {
         "points": points,
         "previous": previous,
+        "comparison": comparison,
         "target": target,
         "opening_date": opening,
         "historical_available": historical_available,
         "historical_note": ENTITY_NOTE if fiscal_entity_id else None,
     }
+
+
+def sales_data_start(db: Session, organization: Organization | None) -> date | None:
+    """Desde qué día hay ventas completas para comparar: el primer día del
+    histórico importado (si hay corte) o, sin histórico, el arranque en Atlas
+    (fecha de corte o primera operación). Lo anterior a esa fecha no se usa de
+    base: «+772 % vs 2025» sólo diría que en 2025 no se registraba."""
+    if organization is None:
+        return None
+    from app.domains.dashboard.service import tracking_start  # evita import circular
+
+    start = tracking_start(db, organization.id)
+    if organization.opening_date is not None:
+        first_history = (
+            db.query(func.min(HistoricalPoint.period_start))
+            .filter(
+                HistoricalPoint.organization_id == organization.id,
+                HistoricalPoint.metric == "net_sales",
+                HistoricalPoint.period_start < organization.opening_date,
+            )
+            .scalar()
+        )
+        if first_history is not None and (start is None or first_history < start):
+            start = first_history
+    return start
+
+
+def comparable_from(data_start: date | None, window_start: date) -> bool:
+    """¿La base que empieza en `window_start` cae completa dentro de los datos?"""
+    return data_start is None or window_start >= data_start
 
 
 def _has_history(db: Session, organization_id: str) -> bool:

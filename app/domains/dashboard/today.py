@@ -16,7 +16,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.company_date import local_date
-from app.domains.analytics.series import sales_by_unit_day
+from app.domains.analytics.series import comparable_from, sales_by_unit_day, sales_data_start
 from app.domains.dashboard.period import Period, resolve_period
 from app.models.agent import AgentProposal
 from app.models.business_unit import BusinessUnit
@@ -446,16 +446,22 @@ def branches_panel(
         else:
             origin, ref_month, last_day = "live", month, today.day
 
+    # Sólo sirve de base un mes que cae completo dentro de los datos (histórico
+    # importado o desde el arranque en Atlas); si no, no hay «vs 2025».
+    data_start = sales_data_start(db, organization)
     rows = []
     for unit in units:
         sales = tramo(unit.id, ref_month, last_day) or Decimal("0")
         delta_pct = delta_basis = None
-        previous_year = tramo(unit.id, ref_month.replace(year=ref_month.year - 1), last_day)
+        last_year_month = ref_month.replace(year=ref_month.year - 1)
+        previous_year = tramo(unit.id, last_year_month, last_day) if comparable_from(data_start, last_year_month) else None
         if previous_year:
             delta_pct, delta_basis = _pct(sales, previous_year), "previous_year"
         else:
             bases = []
             for back in range(1, 13):
+                if not comparable_from(data_start, _months_back(ref_month, back)):
+                    break
                 value = tramo(unit.id, _months_back(ref_month, back), last_day)
                 if value:
                     bases.append(value)
@@ -540,12 +546,15 @@ def branches_panel_range(
     opening = organization.opening_date
     origin = "historical" if opening and period.start < opening else "live"
 
+    data_start = sales_data_start(db, organization)
+    year_ok = comparable_from(data_start, last_year[0])
+    previous_ok = comparable_from(data_start, period.previous_start)
     rows = []
     for unit in units:
         sales = total(unit.id, period.start, period.end) or Decimal("0")
         delta_pct = delta_basis = None
-        previous_year = total(unit.id, *last_year)
-        previous = total(unit.id, period.previous_start, period.previous_end)
+        previous_year = total(unit.id, *last_year) if year_ok else None
+        previous = total(unit.id, period.previous_start, period.previous_end) if previous_ok else None
         if previous_year:
             delta_pct, delta_basis = _pct(sales, previous_year), "previous_year"
         elif previous:

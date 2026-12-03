@@ -86,7 +86,7 @@ def test_turno_de_solo_texto_y_forma_de_la_peticion(db, world):
     assert [b["type"] for b in res.final.blocks] == ["thinking", "text"]
 
     req = fake.requests[0]
-    assert req["model"] == "claude-opus-5-5" and req["max_tokens"] == 16000
+    assert req["model"] == "claude-haiku-5-5" and req["max_tokens"] == 16000
     assert req["thinking"] == {"type": "adaptive"} and req["output_config"] == {"effort": "medium"}
     assert "temperature" not in req and "top_p" not in req
     assert req["system"][-1]["cache_control"] == {"type": "ephemeral"}
@@ -109,11 +109,11 @@ def test_cada_llamada_registra_ai_usage_con_el_costo_de_la_tabla(db, world):
     res = _run(db, world, "saldos", fake)
     rows = db.query(AiUsage).filter_by(organization_id=world.org.id).order_by(AiUsage.created_at).all()
     assert len(rows) == 2
-    assert rows[0].cost_usd == Decimal("0.015600")   # 1000*4 + 500*20 + 8000*0.20 / 1e6
-    assert rows[1].cost_usd == Decimal("0.000600")
-    assert rows[0].model == "claude-opus-5-5" and rows[0].user_id == world.user.id
+    assert rows[0].cost_usd == Decimal("0.000430")   # Haiku 5.5: 1000*0.10 + 500*0.50 + 8000*0.01 / 1e6
+    assert rows[1].cost_usd == Decimal("0.000015")
+    assert rows[0].model == "claude-haiku-5-5" and rows[0].user_id == world.user.id
     assert res.assistant_messages[0].cache_read_tokens == 8000
-    assert res.final.cost_usd == Decimal("0.000600")
+    assert res.final.cost_usd == Decimal("0.000015")
 
 
 def test_dos_lecturas_en_paralelo_van_en_un_solo_tool_result(db, world):
