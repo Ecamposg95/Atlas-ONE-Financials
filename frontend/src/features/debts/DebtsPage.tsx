@@ -21,7 +21,7 @@ import { Modal } from '@/components/ui/Modal'
 import { Money } from '@/components/ui/Money'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { RowMenu } from '@/components/ui/RowMenu'
-import { Table, Card, STICKY_CELL, TableSkeleton } from '@/components/ui/Table'
+import { CardRow, Table, Card, STICKY_CELL, TableSkeleton } from '@/components/ui/Table'
 import { TaxSelect } from '@/components/ui/TaxSelect'
 import { defaultTreatment } from '@/lib/taxes'
 import { TableFooter } from '@/components/ui/Pagination'
@@ -316,6 +316,35 @@ export function DebtsPage({ config }: { config: Config }) {
     cancelMutation.mutate({ id: debt.id, reason })
   }
 
+  /** Acciones de una cuenta: las mismas en la tabla y en la tarjeta de teléfono. */
+  function rowActions(debt: Debt) {
+    const open = ['OPEN', 'PARTIAL', 'OVERDUE'].includes(debt.display_status)
+    return (
+      <>
+        {canWrite && open ? (
+          <Button variant="secondary" className="!px-2.5 !py-1 text-xs" onClick={() => openPayModal(debt)}>
+            {config.payAction}
+          </Button>
+        ) : (
+          <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => setDetailFor(debt)}>
+            Detalle
+          </Button>
+        )}
+        <RowMenu
+          label={`Más acciones de ${debt.description}`}
+          items={[
+            ...(canWrite && open ? [{ label: 'Ver detalle', onSelect: () => setDetailFor(debt) }] : []),
+            // La póliza vive en Contabilidad: Captura y Consulta no la ven (403).
+            ...(canAccounting ? [{ label: 'Ver póliza', onSelect: () => setEntryFor(debt) }] : []),
+            ...(canWrite && open && Number(debt.amount_paid) === 0
+              ? [{ label: 'Cancelar…', danger: true, onSelect: () => void askCancel(debt) }]
+              : []),
+          ]}
+        />
+      </>
+    )
+  }
+
   function closeModal() {
     setModalOpen(false)
     setError(null)
@@ -571,6 +600,44 @@ export function DebtsPage({ config }: { config: Config }) {
           secondary={hasUnits ? [5, 6] : [5]}
           stickyLast
           footer={<TableFooter page={data!} onOffsetChange={setOffset} noun="cuentas" />}
+          cards={items.map((debt) => (
+            <CardRow
+              key={debt.id}
+              selected={selection.selected.has(debt.id)}
+              leading={
+                <RowCheckbox
+                  checked={selection.selected.has(debt.id)}
+                  onChange={() => selection.toggle(debt.id)}
+                  label={`Seleccionar ${debt.description}`}
+                />
+              }
+              onOpen={() => setDetailFor(debt)}
+              title={
+                <>
+                  <span className="block truncate">{contactName(debt)}</span>
+                  <span className="line-clamp-2 text-xs font-normal text-muted">{debt.description}</span>
+                </>
+              }
+              figure={
+                <>
+                  <Money value={debt.balance} tone={debt.display_status === 'CANCELLED' ? 'muted' : 'ink'} />
+                  <span className="figures block text-[11px] text-muted">de {formatMoney(debt.amount)}</span>
+                </>
+              }
+              meta={
+                <>
+                  <span className={`figures ${debt.is_overdue ? 'font-medium text-neg' : ''}`}>
+                    Vence {formatDate(debt.due_date)}
+                  </span>
+                  {hasUnits && debt.business_unit_name ? (
+                    <span className="truncate">· {debt.business_unit_name}</span>
+                  ) : null}
+                  <DebtStatusBadge debt={debt} />
+                </>
+              }
+              actions={rowActions(debt)}
+            />
+          ))}
         >
           {items.map((debt) => (
             <tr
@@ -614,38 +681,7 @@ export function DebtsPage({ config }: { config: Config }) {
                 </span>
               </td>
               <td className={`px-3 py-2.5 text-right ${STICKY_CELL}`}>
-                <div className="flex items-center justify-end gap-1 whitespace-nowrap">
-                  {canWrite && ['OPEN', 'PARTIAL', 'OVERDUE'].includes(debt.display_status) ? (
-                    <Button variant="secondary" className="!px-2.5 !py-1 text-xs" onClick={() => openPayModal(debt)}>
-                      {config.payAction}
-                    </Button>
-                  ) : (
-                    <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => setDetailFor(debt)}>
-                      Detalle
-                    </Button>
-                  )}
-                  <RowMenu
-                    label={`Más acciones de ${debt.description}`}
-                    items={[
-                      ...(canWrite && ['OPEN', 'PARTIAL', 'OVERDUE'].includes(debt.display_status)
-                        ? [{ label: 'Ver detalle', onSelect: () => setDetailFor(debt) }]
-                        : []),
-                      // La póliza vive en Contabilidad: Captura y Consulta no la ven (403).
-                      ...(canAccounting ? [{ label: 'Ver póliza', onSelect: () => setEntryFor(debt) }] : []),
-                      ...(canWrite &&
-                      ['OPEN', 'PARTIAL', 'OVERDUE'].includes(debt.display_status) &&
-                      Number(debt.amount_paid) === 0
-                        ? [
-                            {
-                              label: 'Cancelar…',
-                              danger: true,
-                              onSelect: () => void askCancel(debt),
-                            },
-                          ]
-                        : []),
-                    ]}
-                  />
-                </div>
+                <div className="flex items-center justify-end gap-1 whitespace-nowrap">{rowActions(debt)}</div>
               </td>
             </tr>
           ))}

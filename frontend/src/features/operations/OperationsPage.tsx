@@ -15,7 +15,7 @@ import { Money } from '@/components/ui/Money'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { RowMenu } from '@/components/ui/RowMenu'
-import { Table, TableSkeleton } from '@/components/ui/Table'
+import { CardRow, Table, TableSkeleton } from '@/components/ui/Table'
 import { TaxSelect } from '@/components/ui/TaxSelect'
 import { ISR_RETENTION_RATES, IVA_RETENTION_RATES, defaultTreatment, splitTotal } from '@/lib/taxes'
 import { JournalEntryModal } from '@/components/ui/JournalEntryModal'
@@ -572,6 +572,64 @@ export function OperationsPage({ config }: { config: Config }) {
     )
   }
 
+  /** Acciones de una fila: las mismas en la tabla y en la tarjeta de teléfono. */
+  function rowActions(item: Operation) {
+    return (
+      <>
+        {config.kind === 'expense' ? (
+          <Button
+            variant="ghost"
+            className={`!px-2 !py-1 text-xs ${item.attachments_count > 0 ? '!text-ink' : ''}`}
+            aria-label={
+              item.attachments_count > 0
+                ? `Adjuntos de ${item.description} (${item.attachments_count})`
+                : `Adjuntar ticket o factura a ${item.description}`
+            }
+            title={item.attachments_count > 0 ? 'Ver adjuntos' : 'Adjuntar ticket o factura'}
+            onClick={() => setAttachmentsFor(item)}
+          >
+            <Paperclip className="h-3.5 w-3.5" />
+            {item.attachments_count > 0 ? <span className="figures">{item.attachments_count}</span> : null}
+          </Button>
+        ) : null}
+        {canWrite && item.status === 'PENDING' ? (
+          <Button
+            variant="secondary"
+            className="!px-2.5 !py-1 text-xs"
+            onClick={() => {
+              const accountId = item.financial_account_id || (accounts?.length === 1 ? accounts[0].id : '')
+              if (!accountId) {
+                toast('Primero elige la cuenta: edita la operación o crea una cuenta de dinero.', 'neg')
+                return
+              }
+              payMutation.mutate({ id: item.id, accountId })
+            }}
+          >
+            {config.payAction}
+          </Button>
+        ) : (
+          <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => setDetailFor(item)}>
+            Detalle
+          </Button>
+        )}
+        <RowMenu
+          label={`Más acciones de ${item.description}`}
+          items={[
+            ...(canWrite && item.status === 'PENDING' ? [{ label: 'Editar', onSelect: () => setDetailFor(item) }] : []),
+            // La póliza vive en Contabilidad: Captura y Consulta no la ven (403).
+            ...(item.status === 'PAID' && canAccounting
+              ? [{ label: 'Ver póliza', onSelect: () => setEntryFor(item) }]
+              : []),
+            // Pendiente o ya pagada: el API cancela las dos; la pagada con reverso.
+            ...(canWrite && item.status !== 'CANCELLED'
+              ? [{ label: 'Cancelar…', onSelect: () => openCancel(item), danger: true }]
+              : []),
+          ]}
+        />
+      </>
+    )
+  }
+
   return (
     <div>
       {config.kind === 'expense' ? <ApprovalNotice /> : null}
@@ -890,6 +948,41 @@ export function OperationsPage({ config }: { config: Config }) {
           ]}
           secondary={hasUnits ? [4, 5, 6, 7] : [4, 5, 6]}
           footer={<TableFooter page={data!} onOffsetChange={setOffset} noun={config.noun} />}
+          cards={items.map((item) => {
+            const contact = contactName(config.contactField === 'customer_id' ? item.customer_id : item.vendor_id)
+            return (
+              <CardRow
+                key={item.id}
+                selected={selection.selected.has(item.id)}
+                leading={
+                  <RowCheckbox
+                    checked={selection.selected.has(item.id)}
+                    onChange={() => selection.toggle(item.id)}
+                    label={`Seleccionar ${item.description}`}
+                  />
+                }
+                onOpen={() => setDetailFor(item)}
+                title={item.description}
+                figure={<Money value={item.amount} tone={item.status === 'CANCELLED' ? 'muted' : 'ink'} />}
+                meta={
+                  <>
+                    <span className="figures">{formatDate(item.date)}</span>
+                    {contact !== '—' ? <span className="truncate">· {contact}</span> : null}
+                    {hasUnits && item.business_unit_name ? (
+                      <span className="truncate">· {item.business_unit_name}</span>
+                    ) : null}
+                    <StatusBadge status={item.status} paidLabel={config.paidLabel} />
+                    {item.deductibility_warning ? (
+                      <span className="rounded-full bg-warn/10 px-1.5 py-0.5 text-[11px] font-medium text-warn">
+                        No deducible
+                      </span>
+                    ) : null}
+                  </>
+                }
+                actions={rowActions(item)}
+              />
+            )
+          })}
         >
           {items.map((item) => (
             <tr
@@ -941,63 +1034,7 @@ export function OperationsPage({ config }: { config: Config }) {
                 <Money value={item.amount} tone={item.status === 'CANCELLED' ? 'muted' : 'ink'} />
               </td>
               <td className="px-3 py-2.5 text-right">
-                <div className="flex justify-end gap-1.5">
-                  {config.kind === 'expense' ? (
-                    <Button
-                      variant="ghost"
-                      className={`!px-2 !py-1 text-xs ${item.attachments_count > 0 ? '!text-ink' : ''}`}
-                      aria-label={
-                        item.attachments_count > 0
-                          ? `Adjuntos de ${item.description} (${item.attachments_count})`
-                          : `Adjuntar ticket o factura a ${item.description}`
-                      }
-                      title={item.attachments_count > 0 ? 'Ver adjuntos' : 'Adjuntar ticket o factura'}
-                      onClick={() => setAttachmentsFor(item)}
-                    >
-                      <Paperclip className="h-3.5 w-3.5" />
-                      {item.attachments_count > 0 ? (
-                        <span className="figures">{item.attachments_count}</span>
-                      ) : null}
-                    </Button>
-                  ) : null}
-                  {canWrite && item.status === 'PENDING' ? (
-                    <Button
-                      variant="secondary"
-                      className="!px-2.5 !py-1 text-xs"
-                      onClick={() => {
-                        const accountId =
-                          item.financial_account_id || (accounts?.length === 1 ? accounts[0].id : '')
-                        if (!accountId) {
-                          toast('Primero elige la cuenta: edita la operación o crea una cuenta de dinero.', 'neg')
-                          return
-                        }
-                        payMutation.mutate({ id: item.id, accountId })
-                      }}
-                    >
-                      {config.payAction}
-                    </Button>
-                  ) : (
-                    <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => setDetailFor(item)}>
-                      Detalle
-                    </Button>
-                  )}
-                  <RowMenu
-                    label={`Más acciones de ${item.description}`}
-                    items={[
-                      ...(canWrite && item.status === 'PENDING'
-                        ? [{ label: 'Editar', onSelect: () => setDetailFor(item) }]
-                        : []),
-                      // La póliza vive en Contabilidad: Captura y Consulta no la ven (403).
-                      ...(item.status === 'PAID' && canAccounting
-                        ? [{ label: 'Ver póliza', onSelect: () => setEntryFor(item) }]
-                        : []),
-                      // Pendiente o ya pagada: el API cancela las dos; la pagada con reverso.
-                      ...(canWrite && item.status !== 'CANCELLED'
-                        ? [{ label: 'Cancelar…', onSelect: () => openCancel(item), danger: true }]
-                        : []),
-                    ]}
-                  />
-                </div>
+                <div className="flex justify-end gap-1.5">{rowActions(item)}</div>
               </td>
             </tr>
           ))}
