@@ -797,7 +797,13 @@ export function AnalysisPage() {
                       <p className="figures text-[11px] text-muted">
                         {formatMoney(account.balance)}
                         {!seriesComparable ? (
-                          <NoComparison comparison={series?.comparison} className="ml-2 text-[11px]" />
+                          // Una vez por cuenta basta la palabra; el porqué va en el título.
+                          <span
+                            className="ml-2"
+                            title={trackingStart ? `Empezaste en Atlas Financials el ${formatDayMonthYear(trackingStart)}.` : undefined}
+                          >
+                            sin comparativo
+                          </span>
                         ) : (
                         <span className={`ml-2 ${change < 0 ? 'text-neg' : 'text-pos'}`}>
                           {change < 0 ? '▼' : '▲'} {formatCompact(Math.abs(change))}
