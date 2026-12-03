@@ -26,6 +26,7 @@ import type {
   VatReport,
 } from '@/types/api'
 import { toast } from '@/stores/toastStore'
+import { DateInput } from '@/components/ui/DateInput'
 
 type Tab = 'pl' | 'balance' | 'flow' | 'iva' | 'cartera' | 'patrimonio'
 
@@ -386,8 +387,8 @@ export function ReportsPage() {
               {period === 'custom' ? (
                 <div className="flex items-center gap-1.5 text-xs text-muted">
                   <span>Del</span>
-                  <input
-                    type="date"
+                  <DateInput
+                    aria-label="Desde"
                     value={customRange.start}
                     max={customRange.end}
                     onChange={(event) =>
@@ -396,8 +397,8 @@ export function ReportsPage() {
                     className="rounded border border-border bg-surface px-2 py-1.5 text-sm text-ink"
                   />
                   <span>al</span>
-                  <input
-                    type="date"
+                  <DateInput
+                    aria-label="Hasta"
                     value={customRange.end}
                     min={customRange.start}
                     onChange={(event) =>

@@ -1,5 +1,6 @@
 import { useId } from 'react'
-import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
+import type { ChangeEvent, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
+import { DateInput } from '@/components/ui/DateInput'
 
 const inputClass =
   'w-full rounded border border-border bg-surface px-3 py-2.5 text-sm text-ink transition-colors ' +
@@ -39,6 +40,30 @@ export function TextInput({
   action,
   ...props
 }: { label: string; required?: boolean; hint?: string; action?: ReactNode } & InputHTMLAttributes<HTMLInputElement>) {
+  if (props.type === 'date') {
+    // Fechas en dd/mm/aaaa aunque el navegador esté en inglés (ver DateInput).
+    const { value, onChange, min, max, disabled, name } = props
+    return (
+      <Field label={label} required={required} hint={hint} action={action}>
+        {(id) => (
+          <DateInput
+            id={id}
+            name={name}
+            fullWidth
+            aria-required={required}
+            required={required}
+            disabled={disabled}
+            value={typeof value === 'string' ? value : ''}
+            min={typeof min === 'string' ? min : undefined}
+            max={typeof max === 'string' ? max : undefined}
+            // Los manejadores sólo leen `event.target.value`.
+            onChange={onChange ? (event) => onChange(event as ChangeEvent<HTMLInputElement>) : undefined}
+            className={inputClass}
+          />
+        )}
+      </Field>
+    )
+  }
   return (
     <Field label={label} required={required} hint={hint} action={action}>
       {(id) => <input id={id} aria-required={required} required={required} className={inputClass} {...props} />}

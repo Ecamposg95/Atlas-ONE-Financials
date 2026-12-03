@@ -30,6 +30,7 @@ import { formatDate, formatMoney, today } from '@/lib/format'
 import { useAccounts, useCategories, useDimensions } from '@/lib/hooks'
 import type { Page, Transaction } from '@/types/api'
 import { usePermissions } from '@/lib/permissions'
+import { DateInput } from '@/components/ui/DateInput'
 
 const TYPE_LABELS: Record<string, { label: string; inflow: boolean }> = {
   INCOME: { label: 'Ingreso', inflow: true },
@@ -280,15 +281,15 @@ export function TransactionsPage() {
             />
             <div className="flex items-center gap-1.5 text-xs text-muted">
               <span>Del</span>
-              <input
-                type="date"
+              <DateInput
+                aria-label="Desde"
                 value={urlFilters.start}
                 onChange={(event) => setUrlFilters({ start: event.target.value })}
                 className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-ink"
               />
               <span>al</span>
-              <input
-                type="date"
+              <DateInput
+                aria-label="Hasta"
                 value={urlFilters.end}
                 onChange={(event) => setUrlFilters({ end: event.target.value })}
                 className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-ink"

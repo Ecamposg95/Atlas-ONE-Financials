@@ -71,6 +71,7 @@ import {
   withCustomerDefault,
 } from '@/features/fiscal/CfdiOperationFields'
 import type { Expense, FinancialAccount, Income, Page, TaxTreatment } from '@/types/api'
+import { DateInput } from '@/components/ui/DateInput'
 
 type Operation = Income & Expense
 
@@ -707,15 +708,15 @@ export function OperationsPage({ config }: { config: Config }) {
           <div className="mt-2 flex flex-wrap items-end gap-2 rounded-xl border border-border bg-surface px-3 py-2.5">
             <div className="flex items-center gap-1.5 text-xs text-muted">
               <span>Del</span>
-              <input
-                type="date"
+              <DateInput
+                aria-label="Desde"
                 value={filters.start}
                 onChange={(event) => setFilters({ start: event.target.value })}
                 className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-ink"
               />
               <span>al</span>
-              <input
-                type="date"
+              <DateInput
+                aria-label="Hasta"
                 value={filters.end}
                 onChange={(event) => setFilters({ end: event.target.value })}
                 className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-ink"

@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/Button'
 import { TableFooter } from '@/components/ui/Pagination'
 import { formatDate, formatMoney, today } from '@/lib/format'
 import type { JournalEntry, Page } from '@/types/api'
+import { DateInput } from '@/components/ui/DateInput'
 
 const SOURCE_LABELS: Record<string, string> = {
   income: 'Ingreso',
@@ -181,8 +182,7 @@ function EntryDetail({
                       Se revierte con fecha <span className="figures">{formatDate(entry.date)}</span>
                     </p>
                   ) : (
-                    <input
-                      type="date"
+                    <DateInput
                       aria-label="Fecha del reverso"
                       className="rounded border border-border bg-surface px-2 py-1.5 text-sm"
                       value={date}
