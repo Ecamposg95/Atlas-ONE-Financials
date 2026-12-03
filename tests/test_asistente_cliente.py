@@ -132,7 +132,10 @@ def test_limite_de_tasa_responde_429_y_libera_la_conversacion(client):
 # --- Tokens en la bitácora ---------------------------------------------------
 
 
-def test_cada_llamada_deja_sus_tokens_en_el_log(client, caplog):
+def test_cada_llamada_deja_sus_tokens_en_el_log(client, caplog, monkeypatch):
+    # En CI, `alembic upgrade` (fileConfig) apaga los loggers ya creados; en
+    # producción corre en otro proceso, antes de uvicorn.
+    monkeypatch.setattr(logging.getLogger("financials.assistant"), "disabled", False)
     headers, conv_id = _conversation(client)
     scripted = _ScriptedAnthropic([_turn([_text("Tienes $1,000.")], stop_reason="end_turn", input_tokens=1200, output_tokens=80)])
     fastapi_app.dependency_overrides[get_ai_client] = lambda: scripted
