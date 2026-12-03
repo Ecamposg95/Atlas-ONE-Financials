@@ -169,7 +169,7 @@ def test_accounting_reports_category_movements(client):
         day=min(today.day, 28)
     )
     # Mes pasado: renta 10,000. Este mes: renta 25,000 → subió 15,000.
-    _expense(client, headers, account, cats["Renta"], "10000", prev_month_same_day.replace(day=5))
+    _expense(client, headers, account, cats["Renta"], "10000", prev_month_same_day.replace(day=1))
     _expense(client, headers, account, cats["Renta"], "25000", today.replace(day=min(today.day, 28)))
     client.post(
         "/api/income",

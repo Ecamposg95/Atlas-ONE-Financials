@@ -171,7 +171,7 @@ def test_category_series_stacks_paid_expenses_by_month(client):
         "/api/expenses",
         headers=headers,
         json={
-            "date": today.replace(day=10).isoformat(),
+            "date": today.replace(day=1).isoformat(),
             "description": "Renta con IVA",
             "amount": "11600",
             "tax_rate": "0.16",

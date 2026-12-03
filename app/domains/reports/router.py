@@ -1,11 +1,12 @@
 from datetime import date as date_type
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
 from app.core.company_date import organization_today
 from app.database import get_db
-from app.domains.dashboard.service import tracking_start
+from app.domains.dashboard.service import snapshot_comparison, tracking_start
 from app.domains.reports import service
 from app.domains.reports.export import XLSX_MEDIA_TYPE, to_csv, to_xlsx
 from app.security.deps import get_current_org_id
@@ -90,7 +91,10 @@ def aging(
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
 ):
-    return service.aging_report(db, org_id, kind)
+    report = service.aging_report(db, org_id, kind)
+    # «vs hace un mes» sólo si hace un mes la empresa ya llevaba aquí su cartera.
+    base = report["as_of"] - timedelta(days=30)
+    return {**report, "comparison": snapshot_comparison(base, tracking_start(db, org_id))}
 
 
 @router.get("/net-worth")
@@ -99,7 +103,11 @@ def net_worth(
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
 ):
-    return service.net_worth(db, org_id, months)
+    report = service.net_worth(db, org_id, months)
+    # El cambio «desde el mes pasado» se mide contra el cierre del mes anterior:
+    # si entonces la empresa aún no empezaba aquí, sería todo su patrimonio.
+    base = report["as_of"].replace(day=1) - timedelta(days=1)
+    return {**report, "comparison": snapshot_comparison(base, tracking_start(db, org_id))}
 
 
 def _export_table(
@@ -253,7 +261,10 @@ def cash_series(
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
 ):
-    return service.cash_series(db, org_id, days, business_unit_id=business_unit_id)
+    series = service.cash_series(db, org_id, days, business_unit_id=business_unit_id)
+    # El cambio del rango (y el de cada cuenta) parte del saldo del primer día:
+    # si es de antes de empezar en Atlas, ese saldo es cero o de muestra.
+    return {**series, "comparison": snapshot_comparison(series["start"], tracking_start(db, org_id))}
 
 
 @router.get("/category-series")

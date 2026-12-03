@@ -21,6 +21,7 @@ import { NO_PERMISSION, usePermissions } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/authStore'
 import type { AgentKey, Organization } from '@/types/api'
 import { toast } from '@/stores/toastStore'
+import { confirmDialog } from '@/stores/dialogStore'
 
 export function SettingsPage() {
   const { organization, user } = useAuthStore()
@@ -162,7 +163,7 @@ function AgentKeysSection() {
       await api.delete(`/agent-keys/${id}`)
     },
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['agent-keys'] }),
-    onError: (err) => window.alert(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'neg'),
   })
 
   return (
@@ -221,9 +222,14 @@ function AgentKeysSection() {
                 <Button
                   variant="ghost"
                   className="!px-2 !py-1 text-xs"
-                  onClick={() => {
-                    if (window.confirm(`¿Revocar la llave "${key.name}"? El agente perderá acceso.`))
-                      revokeMutation.mutate(key.id)
+                  onClick={async () => {
+                    const ok = await confirmDialog({
+                      title: 'Revocar llave',
+                      message: `¿Revocar la llave «${key.name}»? El agente perderá acceso.`,
+                      confirmLabel: 'Revocar',
+                      danger: true,
+                    })
+                    if (ok) revokeMutation.mutate(key.id)
                   }}
                 >
                   Revocar

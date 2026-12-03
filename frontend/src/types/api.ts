@@ -527,6 +527,15 @@ export interface DashboardPeriod {
   previous_end: string
 }
 
+/** ¿Se vale comparar contra el pasado? No si la base es de antes de que la
+ *  empresa empezara en Atlas: la diferencia sólo diría que antes no se registraba. */
+export interface ComparisonStatus {
+  available: boolean
+  reason: 'before_start' | null
+  /** Fecha de corte o, sin ella, la primera operación registrada. */
+  tracking_start: string | null
+}
+
 export interface DashboardSummary {
   /** Las cifras `monthly_*`, `previous_*` y `expense_categories` son de este periodo. */
   period: DashboardPeriod
@@ -543,12 +552,7 @@ export interface DashboardSummary {
   previous_period_end?: string
   /** Si el periodo anterior es de antes de que la empresa empezara en Atlas,
    *  no se compara: la diferencia sólo diría que antes no se registraba. */
-  comparison?: {
-    available: boolean
-    reason: 'before_start' | null
-    /** Fecha de corte o, sin ella, la primera operación registrada. */
-    tracking_start: string | null
-  }
+  comparison?: ComparisonStatus
   receivables: number
   overdue_receivables: number
   payables: number
@@ -723,6 +727,8 @@ export interface AgingReport {
   overdue: number
   average_days: number
   previous_average_days: number | null
+  /** «vs hace un mes» sólo si hace un mes la empresa ya estaba en Atlas. */
+  comparison?: ComparisonStatus
 }
 
 export interface NetWorthPoint {
@@ -741,6 +747,8 @@ export interface NetWorth {
   net_worth: number
   change_vs_previous_month: number
   series: NetWorthPoint[]
+  /** El cambio del mes sólo si el cierre anterior ya es de después del arranque. */
+  comparison?: ComparisonStatus
 }
 
 export interface JournalLine {

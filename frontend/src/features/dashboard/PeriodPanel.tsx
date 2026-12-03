@@ -8,6 +8,7 @@ import { Segmented } from '@/components/ui/Segmented'
 import { formatDayMonthYear, formatMoney } from '@/lib/format'
 import type { DashboardSummary } from '@/types/api'
 import { PERIOD_OPTIONS, rangeLabel, rangeProblem, type PeriodKey, type PeriodSelection } from './period'
+import { DateInput } from '@/components/ui/DateInput'
 
 export function PeriodSelector({
   selection,
@@ -35,8 +36,7 @@ export function PeriodSelector({
       <Segmented size="sm" options={PERIOD_OPTIONS} value={selection.key} onChange={choose} />
       {selection.key === 'rango' ? (
         <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
-          <input
-            type="date"
+          <DateInput
             aria-label="Desde"
             value={selection.desde}
             max={selection.hasta || undefined}
@@ -44,8 +44,7 @@ export function PeriodSelector({
             className="figures rounded-lg border border-border bg-surface px-2 py-1 text-sm text-ink"
           />
           <span>a</span>
-          <input
-            type="date"
+          <DateInput
             aria-label="Hasta"
             value={selection.hasta}
             min={selection.desde || undefined}

@@ -18,6 +18,7 @@ import { formatDate, formatMoney, splitMoney } from '@/lib/format'
 import { useDimensions } from '@/lib/hooks'
 import { PERIOD_OPTIONS, rangeForPeriod, type PeriodKey } from '@/lib/periods'
 import type { VendorGroupSummary } from '@/types/api'
+import { DateInput } from '@/components/ui/DateInput'
 
 const REFERENCE_LABS = 'Laboratorios de referencia'
 const PRESETS = PERIOD_OPTIONS.filter((option) => option.key !== 'all')
@@ -146,16 +147,14 @@ export function VendorGroupsPage() {
           ))}
           <div className="flex items-center gap-1.5 text-xs text-muted">
             <span>Del</span>
-            <input
-              type="date"
+            <DateInput
               aria-label="Desde"
               value={start}
               onChange={(event) => setStart(event.target.value)}
               className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-ink"
             />
             <span>al</span>
-            <input
-              type="date"
+            <DateInput
               aria-label="Hasta"
               value={end}
               onChange={(event) => setEnd(event.target.value)}

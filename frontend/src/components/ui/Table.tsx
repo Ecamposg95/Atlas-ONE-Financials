@@ -10,6 +10,7 @@ export function Table({
   secondary,
   stickyLast = false,
   dense = false,
+  cards,
 }: {
   headers: (string | ReactNode)[]
   children: ReactNode
@@ -23,13 +24,20 @@ export function Table({
   /** Celdas con 12px de margen lateral en vez de 16: para tablas anchas que
    *  deben caber sin scroll lateral en una laptop. Las filas usan `px-3`. */
   dense?: boolean
+  /** En teléfono (<640px) estas tarjetas (`<li>`, ver `CardRow`) sustituyen a
+   *  la tabla: una fila por tarjeta con sus mismas acciones, sin scroll lateral.
+   *  El pie (paginación) es el mismo para las dos vistas. */
+  cards?: ReactNode
 }) {
   return (
     <div className="panel overflow-hidden">
-      <div className="overflow-x-auto">
+      {/* `table-scroll`: alto máximo con scroll propio desde tableta, para que
+          el encabezado (`table-head`) se quede arriba al recorrer la lista. */}
+      {cards ? <ul className="divide-y divide-border sm:hidden">{cards}</ul> : null}
+      <div className={`table-scroll overflow-x-auto ${cards ? 'hidden sm:block' : ''}`}>
         <table className="w-full text-sm" data-secondary={secondary?.join(' ')}>
-          <thead>
-            <tr className="border-b border-border bg-surface-2/40 text-left">
+          <thead className="table-head">
+            <tr className="text-left">
               {headers.map((header, index) => (
                 <th
                   key={index}
@@ -47,6 +55,57 @@ export function Table({
       </div>
       {footer}
     </div>
+  )
+}
+
+/** Una fila como tarjeta en teléfono: lo que identifica la fila arriba (con
+ *  su cifra a la derecha) y, abajo, los datos de apoyo con las acciones a la
+ *  derecha. `onOpen` hace de la cabecera un botón al detalle. */
+export function CardRow({
+  leading,
+  title,
+  figure,
+  meta,
+  actions,
+  onOpen,
+  selected = false,
+}: {
+  /** Casilla de selección. */
+  leading?: ReactNode
+  title: ReactNode
+  figure: ReactNode
+  meta?: ReactNode
+  actions?: ReactNode
+  onOpen?: () => void
+  selected?: boolean
+}) {
+  const head = (
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0 font-medium leading-snug">{title}</div>
+      <div className="shrink-0 text-right">{figure}</div>
+    </div>
+  )
+  return (
+    <li className={`px-3 py-3 ${selected ? 'bg-accent-soft/40' : ''}`}>
+      <div className="flex items-start gap-2.5">
+        {leading ? <div className="pt-0.5">{leading}</div> : null}
+        <div className="min-w-0 flex-1">
+          {onOpen ? (
+            <button type="button" onClick={onOpen} className="block min-h-0 w-full rounded text-left">
+              {head}
+            </button>
+          ) : (
+            head
+          )}
+          {meta || actions ? (
+            <div className="mt-1.5 flex items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">{meta}</div>
+              {actions ? <div className="-mr-1 flex shrink-0 items-center gap-1">{actions}</div> : null}
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </li>
   )
 }
 

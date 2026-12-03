@@ -18,6 +18,7 @@ import { formatMoney } from '@/lib/format'
 import { useAccounts, useCategories, useContacts } from '@/lib/hooks'
 import { useAuthStore } from '@/stores/authStore'
 import { usePermissions } from '@/lib/permissions'
+import { toast } from '@/stores/toastStore'
 
 interface RecurringRule {
   id: string
@@ -137,7 +138,7 @@ export function RecurringPanel() {
       })
     },
     onSuccess: invalidate,
-    onError: (err) => window.alert(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'neg'),
   })
 
   const generate = useMutation({

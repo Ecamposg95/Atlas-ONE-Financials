@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/Button'
 import { downloadErrorMessage } from '@/lib/download'
 import { permissionsFor } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/authStore'
+import { confirmDialog, promptDialog } from '@/stores/dialogStore'
 import type { Attachment, Page } from '@/types/api'
 
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
@@ -217,21 +218,25 @@ export function AttachmentsPanel({ expenseId }: { expenseId: string }) {
     onSettled: () => setReplacing(null),
   })
 
-  function chooseReplacement(file: File | undefined) {
+  async function chooseReplacement(file: File | undefined) {
     const item = replacing
     if (!item || !file) {
       setReplacing(null)
       return
     }
-    const reason = window.prompt(
-      `¿Por qué sustituyes "${item.filename}" por "${file.name}"? El anterior se conserva dado de baja y el motivo queda en el historial.`,
-    )
-    if (reason === null || reason.trim().length < 3) {
-      if (reason !== null) setErrors(['Escribe el motivo de la sustitución: queda en el historial.'])
+    const reason = await promptDialog({
+      title: 'Sustituir comprobante',
+      message: `«${item.filename}» se reemplaza por «${file.name}». El anterior se conserva dado de baja y el motivo queda en el historial.`,
+      inputLabel: 'Motivo de la sustitución',
+      placeholder: 'La factura venía con el RFC equivocado',
+      minLength: 3,
+      confirmLabel: 'Sustituir',
+    })
+    if (reason === null) {
       setReplacing(null)
       return
     }
-    replaceMutation.mutate({ item, file, reason: reason.trim() })
+    replaceMutation.mutate({ item, file, reason })
   }
 
   const removeMutation = useMutation({
@@ -358,10 +363,14 @@ export function AttachmentsPanel({ expenseId }: { expenseId: string }) {
                       aria-label={`Quitar ${item.filename}`}
                       title="Quitar"
                       disabled={removeMutation.isPending}
-                      onClick={() => {
-                        if (window.confirm(`¿Quitar "${item.filename}" de este gasto?`)) {
-                          removeMutation.mutate(item.id)
-                        }
+                      onClick={async () => {
+                        const ok = await confirmDialog({
+                          title: 'Quitar comprobante',
+                          message: `¿Quitar «${item.filename}» de este gasto?`,
+                          confirmLabel: 'Quitar',
+                          danger: true,
+                        })
+                        if (ok) removeMutation.mutate(item.id)
                       }}
                     >
                       <Trash2 className="h-4 w-4" />
@@ -382,7 +391,7 @@ export function AttachmentsPanel({ expenseId }: { expenseId: string }) {
         className="hidden"
         accept={ACCEPT}
         onChange={(event) => {
-          chooseReplacement(event.target.files?.[0])
+          void chooseReplacement(event.target.files?.[0])
           event.target.value = ''
         }}
       />

@@ -22,6 +22,7 @@ import type {
   BankTransactionBrief,
   Page,
 } from '@/types/api'
+import { confirmDialog } from '@/stores/dialogStore'
 
 const RECONCILABLE = ['BANK', 'PROCESSOR', 'OTHER']
 
@@ -779,9 +780,14 @@ function StatementView({
           <Button
             variant="danger"
             disabled={cancel.isPending}
-            onClick={() => {
-              if (window.confirm('Se descarta este estado de cuenta y sus coincidencias. Los movimientos no cambian.'))
-                cancel.mutate()
+            onClick={async () => {
+              const ok = await confirmDialog({
+                title: 'Descartar estado de cuenta',
+                message: 'Se descarta este estado de cuenta y sus coincidencias. Los movimientos no cambian.',
+                confirmLabel: 'Descartar',
+                danger: true,
+              })
+              if (ok) cancel.mutate()
             }}
           >
             Descartar estado de cuenta

@@ -18,6 +18,7 @@ import { PeriodResultsPanel, PeriodResultsSkeleton, PeriodSelector } from './Per
 import { SalesByMonthChart } from './SalesByMonthChart'
 import { BranchesSkeleton, MoneySkeleton, WeekSkeleton } from './Skeletons'
 import { WeekPayablesPanel } from './WeekPayablesPanel'
+import { DateInput } from '@/components/ui/DateInput'
 
 function weekLabel(start: string, end: string): string {
   const fmt = (iso: string) => {
@@ -81,8 +82,7 @@ export function DashboardPage() {
         <DimensionFilterSelects value={dimensions} onChange={setDimensions} />
         <label className="flex items-center gap-2 text-xs text-muted">
           <span>Semana</span>
-          <input
-            type="date"
+          <DateInput
             aria-label="Semana"
             value={weekOf}
             onChange={(event) => update({ semana: event.target.value })}

@@ -15,6 +15,8 @@ import type {
   AssistantStatus,
   Page,
 } from '@/types/api'
+import { toast } from '@/stores/toastStore'
+import { confirmDialog } from '@/stores/dialogStore'
 
 const EXAMPLES = [
   '¿Cuánto dinero tengo disponible?',
@@ -126,7 +128,7 @@ export function AssistantPage() {
       if (id === selectedId) select(null)
       void queryClient.invalidateQueries({ queryKey: ['assistant-conversations'] })
     },
-    onError: (err) => window.alert(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'neg'),
   })
 
   const resolveMutation = useMutation({
@@ -139,7 +141,7 @@ export function AssistantPage() {
         void queryClient.invalidateQueries({ queryKey: [key] })
       }
     },
-    onError: (err) => window.alert(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'neg'),
   })
 
   const messages = conversation.data?.messages ?? []
@@ -201,8 +203,14 @@ export function AssistantPage() {
             <button
               type="button"
               aria-label="Borrar conversación"
-              onClick={() => {
-                if (window.confirm('¿Borrar esta conversación?')) deleteMutation.mutate(item.id)
+              onClick={async () => {
+                const ok = await confirmDialog({
+                  title: 'Borrar conversación',
+                  message: '¿Borrar esta conversación? No se puede recuperar.',
+                  confirmLabel: 'Borrar',
+                  danger: true,
+                })
+                if (ok) deleteMutation.mutate(item.id)
               }}
               className="mr-1 rounded p-1 text-muted opacity-0 transition-opacity hover:text-neg group-hover:opacity-100"
             >

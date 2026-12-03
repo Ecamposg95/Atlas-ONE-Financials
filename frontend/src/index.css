@@ -297,6 +297,31 @@ main::-webkit-scrollbar-thumb {
   }
 }
 
+/* Encabezado fijo en tablas largas. `position: sticky` se pega al contenedor
+   con scroll más cercano, y el de la tabla es su envoltura de scroll lateral:
+   por eso, desde tableta, la envoltura tiene alto máximo y su propio scroll
+   vertical (el resto de la página sigue desplazándose en <main>). Una tabla
+   corta no llega al tope y se ve como siempre. Las celdas del encabezado son
+   opacas (el tinte va sobre el panel) y la línea inferior es una sombra: con
+   `border-collapse` el borde no viaja con la celda fija. */
+@media (min-width: 640px) {
+  .table-scroll {
+    max-height: max(18rem, calc(100dvh - 15rem));
+    overflow-y: auto;
+  }
+}
+.table-head > tr > th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: linear-gradient(hsl(var(--surface-2) / 0.4), hsl(var(--surface-2) / 0.4)) hsl(var(--surface));
+  box-shadow: inset 0 -1px 0 hsl(var(--border));
+}
+/* La esquina (acciones fijas a la derecha) va encima de todo. */
+.table-head > tr > th.sticky {
+  z-index: 3;
+}
+
 /* Columnas secundarias: en pantallas chicas se esconden para que la tabla quepa
    sin scroll lateral. El índice va en data-secondary, base 1. */
 @media (max-width: 640px) {
@@ -325,7 +350,9 @@ main::-webkit-scrollbar-thumb {
     display: none !important;
   }
   main,
-  .app-shell {
+  .app-shell,
+  .table-scroll {
+    max-height: none !important;
     overflow: visible !important;
     height: auto !important;
   }

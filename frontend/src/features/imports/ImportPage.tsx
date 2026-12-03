@@ -19,6 +19,7 @@ import { formatDate, formatMoney } from '@/lib/format'
 import { useAccounts, useCategories, useDimensions } from '@/lib/hooks'
 import type { ImportBatch, ImportBatchDetail, ImportKind, ImportRow, ImportRowStatus, Page } from '@/types/api'
 import { NO_PERMISSION, usePermissions } from '@/lib/permissions'
+import { confirmDialog } from '@/stores/dialogStore'
 
 const PAGE_SIZE = 50
 
@@ -271,8 +272,14 @@ export function ImportPage() {
           onError={setError}
           confirming={confirmMutation.isPending}
           onConfirm={() => confirmMutation.mutate(batch.id)}
-          onDiscard={() => {
-            if (window.confirm('¿Descartar esta importación? No se registrará nada.')) discardMutation.mutate(batch.id)
+          onDiscard={async () => {
+            const ok = await confirmDialog({
+              title: 'Descartar importación',
+              message: '¿Descartar esta importación? No se registrará nada.',
+              confirmLabel: 'Descartar',
+              danger: true,
+            })
+            if (ok) discardMutation.mutate(batch.id)
           }}
           onResheet={(sheet) => (file ? uploadMutation.mutate({ chosen: file, sheet }) : undefined)}
           canResheet={file !== null}
