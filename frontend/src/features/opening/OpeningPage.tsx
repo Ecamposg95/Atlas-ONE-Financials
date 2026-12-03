@@ -22,6 +22,7 @@ import { Card, Table } from '@/components/ui/Table'
 import { formatDate, monthStart } from '@/lib/format'
 import { usePermissions } from '@/lib/permissions'
 import type { OpeningAccountRow, OpeningOtherRow, OpeningStatus, OpeningSummary } from '@/types/api'
+import { toast } from '@/stores/toastStore'
 
 const QUERY_KEY = ['opening']
 
@@ -340,7 +341,7 @@ function CutoffCard({
     mutationFn: async (status: OpeningStatus) =>
       (await api.patch<OpeningSummary>('/opening', { opening_status: status })).data,
     onSuccess: (saved) => queryClient.setQueryData(QUERY_KEY, saved),
-    onError: (err) => window.alert(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'neg'),
   })
 
   return (

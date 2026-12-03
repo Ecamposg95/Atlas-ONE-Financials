@@ -15,6 +15,7 @@ import { Table } from '@/components/ui/Table'
 import { formatMoney } from '@/lib/format'
 import { PERIOD_OPTIONS, periodContaining, rangeForPeriod, type PeriodKey } from '@/lib/periods'
 import type { JournalEntry, LedgerAccount, Page, SatCode, TrialBalanceRow } from '@/types/api'
+import { toast } from '@/stores/toastStore'
 
 type Tab = 'diario' | 'balanza' | 'catalogo' | 'periodos'
 
@@ -65,7 +66,7 @@ export function AccountingPage() {
     mutationFn: async (account: LedgerAccount) =>
       (await api.patch<LedgerAccount>(`/accounting/accounts/${account.id}`, { active: !account.active })).data,
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['accounting', 'accounts'] }),
-    onError: (err) => window.alert(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'neg'),
   })
   const majors = useMemo(() => (accountsQuery.data ?? []).filter((account) => !account.parent_id), [accountsQuery.data])
   const catalogRows = useMemo(

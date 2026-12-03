@@ -17,6 +17,8 @@ import { OpeningBalanceForm } from '@/features/accounting/OpeningBalanceForm'
 import { SatExport } from '@/features/accounting/SatExport'
 import { formatDate, formatMoney } from '@/lib/format'
 import type { FiscalYear, LedgerAccount, OpeningBalance, Page } from '@/types/api'
+import { toast } from '@/stores/toastStore'
+import { confirmDialog } from '@/stores/dialogStore'
 
 interface Period {
   year: number
@@ -136,7 +138,7 @@ function FiscalYears({ onShowEntry }: { onShowEntry?: (id: string) => void }) {
       await api.post(`/periods/years/${year}/close`, { notes: null })
     },
     onSuccess: invalidate,
-    onError: (err) => window.alert(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'neg'),
   })
 
   const reopen = useMutation({
@@ -230,13 +232,14 @@ function FiscalYears({ onShowEntry }: { onShowEntry?: (id: string) => void }) {
                   variant="secondary"
                   className="!px-2.5 !py-1 text-xs"
                   disabled={close.isPending}
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        `¿Cerrar el ejercicio ${item.year}? Ingresos y gastos pasan a Resultados Acumulados y el año queda bajo candado.`,
-                      )
-                    )
-                      close.mutate(item.year)
+                  onClick={async () => {
+                    const ok = await confirmDialog({
+                      title: `Cerrar el ejercicio ${item.year}`,
+                      message:
+                        'Ingresos y gastos pasan a Resultados Acumulados y el año queda bajo candado. Reabrirlo pide un motivo.',
+                      confirmLabel: 'Cerrar ejercicio',
+                    })
+                    if (ok) close.mutate(item.year)
                   }}
                 >
                   Cerrar ejercicio
@@ -313,7 +316,7 @@ export function PeriodsPanel({ onShowEntry }: { onShowEntry?: (id: string) => vo
       await api.post('/periods/close', { year: period.year, month: period.month })
     },
     onSuccess: invalidate,
-    onError: (err) => window.alert(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'neg'),
   })
 
   const reopen = useMutation({
@@ -408,13 +411,13 @@ export function PeriodsPanel({ onShowEntry }: { onShowEntry?: (id: string) => vo
                   variant="secondary"
                   className="!px-2.5 !py-1 text-xs"
                   disabled={close.isPending}
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        `¿Cerrar ${monthName(period.label)}? No se podrán registrar ni corregir operaciones de ese mes.`,
-                      )
-                    )
-                      close.mutate(period)
+                  onClick={async () => {
+                    const ok = await confirmDialog({
+                      title: `Cerrar ${monthName(period.label)}`,
+                      message: 'No se podrán registrar ni corregir operaciones de ese mes. Reabrirlo pide un motivo.',
+                      confirmLabel: 'Cerrar mes',
+                    })
+                    if (ok) close.mutate(period)
                   }}
                 >
                   Cerrar mes

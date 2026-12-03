@@ -17,6 +17,7 @@ import { ProvenanceLine } from '@/features/imports/ProvenanceLine'
 import { formatDate, formatMoney } from '@/lib/format'
 import { useAccounts } from '@/lib/hooks'
 import type { Contact, Debt, JournalEntry, LedgerAccount, Page, Settlement } from '@/types/api'
+import { promptDialog } from '@/stores/dialogStore'
 
 function daysBetween(iso: string): number {
   const due = new Date(`${iso}T00:00:00`)
@@ -120,21 +121,21 @@ export function DebtDetailPanel({
     onError: (err) => setReverseMessage(errorMessage(err)),
   })
 
-  function askReverse(settlement: Settlement) {
+  async function askReverse(settlement: Settlement) {
     const what = kind === 'receivables' ? 'cobro' : 'pago'
     const effect =
       kind === 'receivables'
         ? `Los ${formatMoney(settlement.amount)} salen de ${accountName(settlement.financial_account_id)} y el cliente vuelve a deberlos.`
         : `Los ${formatMoney(settlement.amount)} regresan a ${accountName(settlement.financial_account_id)} y vuelves a deberlos.`
-    const reason = window.prompt(
-      `Revertir el ${what} del ${formatDate(settlement.date)}. ${effect} ` +
-        'Se registra un reverso con fecha de hoy; el original no se borra. ¿Por qué lo reviertes?',
-    )
+    const reason = await promptDialog({
+      title: `Revertir el ${what} del ${formatDate(settlement.date)}`,
+      message: `${effect} Se registra un reverso con fecha de hoy; el original no se borra.`,
+      inputLabel: `¿Por qué lo reviertes? Queda en el historial junto con quién revirtió el ${what}.`,
+      minLength: 3,
+      confirmLabel: `Revertir ${what}`,
+      danger: true,
+    })
     if (reason === null) return
-    if (reason.trim().length < 3) {
-      window.alert(`Escribe el motivo: queda en el historial junto con quién revirtió el ${what}.`)
-      return
-    }
     reverseSettlement.mutate({ id: settlement.id, reason })
   }
 

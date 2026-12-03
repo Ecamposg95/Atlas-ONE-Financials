@@ -56,6 +56,7 @@ import { usePermissions } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/authStore'
 import { toast } from '@/stores/toastStore'
 import type { Debt, Page } from '@/types/api'
+import { promptDialog } from '@/stores/dialogStore'
 
 interface Config {
   kind: 'receivables' | 'payables'
@@ -297,8 +298,23 @@ export function DebtsPage({ config }: { config: Config }) {
       invalidate()
       toast('Cuenta cancelada; su registro contable quedó revertido.', 'pos')
     },
-    onError: (err) => window.alert(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'neg'),
   })
+
+  async function askCancel(debt: Debt) {
+    const reason = await promptDialog({
+      title: 'Cancelar cuenta',
+      message: `«${debt.description}» por ${formatMoney(debt.amount)}. Se revierte su registro contable; el original no se borra.`,
+      inputLabel: 'Motivo de la cancelación',
+      placeholder: 'Se capturó dos veces',
+      minLength: 3,
+      confirmLabel: 'Cancelar cuenta',
+      cancelLabel: 'Regresar',
+      danger: true,
+    })
+    if (reason === null) return
+    cancelMutation.mutate({ id: debt.id, reason })
+  }
 
   function closeModal() {
     setModalOpen(false)
@@ -623,17 +639,7 @@ export function DebtsPage({ config }: { config: Config }) {
                             {
                               label: 'Cancelar…',
                               danger: true,
-                              onSelect: () => {
-                                const reason = window.prompt(
-                                  '¿Por qué cancelas esta cuenta? Se revertirá su registro contable y el motivo queda en el historial.',
-                                )
-                                if (reason === null) return
-                                if (reason.trim().length < 3) {
-                                  window.alert('Escribe el motivo de la cancelación: queda en el historial.')
-                                  return
-                                }
-                                cancelMutation.mutate({ id: debt.id, reason })
-                              },
+                              onSelect: () => void askCancel(debt),
                             },
                           ]
                         : []),

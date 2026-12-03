@@ -17,6 +17,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { toast } from '@/stores/toastStore'
 import type { CashCut, CashCutStatus, Page, PendingCashRow, PendingCashSummary, TodayCashRow } from '@/types/api'
 import { deliveryAge, mostOverdue } from './deliveryAge'
+import { confirmDialog } from '@/stores/dialogStore'
 
 /** La caja que se va a cortar y entregar en un paso. */
 interface HandOverTarget {
@@ -111,7 +112,7 @@ export function CashPage() {
       invalidate()
       setSelected(cut)
     },
-    onError: (err) => window.alert(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'neg'),
   })
 
   const cashAccounts = (accounts ?? []).filter((account) => account.type === 'CASH' && account.active)
@@ -793,10 +794,14 @@ function CutModal({
               variant="danger"
               className="!px-2.5 !py-1 text-xs"
               disabled={cancelMutation.isPending}
-              onClick={() => {
-                if (window.confirm('¿Cancelar este corte? Se revierten la entrega y el ajuste, si los hay.')) {
-                  cancelMutation.mutate()
-                }
+              onClick={async () => {
+                const ok = await confirmDialog({
+                  title: 'Cancelar corte',
+                  message: '¿Cancelar este corte? Se revierten la entrega y el ajuste, si los hay.',
+                  confirmLabel: 'Cancelar corte',
+                  danger: true,
+                })
+                if (ok) cancelMutation.mutate()
               }}
             >
               Cancelar corte

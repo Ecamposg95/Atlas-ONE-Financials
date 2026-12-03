@@ -407,7 +407,7 @@ export function OperationsPage({ config }: { config: Config }) {
       invalidate()
       if (paid) toast(config.kind === 'income' ? 'Cobro registrado.' : 'Pago registrado.', 'pos')
     },
-    onError: (err) => window.alert(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'neg'),
   })
 
   const cancelMutation = useMutation({
@@ -967,7 +967,7 @@ export function OperationsPage({ config }: { config: Config }) {
                         const accountId =
                           item.financial_account_id || (accounts?.length === 1 ? accounts[0].id : '')
                         if (!accountId) {
-                          window.alert('Primero elige la cuenta: edita la operación o crea una cuenta de dinero.')
+                          toast('Primero elige la cuenta: edita la operación o crea una cuenta de dinero.', 'neg')
                           return
                         }
                         payMutation.mutate({ id: item.id, accountId })

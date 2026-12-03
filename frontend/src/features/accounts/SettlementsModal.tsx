@@ -7,6 +7,8 @@ import { Modal } from '@/components/ui/Modal'
 import { usePermissions } from '@/lib/permissions'
 import { formatDate, formatMoney, today } from '@/lib/format'
 import type { FinancialAccount, Page, Settlement } from '@/types/api'
+import { toast } from '@/stores/toastStore'
+import { confirmDialog } from '@/stores/dialogStore'
 
 
 /** Registrar una liquidación del procesador (NetPay → banco) y ver su historial.
@@ -63,7 +65,7 @@ export function SettlementsModal({
       await api.delete(`/accounts/${processor!.id}/settlements/${settlementId}`)
     },
     onSuccess: invalidate,
-    onError: (err) => window.alert(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'neg'),
   })
 
   const gross = Number(form.gross_amount) || 0
@@ -180,10 +182,14 @@ export function SettlementsModal({
                         variant="ghost"
                         className="!px-2 !py-1 text-xs"
                         disabled={cancelMutation.isPending}
-                        onClick={() => {
-                          if (window.confirm('¿Cancelar esta liquidación? Se revierten el traspaso y la comisión.')) {
-                            cancelMutation.mutate(item.id)
-                          }
+                        onClick={async () => {
+                          const ok = await confirmDialog({
+                            title: 'Cancelar liquidación',
+                            message: '¿Cancelar esta liquidación? Se revierten el traspaso y la comisión.',
+                            confirmLabel: 'Cancelar liquidación',
+                            danger: true,
+                          })
+                          if (ok) cancelMutation.mutate(item.id)
                         }}
                       >
                         Cancelar

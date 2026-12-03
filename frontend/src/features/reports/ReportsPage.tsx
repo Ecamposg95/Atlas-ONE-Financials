@@ -25,6 +25,7 @@ import type {
   ReportLine,
   VatReport,
 } from '@/types/api'
+import { toast } from '@/stores/toastStore'
 
 type Tab = 'pl' | 'balance' | 'flow' | 'iva' | 'cartera' | 'patrimonio'
 
@@ -329,7 +330,7 @@ export function ReportsPage() {
                     { start, end, ...dimensionParams(dimensions) },
                     'reporte.xlsx',
                   ).catch(
-                    async (err) => window.alert(await downloadErrorMessage(err)),
+                    async (err) => toast(await downloadErrorMessage(err), 'neg'),
                   )
                 }}
                 className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-muted transition-colors hover:text-ink"

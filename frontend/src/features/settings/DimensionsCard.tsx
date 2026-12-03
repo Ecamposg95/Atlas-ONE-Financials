@@ -131,7 +131,7 @@ function UnitsSection({ units }: { units: BusinessUnit[] }) {
       invalidate()
       toast(unit.active ? `«${unit.name}» quedó inactiva.` : `«${unit.name}» vuelve a estar activa.`, 'pos')
     },
-    onError: (err) => window.alert(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'neg'),
   })
 
   function submit(event: FormEvent) {
@@ -298,7 +298,7 @@ function EntitiesSection({ entities }: { entities: FiscalEntity[] }) {
       invalidate()
       toast(entity.active ? `«${entity.name}» quedó inactivo.` : `«${entity.name}» vuelve a estar activo.`, 'pos')
     },
-    onError: (err) => window.alert(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'neg'),
   })
 
   return (

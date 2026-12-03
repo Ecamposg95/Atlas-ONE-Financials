@@ -9,6 +9,7 @@ import { SelectInput, TextInput } from '@/components/ui/Field'
 import { Card } from '@/components/ui/Table'
 import { ASSIGNABLE_ROLES, NO_PERMISSION, ROLE_INFO, roleLabel, usePermissions } from '@/lib/permissions'
 import { toast } from '@/stores/toastStore'
+import { confirmDialog } from '@/stores/dialogStore'
 
 interface Member {
   id: string
@@ -67,7 +68,7 @@ export function TeamCard() {
       invalidate()
       toast('Rol actualizado.', 'pos')
     },
-    onError: (err) => window.alert(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'neg'),
   })
 
   const setAuthorize = useMutation({
@@ -75,7 +76,7 @@ export function TeamCard() {
       await api.patch(`/organizations/current/members/${id}`, { can_authorize })
     },
     onSuccess: invalidate,
-    onError: (err) => window.alert(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'neg'),
   })
 
   const remove = useMutation({
@@ -83,7 +84,7 @@ export function TeamCard() {
       await api.delete(`/organizations/current/members/${id}`)
     },
     onSuccess: invalidate,
-    onError: (err) => window.alert(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'neg'),
   })
 
   const members = data ?? []
@@ -149,9 +150,14 @@ export function TeamCard() {
                 <Button
                   variant="ghost"
                   className="!px-2 !py-1 text-xs"
-                  onClick={() => {
-                    if (window.confirm(`¿Sacar a ${member.name} de la empresa?`))
-                      remove.mutate(member.id)
+                  onClick={async () => {
+                    const ok = await confirmDialog({
+                      title: 'Quitar del equipo',
+                      message: `¿Sacar a ${member.name} de la empresa? Pierde el acceso; lo que registró se queda.`,
+                      confirmLabel: 'Quitar',
+                      danger: true,
+                    })
+                    if (ok) remove.mutate(member.id)
                   }}
                 >
                   Quitar

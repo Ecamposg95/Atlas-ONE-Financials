@@ -35,6 +35,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { usePermissions } from '@/lib/permissions'
 import { BrandMark } from '@/components/ui/BrandMark'
 import { CommandPalette } from '@/components/ui/CommandPalette'
+import { Dialogs } from '@/components/ui/Dialogs'
 import { Toasts } from '@/components/ui/Toasts'
 import { AppFooter } from '@/components/layout/AppFooter'
 import { AppHeader } from '@/components/layout/AppHeader'
@@ -288,6 +289,7 @@ export function AppLayout() {
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <Toasts />
+      <Dialogs />
 
       {/* Encabezado y pie fijos; sólo el contenido central se desplaza. */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">

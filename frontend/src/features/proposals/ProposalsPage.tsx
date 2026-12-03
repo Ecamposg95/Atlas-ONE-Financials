@@ -11,6 +11,8 @@ import { useAccounts, useCategories } from '@/lib/hooks'
 import { RecurringPanel, usePendingRecurring } from '@/features/proposals/RecurringPanel'
 import type { Page, Proposal, ProposalSource } from '@/types/api'
 import { usePermissions } from '@/lib/permissions'
+import { toast } from '@/stores/toastStore'
+import { promptDialog } from '@/stores/dialogStore'
 
 const KIND_LABELS: Record<string, string> = {
   INCOME: 'Ingreso',
@@ -181,7 +183,7 @@ export function ProposalsPage() {
       await api.post(`/proposals/${id}/approve`)
     },
     onSuccess: invalidate,
-    onError: (err) => window.alert(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'neg'),
   })
 
   const rejectMutation = useMutation({
@@ -189,21 +191,22 @@ export function ProposalsPage() {
       await api.post(`/proposals/${id}/reject`, { reason })
     },
     onSuccess: invalidate,
-    onError: (err) => window.alert(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'neg'),
   })
 
-  function reject(proposal: Proposal) {
+  async function reject(proposal: Proposal) {
     // Lo que capturó una persona se rechaza con motivo: ella debe saber por qué.
     const mandatory = proposal.source === 'approval'
-    const reason = window.prompt(
-      mandatory ? '¿Por qué la rechazas? Quien la capturó verá el motivo.' : '¿Por qué la rechazas? (opcional)',
-    )
+    const reason = await promptDialog({
+      title: 'Rechazar',
+      message: mandatory ? 'Quien la capturó verá el motivo.' : 'El motivo queda junto a la propuesta.',
+      inputLabel: mandatory ? 'Motivo del rechazo' : 'Motivo del rechazo (opcional)',
+      minLength: mandatory ? 1 : 0,
+      confirmLabel: 'Rechazar',
+      danger: true,
+    })
     if (reason === null) return
-    if (mandatory && !reason.trim()) {
-      window.alert('Escribe el motivo del rechazo.')
-      return
-    }
-    rejectMutation.mutate({ id: proposal.id, reason: reason.trim() || null })
+    rejectMutation.mutate({ id: proposal.id, reason: reason || null })
   }
 
   const items = data?.items ?? []
