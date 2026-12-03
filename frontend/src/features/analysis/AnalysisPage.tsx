@@ -25,8 +25,9 @@ import {
   YAxis,
 } from 'recharts'
 import { api } from '@/api/client'
-import { formatCompact, formatDate, formatMoney } from '@/lib/format'
-import type { AgingReport, CashProjection, DashboardSummary, NetWorth } from '@/types/api'
+import { NoComparison, canCompare } from '@/components/ui/NoComparison'
+import { formatCompact, formatDate, formatDayMonthYear, formatMoney } from '@/lib/format'
+import type { AgingReport, CashProjection, ComparisonStatus, DashboardSummary, NetWorth } from '@/types/api'
 
 /* Verde/rojo de mercado para DIRECCIÓN (sube/baja); verde/oro de Atlas Financials para
  * NATURALEZA (entra/sale). Dos lenguajes, nunca revueltos en el mismo trazo. */
@@ -75,6 +76,9 @@ interface CashSeries {
   accounts: SeriesAccount[]
   avg_monthly_burn: string | null
   runway_months: string | null
+  /** El cambio del rango parte del saldo del primer día: si es de antes de
+   *  empezar en Atlas, no se compara. */
+  comparison?: ComparisonStatus
 }
 
 interface Candle {
@@ -421,6 +425,8 @@ export function AnalysisPage() {
   )
 
   const runway = series?.runway_months != null ? Number(series.runway_months) : null
+  const seriesComparable = canCompare(series?.comparison)
+  const trackingStart = series?.comparison?.tracking_start ?? null
 
   const rangeStats = useMemo(() => {
     if (!series || series.points.length === 0) return null
@@ -440,7 +446,13 @@ export function AnalysisPage() {
       {/* ── Listón: el estado del negocio en una línea de terminal ── */}
       <div className="flex flex-wrap gap-y-2 overflow-x-auto rounded-lg border border-border bg-surface px-3 py-2">
         <Tick label="Disponible" value={summary ? formatMoney(summary.cash) : '—'} />
-        {rangeStats ? (
+        {rangeStats && !seriesComparable ? (
+          <Tick
+            label={`Cambio ${days}d`}
+            value="Sin comparativo"
+            hint={trackingStart ? `empezaste el ${formatDayMonthYear(trackingStart)}` : undefined}
+          />
+        ) : rangeStats ? (
           <Tick
             label={`Cambio ${days}d`}
             value={`${rangeStats.change >= 0 ? '+' : '−'}${formatCompact(Math.abs(rangeStats.change))}${
@@ -784,12 +796,16 @@ export function AnalysisPage() {
                       <p className="truncate text-[13px] font-medium">{account.name}</p>
                       <p className="figures text-[11px] text-muted">
                         {formatMoney(account.balance)}
+                        {!seriesComparable ? (
+                          <NoComparison comparison={series?.comparison} className="ml-2 text-[11px]" />
+                        ) : (
                         <span className={`ml-2 ${change < 0 ? 'text-neg' : 'text-pos'}`}>
                           {change < 0 ? '▼' : '▲'} {formatCompact(Math.abs(change))}
                           {pct != null && Math.abs(pct) < 1000
                             ? ` (${Math.abs(pct).toFixed(1)}%)`
                             : ''}
                         </span>
+                        )}
                       </p>
                     </div>
                     <Sparkline values={account.series.slice(-30).map(Number)} positive={change >= 0} />
@@ -1010,7 +1026,7 @@ export function AnalysisPage() {
             <p className="mt-3 text-[11px] text-muted">
               Te pagan en{' '}
               <span className="figures font-semibold text-ink">{aging.average_days} días</span>
-              {aging.previous_average_days != null ? (
+              {aging.previous_average_days != null && canCompare(aging.comparison) ? (
                 <span
                   className={
                     aging.average_days <= aging.previous_average_days ? 'text-pos' : 'text-neg'
@@ -1027,7 +1043,9 @@ export function AnalysisPage() {
         <div className="rounded-lg border border-border bg-surface p-3">
           <PanelTitle
             right={
-              worth ? (
+              worth && !canCompare(worth.comparison) ? (
+                <NoComparison comparison={worth.comparison} className="text-[11px]" />
+              ) : worth ? (
                 <span
                   className={`figures text-[11px] ${
                     Number(worth.change_vs_previous_month) >= 0 ? 'text-pos' : 'text-neg'

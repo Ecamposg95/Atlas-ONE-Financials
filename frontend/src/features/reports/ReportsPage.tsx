@@ -11,12 +11,14 @@ import {
   type DimensionValues,
 } from '@/components/ui/DimensionFields'
 import { Money } from '@/components/ui/Money'
+import { NoComparison, canCompare } from '@/components/ui/NoComparison'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Card, Table } from '@/components/ui/Table'
 import { comparableSince, formatCompact, formatDate, formatDayMonthYear, formatMonth, formatMoney, monthStart, today } from '@/lib/format'
 import type {
   AgingReport,
   BalanceSheet,
+  ComparisonStatus,
   CashFlow,
   NetWorth,
   ProfitLoss,
@@ -47,10 +49,13 @@ function LineDelta({
   current,
   previous,
   goodWhenUp,
+  zeroLabel,
 }: {
   current: number
   previous: number | undefined
   goodWhenUp: boolean
+  /** Qué decir cuando el periodo va en cero y el anterior no: «sin ventas», no «▼ 100 %». */
+  zeroLabel: string
 }) {
   // Un código ausente en el periodo anterior significa cero, no "sin dato".
   const base = previous ?? 0
@@ -58,6 +63,13 @@ function LineDelta({
     return current !== 0 ? (
       <span className="text-[10px] font-medium uppercase tracking-wider text-muted">nuevo</span>
     ) : null
+  }
+  if (current === 0) {
+    return (
+      <span className="text-[11px] text-muted" title={`Periodo anterior: ${formatMoney(base)}`}>
+        {zeroLabel}
+      </span>
+    )
   }
   const change = ((current - base) / Math.abs(base)) * 100
   if (!Number.isFinite(change) || Math.abs(change) < 0.5) return null
@@ -81,6 +93,7 @@ function ReportSection({
   previous,
   previousTotal,
   goodWhenUp = true,
+  zeroLabel = 'sin movimiento',
 }: {
   title: string
   lines: ReportLine[]
@@ -90,6 +103,7 @@ function ReportSection({
   previous?: Map<string, number>
   previousTotal?: number
   goodWhenUp?: boolean
+  zeroLabel?: string
 }) {
   return (
     <div>
@@ -110,6 +124,7 @@ function ReportSection({
                     current={line.amount}
                     previous={previous.get(line.code)}
                     goodWhenUp={goodWhenUp}
+                    zeroLabel={zeroLabel}
                   />
                 ) : null}
                 <span className="figures">{formatMoney(line.amount)}</span>
@@ -122,7 +137,7 @@ function ReportSection({
         <span>{totalLabel}</span>
         <span className="flex items-baseline gap-2.5">
           {previous && previousTotal !== undefined ? (
-            <LineDelta current={total} previous={previousTotal} goodWhenUp={goodWhenUp} />
+            <LineDelta current={total} previous={previousTotal} goodWhenUp={goodWhenUp} zeroLabel={zeroLabel} />
           ) : null}
           <Money value={total} />
         </span>
@@ -132,7 +147,8 @@ function ReportSection({
 }
 
 /** El patrimonio sin comparación es un número suelto: importa hacia dónde va. */
-function DeltaSinceLastMonth({ value }: { value: number | string }) {
+function DeltaSinceLastMonth({ value, comparison }: { value: number | string; comparison?: ComparisonStatus }) {
+  if (!canCompare(comparison)) return <NoComparison comparison={comparison} className="text-sm" />
   const amount = Number(value)
   if (!amount) return <span className="text-sm text-muted">Sin cambio desde el mes pasado</span>
   const up = amount > 0
@@ -149,11 +165,14 @@ function DsoDelta({
   current,
   previous,
   kind,
+  comparison,
 }: {
   current: number
   previous: number | null
   kind: 'receivable' | 'payable'
+  comparison?: ComparisonStatus
 }) {
+  if (!canCompare(comparison)) return <NoComparison comparison={comparison} />
   // null = hace un mes no había cartera; 0 = existía y no llevaba atraso.
   if (previous === null) {
     return <span className="text-xs text-muted">sin cartera hace un mes</span>
@@ -413,6 +432,7 @@ export function ReportsPage() {
             totalLabel="Total de ingresos"
             previous={previousByCode?.revenue}
             previousTotal={comparable ? previousProfitLossQuery.data?.total_revenue : undefined}
+            zeroLabel="sin ventas"
           />
           <ReportSection
             title="Gastos"
@@ -422,6 +442,7 @@ export function ReportsPage() {
             previous={previousByCode?.expenses}
             previousTotal={comparable ? previousProfitLossQuery.data?.total_expenses : undefined}
             goodWhenUp={false}
+            zeroLabel="sin gastos"
           />
           <div className="flex items-center justify-between rounded-lg bg-accent-soft px-4 py-3">
             <span className="font-display font-semibold">
@@ -572,6 +593,7 @@ export function ReportsPage() {
                   current={agingQuery.data.average_days}
                   previous={agingQuery.data.previous_average_days}
                   kind={agingKind}
+                  comparison={agingQuery.data.comparison}
                 />
               </div>
               <p className="mt-1.5 text-xs text-muted">
@@ -659,7 +681,10 @@ export function ReportsPage() {
             <p className="text-xs uppercase tracking-wider text-muted">Patrimonio neto</p>
             <div className="mt-1 flex flex-wrap items-baseline gap-4">
               <Money value={netWorthQuery.data.net_worth} size="xl" />
-              <DeltaSinceLastMonth value={netWorthQuery.data.change_vs_previous_month} />
+              <DeltaSinceLastMonth
+                value={netWorthQuery.data.change_vs_previous_month}
+                comparison={netWorthQuery.data.comparison}
+              />
             </div>
             <p className="mt-2 text-sm text-muted">
               Lo que tienes menos lo que debes. Sale del mismo libro que el Balance general.

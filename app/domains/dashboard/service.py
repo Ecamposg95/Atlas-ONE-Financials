@@ -246,6 +246,16 @@ def comparison_status(period: Period, start: date | None) -> dict:
     return {"available": True, "reason": None, "tracking_start": start}
 
 
+def snapshot_comparison(base: date, start: date | None) -> dict:
+    """¿Se vale comparar una foto (saldo, patrimonio, días de cobro) contra la
+    que había en `base`? No, si `base` es de antes de que la empresa empezara
+    en Atlas: ese día el libro aún no tenía sus saldos y la diferencia sólo
+    repetiría la cifra de hoy («+772 %»). Misma forma que `comparison_status`."""
+    if start is None or base >= start:
+        return {"available": True, "reason": None, "tracking_start": start}
+    return {"available": False, "reason": "before_start", "tracking_start": start}
+
+
 def summary(
     db: Session,
     organization_id: str,
