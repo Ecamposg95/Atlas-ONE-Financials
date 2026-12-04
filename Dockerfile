@@ -17,7 +17,7 @@ RUN npm run build
 
 
 # --- Etapa 2: dependencias de Python en un venv ------------------------------
-FROM python:3.11-slim AS pydeps
+FROM python:3.15-slim AS pydeps
 
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
@@ -28,7 +28,7 @@ RUN pip install --no-cache-dir --upgrade pip \
 
 
 # --- Etapa 3: ejecución -------------------------------------------------------
-FROM python:3.11-slim AS runtime
+FROM python:3.15-slim AS runtime
 
 RUN apt-get update && apt-get install -y --no-install-recommends tzdata \
  && rm -rf /var/lib/apt/lists/* \
