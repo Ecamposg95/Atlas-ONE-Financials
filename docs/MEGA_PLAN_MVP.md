@@ -205,9 +205,23 @@ Seis fases ordenadas por dependencia, las dos primeras en paralelo, con un estim
 
 Reglas de secuencia: dentro de una fase, los módulos marcados en paralelo corren en forks con territorios de archivos disjuntos; entre fases no se adelanta trabajo salvo specs. La fase 4 es la más larga y la única con un proveedor externo de por medio, por eso su spec y la prueba de sandbox del PAC arrancan durante la fase 3. El trabajo en ONE, Cortex y HRFlow se planea como sub-proyecto de cada repo con su propio spec, y ARCA publica primero el contrato (endpoint, firma, payload de ejemplo y pruebas de contrato).
 
-**Cliente piloto La Fe.** Su backlog vive en `docs/lafe/` y tiene prioridad sobre las fases cuando bloquea su operación: ronda 1 en [`BACKLOG.md`](lafe/BACKLOG.md) y ronda 2, con el cotejo contra código y datos del 2026-11-27, en [`BACKLOG_RONDA2.md`](lafe/BACKLOG_RONDA2.md). La ronda 2 adelanta la lectura de XML de facturas recibidas (módulo E) porque resuelve el desglose por concepto y buena parte del IVA y las retenciones.
+**Cliente piloto La Fe.** Su backlog vive en `docs/lafe/` y tiene prioridad sobre las fases cuando bloquea su operación: ronda 1 en [`BACKLOG.md`](lafe/BACKLOG.md), ronda 2 (lotes A–F, en producción) en [`BACKLOG_RONDA2.md`](lafe/BACKLOG_RONDA2.md) y ronda 3 (lista 2 del 3-dic-2026) en [`BACKLOG_RONDA3.md`](lafe/BACKLOG_RONDA3.md). La ronda 2 adelanta la lectura de XML de facturas recibidas (módulo E) porque resuelve el desglose por concepto y buena parte del IVA y las retenciones.
+
+**Ronda 3 frente a las fases.** La ronda 3 corre en tres olas de forks paralelos (dic-2026 a ene-2027) y adelanta piezas de varias fases:
+
+| Lote | Qué entrega | Pieza que adelanta |
+| --- | --- | --- |
+| G | Corrección con reverso y reemisión | Robustez del libro, base de DESP |
+| C | Conciliación que crea traspasos y liquidaciones | BANK |
+| I | Importador por *kinds* | E y bandeja mágica |
+| N | Novedades y ventana de despliegue | ROB |
+| R1 | Depreciación automática | Primer proceso programado de la plataforma, base de TAX y DESP |
+
+Mientras dure la ronda 3, la fase 3 (TAX y DESP) y FACT esperan, salvo specs. El CFDI de la fase 2 ya construido (documento, validación, timbrado apagado) queda como está hasta tener PAC.
 
 ## 6. Forma de trabajo y calidad
+
+**Despliegue y avisos (desde 2026-12-04).** Ya no se despliega a cualquier hora: los merges a `main` entran en la ventana acordada con el cliente, y un hotfix fuera de ella lleva motivo. Cada cambio visible lleva una nota en `novedades/` que la app muestra. Los datos de producción se corrigen solo con funciones del producto o con scripts que revierten y reemiten, nunca editando pólizas en sitio (invariantes 11 y 17; ver ronda 3 §3).
 
 Cada módulo: diseño conversado → spec en `docs/superpowers/specs/AAAA-MM-DD-<tema>-design.md` → plan en `docs/superpowers/plans/` → forks paralelos con worktrees aislados y territorios disjuntos → verificación completa → merge → push a `main` (despliega). Los forks nunca pushean; la sesión principal re-verifica suite, build y captura antes de integrar.
 
