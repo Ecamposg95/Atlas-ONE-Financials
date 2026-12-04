@@ -1,0 +1,11 @@
+{
+  "fecha": "2026-12-07",
+  "titulo": "Encuentra tus gastos e ingresos por monto o por lo que anotaste",
+  "modulo": "Gastos e ingresos",
+  "cambios": [
+    "El buscador de Gastos e Ingresos ahora también busca en las notas que escribiste al registrar la operación.",
+    "Escribe una cantidad como 1250, 1,250.00 o $1,250.50 y verás las operaciones por ese monto exacto.",
+    "Las notas aparecen en gris debajo del concepto en la lista; pasa el cursor encima para leerlas completas.",
+    "La descarga a Excel respeta la misma búsqueda: bajas justo lo que ves."
+  ]
+}
