@@ -143,6 +143,30 @@ docker build --quiet --build-arg APP_VERSION="$(date +%Y.%m.%d)" --build-arg GIT
 - **Logs**: `docker logs financials --tail 200`; los del deploy, en `/srv/apps/financials/estado/`.
 - **Comando suelto**: `docker exec financials python -m <módulo>`.
 
+## Depreciación automática
+
+`app/jobs/monthly_depreciation.py` asienta la depreciación de todas las empresas: recorre las que tienen activos
+por depreciar y pone al día, en orden, cada mes pendiente desde el último depreciado hasta el mes anterior al de
+hoy **en la zona horaria de la empresa** (nunca el mes en curso). Cada empresa va en su propia transacción: si una
+falla (por ejemplo, un mes cerrado) se revierte completa, queda en el log y las demás siguen. La corrida es del
+sistema: las pólizas quedan sin usuario (`created_by` vacío).
+
+Cron del host (como root, `crontab -e`):
+
+```
+0 6 1-3 * * docker exec financials python -m app.jobs.monthly_depreciation >> /var/log/financials-depreciacion.log 2>&1
+```
+
+Se corre los días 1, 2 y 3 a las 06:00 del servidor porque el job es **idempotente**: lo ya asentado se salta, así
+que las corridas extra no duplican nada y cubren un día en que el contenedor estuviera caído o en deploy. A las
+06:00 UTC ya es día 1 en México, así que el mes anterior ya terminó para la empresa.
+
+- **Simular** sin escribir: `docker exec financials python -m app.jobs.monthly_depreciation --dry-run`.
+- **Una empresa**: `--org <id>`. **Tope**: `--hasta AAAA-MM` (no pasa de ese mes).
+- Imprime un resumen por empresa y sale con código 1 si alguna falló: revisar
+  `/var/log/financials-depreciacion.log`. Una empresa con un mes cerrado sin depreciar se queda en error hasta
+  que alguien reabra ese mes (con motivo) o lo resuelva a mano; el job no salta meses.
+
 ## Pendiente fuera de este repo
 
 - **Respaldos.** `atlas_financials` entra en el dump nocturno del servidor (14 días, mismo disco). La contabilidad

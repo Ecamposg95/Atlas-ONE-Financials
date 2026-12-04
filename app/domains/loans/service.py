@@ -45,7 +45,11 @@ def monthly_payment(principal: Decimal, annual_rate: Decimal, term_months: int) 
 
 
 def amortization_schedule(
-    principal: Decimal, annual_rate: Decimal, term_months: int, start_date: date_type
+    principal: Decimal,
+    annual_rate: Decimal,
+    term_months: int,
+    start_date: date_type,
+    payment_day: int | None = None,
 ) -> list[dict]:
     """Tabla completa: cuánto de cada pago es interés y cuánto baja la deuda.
 
@@ -71,7 +75,7 @@ def amortization_schedule(
         rows.append(
             {
                 "number": number,
-                "due_date": date_type(year, month + 1, min(start_date.day, 28)),
+                "due_date": date_type(year, month + 1, min(payment_day or start_date.day, 28)),
                 "payment": payment_now,
                 "principal": capital,
                 "interest": interest,
