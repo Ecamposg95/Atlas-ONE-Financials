@@ -132,6 +132,25 @@ def test_movements_after_as_of_are_left_out(client):
     assert Decimal(body["required_opening"]) == Decimal("200.00")
 
 
+def test_movements_before_the_cutoff_count_and_are_flagged(client):
+    headers = _company(client)
+    cash = _cash_with_movements(client, headers)
+    _operation(client, headers, cash["id"], "INCOME", "300", CUTOFF - timedelta(days=2))
+
+    body = _preview(client, headers, cash["id"], "4000").json()
+    assert Decimal(body["net_movements"]) == Decimal("4100.00")
+    assert Decimal(body["required_opening"]) == Decimal("-100.00")  # la venta previa ya cuenta
+    assert body["pre_cutoff_count"] == 1
+    assert Decimal(body["pre_cutoff_amount"]) == Decimal("300.00")
+    assert body["warning"] == "Hay 1 movimiento anterior a la fecha de corte por $300.00; revísalos."
+
+    response = _apply(client, headers, cash["id"], "6000")
+    assert response.status_code == 200, response.text
+    assert Decimal(response.json()["current_balance"]) == Decimal("6000.00")
+    assert Decimal(response.json()["opening_balance"]) == Decimal("1900.00")
+    assert _trial(client, headers)["1100"] == Decimal("6000.00")
+
+
 def test_a_negative_preview_lists_the_biggest_movements(client):
     headers = _company(client)
     cash = _cash_with_movements(client, headers)

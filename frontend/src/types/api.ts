@@ -1408,6 +1408,9 @@ export interface OpeningFromBalancePreview {
   difference: string
   net_movements: string
   movement_count: number
+  pre_cutoff_count: number
+  pre_cutoff_amount: string
+  warning: string | null
   is_negative: boolean
   message: string | null
   suspects: OpeningSuspectMovement[]

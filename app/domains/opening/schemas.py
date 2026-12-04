@@ -58,6 +58,10 @@ class OpeningFromBalancePreview(BaseModel):
     difference: Decimal
     net_movements: Decimal
     movement_count: int
+    # Movimientos fechados antes del corte: entran al cálculo, pero merecen revisión.
+    pre_cutoff_count: int
+    pre_cutoff_amount: Decimal
+    warning: str | None
     is_negative: bool
     message: str | None
     suspects: list[OpeningSuspectMovement]

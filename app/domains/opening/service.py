@@ -299,17 +299,17 @@ def _as_of(cutoff: date_type, as_of: date_type) -> date_type:
 
 
 def _period_movements(
-    db: Session, organization_id: str, account_id: str, cutoff: date_type, as_of: date_type
+    db: Session, organization_id: str, account_id: str, as_of: date_type
 ) -> list[FinancialTransaction]:
-    """Movimientos vivos de la cuenta entre el corte y `as_of`, ambos inclusive,
-    sin los ajustes de apertura (ésos ya viajan en `opening_balance`)."""
+    """Movimientos vivos de la cuenta hasta `as_of` inclusive, de cualquier fecha
+    (también los anteriores al corte: también mueven el saldo), sin los ajustes
+    de apertura (ésos ya viajan en `opening_balance`)."""
     return (
         db.query(FinancialTransaction)
         .filter(
             FinancialTransaction.organization_id == organization_id,
             FinancialTransaction.financial_account_id == account_id,
             FinancialTransaction.status == "ACTIVE",
-            FinancialTransaction.date >= cutoff,
             FinancialTransaction.date <= as_of,
             not_opening_adjustment(),
         )
@@ -375,8 +375,16 @@ def opening_from_balance(
             raise LookupError("La cuenta de dinero no existe.")
     liability = is_liability(account.type)
 
-    movements = _period_movements(db, organization_id, account.id, cutoff, as_of)
+    movements = _period_movements(db, organization_id, account.id, as_of)
     net = sum((_signed(movement, liability) for movement in movements), Decimal("0")).quantize(TWO_PLACES)
+    early = [movement for movement in movements if movement.date < cutoff]
+    early_amount = sum((_signed(movement, liability) for movement in early), Decimal("0")).quantize(TWO_PLACES)
+    warning = None
+    if early:
+        warning = (
+            f"Hay {len(early)} {'movimiento anterior' if len(early) == 1 else 'movimientos anteriores'} "
+            f"a la fecha de corte por {_money(early_amount)}; revísalos."
+        )
     current_opening = Decimal(account.opening_balance or 0).quantize(TWO_PLACES)
     required = (balance - net).quantize(TWO_PLACES)
 
@@ -409,6 +417,9 @@ def opening_from_balance(
         "difference": (required - current_opening).quantize(TWO_PLACES),
         "net_movements": net,
         "movement_count": len(movements),
+        "pre_cutoff_count": len(early),
+        "pre_cutoff_amount": early_amount,
+        "warning": warning,
         "is_negative": required < 0,
         "message": message,
         "suspects": suspects,

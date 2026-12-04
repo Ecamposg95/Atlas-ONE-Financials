@@ -704,7 +704,7 @@ function SquarePreview({ preview }: { preview: OpeningFromBalancePreview }) {
   const rows: { label: string; value: string; hint?: string }[] = [
     { label: 'Apertura actual', value: preview.current_opening },
     {
-      label: `Movimientos del ${formatDate(preview.opening_date)} al ${formatDate(preview.as_of)}`,
+      label: `Movimientos registrados hasta el ${formatDate(preview.as_of)}`,
       value: preview.net_movements,
       hint: `${preview.movement_count} ${preview.movement_count === 1 ? 'movimiento' : 'movimientos'}`,
     },
@@ -726,6 +726,7 @@ function SquarePreview({ preview }: { preview: OpeningFromBalancePreview }) {
           </div>
         ))}
       </dl>
+      {preview.warning ? <p className="text-sm text-warn">{preview.warning}</p> : null}
       {preview.is_negative ? (
         <div className="space-y-2 border-t border-border pt-3">
           <p className="text-sm text-neg">{preview.message}</p>
