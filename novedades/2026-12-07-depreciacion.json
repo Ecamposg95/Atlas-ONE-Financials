@@ -1,0 +1,11 @@
+{
+  "fecha": "2026-12-07",
+  "titulo": "La depreciación se asienta sola cada mes",
+  "modulo": "Patrimonio",
+  "cambios": [
+    "El día 1 de cada mes se registra automáticamente la depreciación del mes que terminó, con la fecha de tu empresa.",
+    "Si faltaban meses por depreciar, se ponen al día en orden; nunca se duplica ni se toca el mes en curso.",
+    "Si un mes está cerrado, tu empresa queda pendiente y se avisa; las demás no se detienen.",
+    "La tabla de amortización de tus préstamos ahora vence el día de pago que pactaste."
+  ]
+}

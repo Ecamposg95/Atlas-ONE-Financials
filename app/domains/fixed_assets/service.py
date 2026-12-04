@@ -289,11 +289,17 @@ def run_depreciation(
     year: int,
     month: int,
     user_id: str | None = None,
+    *,
+    commit: bool = True,
 ) -> dict:
     """Asienta la depreciación de un mes para todos los activos vigentes.
 
     Es idempotente: si el mes ya se corrió, no vuelve a asentar. Un mes contable
     no puede depreciarse dos veces sin que el patrimonio quede mal.
+
+    `user_id=None` es una corrida del sistema (el job mensual). Con
+    `commit=False` sólo hace flush: quien llama decide la transacción (el job
+    pone al día varios meses de una empresa en una sola).
     """
     period_end = _period_end(year, month)
     period_key = f"{year:04d}-{month:02d}"
@@ -362,7 +368,10 @@ def run_depreciation(
         total += amount
         posted.append({"asset_id": asset.id, "name": asset.name, "amount": amount})
 
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return {"period": period_key, "posted": posted, "skipped": skipped, "total": total}
 
 
