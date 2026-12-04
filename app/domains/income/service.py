@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date as date_type
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy.orm import Session
@@ -17,8 +17,17 @@ from app.domains.periods.service import assert_month_open
 from app.services.accounting.rules import income_paid_entry, income_reclassification_entry
 from app.services.taxes import resolve_treatment, split_total, with_treatment
 from app.services.change_log import record_change, snapshot
-from app.services.operation_dates import assert_not_future
-from app.services.reversals import reverse_operation
+from app.services.operation_dates import assert_not_future, company_today
+from app.services.reversals import (
+    assert_correctable,
+    assert_original_months_open,
+    live_source_entries,
+    live_source_movements,
+    lock_operation,
+    record_reissue,
+    reverse_for_edit,
+    reverse_operation,
+)
 from app.services.dimensions import inherit_business_unit, tag_entry, validate_dimensions
 from app.services.transactions import account_ledger_code, record_transaction
 
@@ -194,7 +203,24 @@ def _apply_payment(
         raise ValueError("Indica en qué cuenta recibiste el dinero.")
     # Un ingreso pendiente sin unidad la toma de la cuenta en la que se cobra.
     income.business_unit_id = inherit_business_unit(db, org_id, income.business_unit_id, account_id)
+    _post_payment(db, org_id, income, account_id, paid_date, user_id, payment_method, reference)
+    income.status = "PAID"
+    income.paid_at = datetime.now(timezone.utc)
+    event_bus.publish("income.paid", {"income_id": income.id, "organization_id": org_id})
 
+
+def _post_payment(
+    db: Session,
+    org_id: str,
+    income: Income,
+    account_id: str,
+    paid_date: date_type,
+    user_id: str,
+    payment_method: str | None,
+    reference: str | None,
+):
+    """El movimiento de dinero y la póliza del cobro, con los datos actuales del
+    ingreso. Lo usan el cobro y la reemisión de una corrección. Devuelve la póliza."""
     record_transaction(
         db,
         organization_id=org_id,
@@ -224,9 +250,7 @@ def _apply_payment(
     )
     tag_entry(entry, income.business_unit_id, income.fiscal_entity_id)
     income.financial_account_id = account_id
-    income.status = "PAID"
-    income.paid_at = datetime.now(timezone.utc)
-    event_bus.publish("income.paid", {"income_id": income.id, "organization_id": org_id})
+    return entry
 
 
 def cancel_income(
@@ -236,7 +260,12 @@ def cancel_income(
     reason: str | None,
     commit: bool = True,
     reversal_date: date_type | None = None,
+    on_original_date: bool = False,
 ) -> Income:
+    """`on_original_date` (R3-02): el reverso de lo vivo va en la fecha de cada
+    póliza y movimiento original; esos meses deben estar abiertos."""
+    org_id = income.organization_id
+    income = lock_operation(db, Income, org_id, income.id)
     if income.status == "CANCELLED":
         raise ValueError("Este ingreso ya está cancelado.")
     before = snapshot(income)
@@ -244,13 +273,15 @@ def cancel_income(
     # Si ya movió dinero, cancelar no basta: hay que revertir la contabilidad y
     # devolver el saldo. Nada se borra; se emite la póliza espejo.
     if income.status == "PAID":
+        if on_original_date:
+            assert_original_months_open(db, org_id, "income", income.id)
         reverse_operation(
             db,
-            income.organization_id,
+            org_id,
             source_type="income",
             source_id=income.id,
             description=f"Reverso: {income.description}",
-            date=reversal_date or date.today(),
+            date=None if on_original_date else (reversal_date or company_today(db, org_id)),
             user_id=user_id,
         )
 
@@ -304,11 +335,13 @@ def validate_money_account(db: Session, org_id: str, account_id: str | None) -> 
 # Un ingreso pendiente no tiene movimiento ni póliza: corregirlo no toca la
 # contabilidad. Una vez cobrado (R2·HU-02.d, igual que un gasto pagado), con el
 # mes abierto y un motivo se corrige lo que no mueve dinero: cliente, notas,
-# tratamiento de IVA y categoría (ésta con póliza de reclasificación). Monto,
-# fecha, concepto y cuenta exigen cancelar (reverso) y volver a registrar. La
+# tratamiento de IVA y categoría (ésta con póliza de reclasificación). Fecha,
+# monto, concepto y cuenta (R3-02) se corrigen revirtiendo el cobro con su
+# fecha original y reemitiéndolo con los datos nuevos, en una transacción. La
 # referencia del cobro vive en el movimiento, no en el ingreso. El proyecto y
 # los datos para el CFDI no tocan el libro y se editan en cualquier estado.
-PAID_CORRECTABLE = ("category_id", "customer_id", "notes", "tax_treatment")
+PAID_REPOST = ("date", "amount", "financial_account_id", "description")
+PAID_CORRECTABLE = ("category_id", "customer_id", "notes", "tax_treatment", *PAID_REPOST)
 PENDING_EDITABLE = (
     "date",
     "description",
@@ -360,17 +393,23 @@ def apply_income_update(
     """La edición sin commit: la usan la corrección individual y la masiva."""
     reason = (reason or "").strip() or None
     touched = [field for field in changes if field in PENDING_EDITABLE]
+    if income.status == "PAID" and repost_fields(income, changes, PAID_REPOST):
+        # Antes de tocar nada: la fila queda bloqueada hasta el commit.
+        income = lock_operation(db, Income, org_id, income.id)
     if income.status == "CANCELLED" and touched:
         raise ValueError("Un ingreso cancelado sólo admite cambiar el proyecto.")
     if income.status == "PAID" and touched:
         locked = [field for field in touched if field not in PAID_CORRECTABLE]
         if locked:
             raise ValueError(
-                "De un ingreso cobrado se corrigen categoría, cliente, notas y tratamiento de IVA. "
-                "Para cambiar monto, fecha, concepto o cuenta, cancélalo y regístralo de nuevo."
+                "De un ingreso cobrado se corrigen fecha, monto, cuenta, concepto, categoría, cliente, "
+                "notas y tratamiento de IVA. La tasa de IVA de lo cobrado no se cambia aquí."
             )
         if not reason or len(reason) < 3:
             raise ValueError("Explica el motivo de la corrección: queda en el historial.")
+    if income.status == "PAID" and repost_fields(income, changes, PAID_REPOST):
+        _correct_paid(db, org_id, income, changes, user_id, reason)
+        return income
     if touched or "project_id" in changes:
         # Sin póliza no hay candado del motor: el mes cerrado se respeta aquí.
         assert_month_open(db, org_id, income.date, "corregir este ingreso")
@@ -423,6 +462,112 @@ def apply_income_update(
         _reclassify(db, org_id, income, old_category_id, user_id)
     record_change(db, org_id, income, "UPDATE", user_id, before=before, after=snapshot(income), reason=reason)
     return income
+
+
+def repost_fields(operation, changes: dict, candidates: tuple[str, ...]) -> list[str]:
+    """Campos de lo pagado o cobrado que cambian de verdad y exigen reemitir."""
+    fields = []
+    for field in candidates:
+        if changes.get(field) is None:
+            continue
+        new, old = changes[field], getattr(operation, field)
+        if field == "amount":
+            changed = Decimal(new) != Decimal(old)
+        elif field == "description":
+            changed = new.strip() != old
+        else:
+            changed = new != old
+        if changed:
+            fields.append(field)
+    return fields
+
+
+def _correct_paid(
+    db: Session, org_id: str, income: Income, changes: dict, user_id: str, reason: str | None
+) -> None:
+    """R3-02 (G3): corrige fecha, monto, cuenta o concepto de un ingreso cobrado.
+
+    En la transacción del caller: revierte las pólizas y el movimiento vivos con
+    su fecha original y reemite el cobro con los datos nuevos (la forma de pago
+    y la referencia del cobro se conservan). El folio nuevo es del mes de la
+    fecha nueva y el IVA se recalcula con la tasa que ya tiene el ingreso. Caso
+    típico: un cobro capturado con fecha futura que se mueve a hoy.
+    """
+    paid = [m for m in live_source_movements(db, org_id, "income", income.id) if m.transaction_type == "INCOME"]
+    original = paid[0] if paid else None
+    paid_date = changes.get("date") or (original.date if original else income.date)
+    account_id = changes.get("financial_account_id") or income.financial_account_id
+    if changes.get("financial_account_id"):
+        validate_money_account(db, org_id, account_id)
+    if changes.get("category_id"):
+        _validate_category(
+            db, org_id, changes["category_id"], require_active=changes["category_id"] != income.category_id
+        )
+    if changes.get("customer_id"):
+        _validate_customer(db, org_id, changes["customer_id"])
+    if "project_id" in changes:
+        validate_project(db, org_id, changes["project_id"])
+
+    live_entries = live_source_entries(db, org_id, "income", income.id)
+    assert_correctable(
+        db,
+        org_id,
+        source_type="income",
+        source_id=income.id,
+        new_date=paid_date,
+        future_hint="Si es un cobro futuro, regístralo como pendiente.",
+    )
+    before = snapshot(income)
+    reverse_for_edit(
+        db,
+        org_id,
+        source_type="income",
+        source_id=income.id,
+        description=f"Corrección: {income.description}",
+        user_id=user_id,
+        reason=reason,
+    )
+
+    if changes.get("category_id"):
+        income.category_id = changes["category_id"]
+    for field in ("customer_id", "project_id", "notes"):
+        if field in changes:
+            setattr(income, field, changes[field])
+    if any(field in changes for field in OPERATION_FIELDS) or "customer_id" in changes:
+        fiscal = {field: changes.get(field, getattr(income, field)) for field in OPERATION_FIELDS}
+        check_operation(db, org_id, customer_id=income.customer_id, **fiscal)
+        for field, value in fiscal.items():
+            setattr(income, field, value)
+    if changes.get("description"):
+        income.description = changes["description"].strip()
+    if changes.get("date"):
+        income.date = changes["date"]
+    if changes.get("amount") is not None:
+        tax = split_total(changes["amount"], Decimal(income.tax_rate))
+        income.amount = tax.total
+        income.subtotal = tax.subtotal
+        income.tax_rate = tax.tax_rate
+        income.tax_amount = tax.tax_amount
+    if "tax_treatment" in changes:
+        income.tax_treatment = resolve_treatment(
+            income.tax_rate, changes.get("tax_treatment"), current=income.tax_treatment
+        )
+    income.financial_account_id = account_id
+    db.flush()
+
+    entry = _post_payment(
+        db,
+        org_id,
+        income,
+        account_id,
+        paid_date,
+        user_id,
+        payment_method=original.payment_method if original else None,
+        reference=original.reference if original else None,
+    )
+    reissued_from = next((e for e in live_entries if e.kind == "INGRESO"), live_entries[0] if live_entries else None)
+    record_reissue(db, org_id, entry, reissued_from, user_id, reason)
+    record_change(db, org_id, income, "UPDATE", user_id, before=before, after=snapshot(income), reason=reason)
 
 
 # R2·HU-04.b: lo que se corrige de varios ingresos a la vez. Nada que mueva dinero.

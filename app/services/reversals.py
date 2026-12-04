@@ -9,14 +9,21 @@ from __future__ import annotations
 
 from datetime import date as date_type
 from decimal import Decimal
+from typing import Callable
 
 from sqlalchemy.orm import Session
 
 from app.models.accounting import Account, JournalEntry, JournalEntryLine
-from app.models.transaction import FinancialTransaction
+from app.models.bank_reconciliation import BankMatch, BankStatement, BankStatementLine
+from app.models.transaction import INFLOW_TYPES, FinancialTransaction
 from app.services.accounting.rules import REVERSAL_PREFIX, reversal_of
+from app.services.change_log import record_change
 from app.services.dimensions import tag_entry
+from app.services.operation_dates import assert_not_future
 from app.services.transactions import account_ledger_code, record_transaction
+
+EntryFilter = Callable[[JournalEntry], bool]
+MovementFilter = Callable[[FinancialTransaction], bool]
 
 # Qué movimiento deshace a cuál. Un reverso no es un gasto ni un ingreso.
 OPPOSITE_TYPE = {
@@ -39,13 +46,17 @@ SETTLEMENT_REVERSAL_SOURCES = {
     "receivable": "receivable_collection_reversal",
 }
 
-# Origen del movimiento que deshace el registro original de un activo fijo o
-# un préstamo al corregir sus datos financieros (R2·HU-17.a). Como en los
-# pagos, su `source_id` es el movimiento revertido: una segunda corrección
-# sabe cuál ya se deshizo y no lo revierte dos veces.
+# Origen del movimiento que deshace el registro original de una operación al
+# corregir sus datos financieros: activos fijos y préstamos (R2·HU-17.a), gasto
+# pagado, ingreso cobrado y por pagar (R3-02). Como en los pagos, su
+# `source_id` es el movimiento revertido: una segunda corrección sabe cuál ya
+# se deshizo y no lo revierte dos veces, y cancelar después sólo revierte lo vivo.
 EDIT_REVERSAL_SOURCES = {
     "fixed_asset": "fixed_asset_edit_reversal",
     "loan": "loan_edit_reversal",
+    "expense": "expense_edit_reversal",
+    "income": "income_edit_reversal",
+    "payable": "payable_edit_reversal",
 }
 
 
@@ -109,10 +120,13 @@ def reverse_operation(
     source_type: str,
     source_id: str,
     description: str,
-    date: date_type,
+    date: date_type | None,
     user_id: str | None = None,
 ) -> dict:
     """Revierte todas las pólizas y movimientos de una operación.
+
+    `date=None` fecha cada espejo con la fecha de su original: el reverso cae
+    en el mes de la operación (el caller valida que esté abierto).
 
     Devuelve cuántos asientos y movimientos se emitieron. No hace commit: el
     caller decide cuándo cerrar la transacción.
@@ -127,7 +141,7 @@ def reverse_operation(
     for entry in entries:
         # El espejo lleva la misma unidad y entidad que el original: deshacer
         # un gasto de Morelos se ve en Morelos.
-        mirror = reversal_of(db, organization_id, entry, description, date, created_by=user_id)
+        mirror = reversal_of(db, organization_id, entry, description, date or entry.date, created_by=user_id)
         tag_entry(mirror, entry.business_unit_id, entry.fiscal_entity_id)
 
     movements = (
@@ -151,7 +165,7 @@ def reverse_operation(
             financial_account_id=movement.financial_account_id,
             transaction_type=opposite,
             amount=Decimal(movement.amount),
-            date=date,
+            date=date or movement.date,
             description=description,
             source_type=f"{source_type}_reversal",
             source_id=source_id,
@@ -170,6 +184,167 @@ def live_source_entries(
     return _live_entries(entries, _mirrored_ids(entries))
 
 
+def live_source_movements(
+    db: Session, organization_id: str, source_type: str, source_id: str
+) -> list[FinancialTransaction]:
+    """Los movimientos de dinero de una operación que nadie ha revertido."""
+    movements = (
+        db.query(FinancialTransaction)
+        .filter(
+            FinancialTransaction.organization_id == organization_id,
+            FinancialTransaction.source_type == source_type,
+            FinancialTransaction.source_id == source_id,
+        )
+        .order_by(FinancialTransaction.date, FinancialTransaction.created_at)
+        .all()
+    )
+    # Una cancelación completa deja `<origen>_reversal` con el id de la operación.
+    cancelled = (
+        db.query(FinancialTransaction.id)
+        .filter(
+            FinancialTransaction.organization_id == organization_id,
+            FinancialTransaction.source_type == f"{source_type}_reversal",
+            FinancialTransaction.source_id == source_id,
+        )
+        .first()
+        is not None
+    )
+    if cancelled:
+        return []
+    undone = reversed_movement_ids(db, organization_id, [movement.id for movement in movements])
+    return [movement for movement in movements if movement.id not in undone]
+
+
+def lock_operation(db: Session, model, organization_id: str, operation_id: str):
+    """Relee la fila de la operación con FOR UPDATE: dos correcciones o una
+    corrección y una cancelación simultáneas no revierten lo mismo dos veces."""
+    # La sesión no hace autoflush: sin esto, `populate_existing` pisaría cambios
+    # pendientes que el caller ya hizo a la fila en esta transacción.
+    db.flush()
+    row = (
+        db.query(model)
+        .filter(model.id == operation_id, model.organization_id == organization_id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+    if row is None:
+        raise LookupError("La operación no existe.")
+    return row
+
+
+def _signed(movement: FinancialTransaction) -> Decimal:
+    amount = Decimal(movement.amount)
+    return amount if movement.transaction_type in INFLOW_TYPES else -amount
+
+
+def _release_bank_matches(db: Session, organization_id: str, movements: list[FinancialTransaction]) -> int:
+    """Desliga los movimientos de los renglones de estados de cuenta ABIERTOS.
+
+    Un renglón que se queda sin movimientos vuelve a pendiente; si aún tiene
+    otros, sólo se recalcula su diferencia. Uno CERRADO ya se validó antes.
+    """
+    if not movements:
+        return 0
+    ids = [movement.id for movement in movements]
+    matches = (
+        db.query(BankMatch)
+        .filter(BankMatch.organization_id == organization_id, BankMatch.transaction_id.in_(ids))
+        .all()
+    )
+    touched_lines = {match.line_id for match in matches}
+    for match in matches:
+        db.delete(match)
+    db.flush()
+    for line_id in touched_lines:
+        line = db.get(BankStatementLine, line_id)
+        remaining = (
+            db.query(FinancialTransaction)
+            .join(BankMatch, BankMatch.transaction_id == FinancialTransaction.id)
+            .filter(BankMatch.line_id == line_id)
+            .all()
+        )
+        if remaining:
+            line.difference = Decimal(line.amount) - sum((_signed(t) for t in remaining), Decimal("0"))
+        else:
+            line.status = "PENDING"
+            line.difference = None
+            line.resolved_by = None
+            line.resolved_at = None
+    return len(matches)
+
+
+def assert_correctable(
+    db: Session,
+    organization_id: str,
+    *,
+    source_type: str,
+    source_id: str,
+    new_date: date_type | None,
+    entries: EntryFilter | None = None,
+    movements: MovementFilter | None = None,
+    future_hint: str = "Regístralo el día que ocurra.",
+) -> dict:
+    """Guardián común de una corrección con reverso (R3-02, G1).
+
+    - El mes de cada póliza y movimiento que se revierte (origen) y el de la
+      fecha nueva (destino) deben estar abiertos.
+    - La fecha nueva no puede ser futura.
+    - Un movimiento conciliado en un estado de cuenta CERRADO no se toca; si el
+      estado está ABIERTO, se desliga la coincidencia (el renglón vuelve a
+      pendiente para conciliarlo con el movimiento nuevo).
+
+    No hace commit. Devuelve lo que se revertirá, para que el caller lo use.
+    """
+    from app.domains.periods.service import assert_month_open
+
+    live = [entry for entry in live_source_entries(db, organization_id, source_type, source_id)]
+    if entries is not None:
+        live = [entry for entry in live if entries(entry)]
+    moving = live_source_movements(db, organization_id, source_type, source_id)
+    if movements is not None:
+        moving = [movement for movement in moving if movements(movement)]
+
+    for day in sorted({entry.date for entry in live} | {movement.date for movement in moving}):
+        assert_month_open(db, organization_id, day, "corregir esta operación")
+    if new_date is not None:
+        assert_month_open(db, organization_id, new_date, "mover la operación a esa fecha")
+        assert_not_future(db, organization_id, new_date, future_hint)
+
+    if moving:
+        closed = (
+            db.query(BankStatement.period_start, BankStatement.period_end)
+            .join(BankStatementLine, BankStatementLine.statement_id == BankStatement.id)
+            .join(BankMatch, BankMatch.line_id == BankStatementLine.id)
+            .filter(
+                BankMatch.organization_id == organization_id,
+                BankMatch.transaction_id.in_([movement.id for movement in moving]),
+                BankStatement.status == "CLOSED",
+            )
+            .first()
+        )
+        if closed is not None:
+            start, end = closed
+            raise ValueError(
+                "Este movimiento está conciliado en un estado de cuenta cerrado "
+                f"({start.strftime('%d/%m/%Y')} al {end.strftime('%d/%m/%Y')}). "
+                "Reabre la conciliación para corregirlo."
+            )
+        _release_bank_matches(db, organization_id, moving)
+    return {"entries": live, "movements": moving}
+
+
+def assert_original_months_open(db: Session, organization_id: str, source_type: str, source_id: str) -> None:
+    """Revertir en la fecha original (cancelar con `reversal_date="original"`)
+    exige que los meses de lo vivo sigan abiertos."""
+    from app.domains.periods.service import assert_month_open
+
+    days = {entry.date for entry in live_source_entries(db, organization_id, source_type, source_id)}
+    days |= {movement.date for movement in live_source_movements(db, organization_id, source_type, source_id)}
+    for day in sorted(days):
+        assert_month_open(db, organization_id, day, "revertir en la fecha original, o revierte con fecha de hoy")
+
+
 def reverse_for_edit(
     db: Session,
     organization_id: str,
@@ -178,32 +353,47 @@ def reverse_for_edit(
     source_id: str,
     description: str,
     user_id: str | None = None,
+    entries: EntryFilter | None = None,
+    movements: MovementFilter | None = None,
+    reason: str | None = None,
 ) -> dict:
     """Deshace el registro original para volver a asentarlo con datos corregidos.
 
     Cada póliza vigente recibe su espejo con LA MISMA fecha que el original: la
-    corrección se ve en el mes donde ocurrió la compra o el crédito, no en el
-    de hoy (por eso el caller exige que ese mes siga abierto). El movimiento de
-    dinero se revierte igual, ligado al original. Nada se borra ni se edita.
-    No hace commit.
+    corrección se ve en el mes donde ocurrió la operación, no en el de hoy (por
+    eso el caller exige que ese mes siga abierto, ver `assert_correctable`). El
+    movimiento de dinero se revierte igual, ligado al original. Nada se borra
+    ni se edita. No hace commit.
+
+    `entries` y `movements` filtran qué revertir: p. ej. sólo el devengo de una
+    por pagar (`entries=lambda e: e.kind == "DIARIO", movements=lambda m: False`).
+
+    Devuelve los conteos y las pólizas originales revertidas (`reversed`), para
+    que la póliza reemitida apunte a la suya con `correction_of_id`.
     """
-    entries = live_source_entries(db, organization_id, source_type, source_id)
-    for entry in entries:
+    live = live_source_entries(db, organization_id, source_type, source_id)
+    if entries is not None:
+        live = [entry for entry in live if entries(entry)]
+    for entry in live:
         mirror = reversal_of(db, organization_id, entry, description, entry.date, created_by=user_id)
         tag_entry(mirror, entry.business_unit_id, entry.fiscal_entity_id)
-
-    movements = (
-        db.query(FinancialTransaction)
-        .filter(
-            FinancialTransaction.organization_id == organization_id,
-            FinancialTransaction.source_type == source_type,
-            FinancialTransaction.source_id == source_id,
+        # Bitácora de la póliza: cuál la revirtió y por qué.
+        record_change(
+            db,
+            organization_id,
+            entry,
+            "REVERSE",
+            user_id,
+            before={"reversed_by": None},
+            after={"reversed_by": mirror.folio},
+            reason=reason or description,
+            entity_type="journal_entry",
         )
-        .all()
-    )
-    undone = reversed_movement_ids(db, organization_id, [movement.id for movement in movements])
-    movements = [movement for movement in movements if movement.id not in undone]
-    for movement in movements:
+
+    moving = live_source_movements(db, organization_id, source_type, source_id)
+    if movements is not None:
+        moving = [movement for movement in moving if movements(movement)]
+    for movement in moving:
         record_transaction(
             db,
             organization_id=organization_id,
@@ -217,7 +407,35 @@ def reverse_for_edit(
             created_by=user_id,
             business_unit_id=movement.business_unit_id,
         )
-    return {"entries": len(entries), "movements": len(movements)}
+    return {"entries": len(live), "movements": len(moving), "reversed": live, "reversed_movements": moving}
+
+
+def record_reissue(
+    db: Session,
+    organization_id: str,
+    entry: JournalEntry,
+    original: JournalEntry | None,
+    user_id: str | None,
+    reason: str | None,
+) -> None:
+    """Liga la póliza reemitida con la original y lo deja en la bitácora."""
+    if original is not None:
+        entry.correction_of_id = original.id
+    record_change(
+        db,
+        organization_id,
+        entry,
+        "CREATE",
+        user_id,
+        after={
+            "folio": entry.folio,
+            "date": entry.date,
+            "description": entry.description,
+            "correction_of": original.folio if original is not None else None,
+        },
+        reason=reason,
+        entity_type="journal_entry",
+    )
 
 
 def settlement_entry(

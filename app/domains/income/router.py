@@ -134,7 +134,9 @@ def cancel_income(
     _membership=Depends(require_role(WRITE_ROLES)),
 ):
     income = _get_income(db, org_id, income_id)
-    income = service.cancel_income(db, income, user.id, payload.reason)
+    income = service.cancel_income(
+        db, income, user.id, payload.reason, on_original_date=payload.reversal_date == "original"
+    )
     return IncomeRead.model_validate(income)
 
 

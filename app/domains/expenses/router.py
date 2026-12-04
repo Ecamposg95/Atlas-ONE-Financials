@@ -194,7 +194,9 @@ def cancel_expense(
     _membership=Depends(require_role(WRITE_ROLES)),
 ):
     expense = _get_expense(db, org_id, expense_id)
-    expense = service.cancel_expense(db, expense, user.id, payload.reason)
+    expense = service.cancel_expense(
+        db, expense, user.id, payload.reason, on_original_date=payload.reversal_date == "original"
+    )
     return ExpenseRead.model_validate(expense)
 
 

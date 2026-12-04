@@ -119,19 +119,16 @@ def test_paid_income_customer_can_be_corrected(client):
     assert response.json()["customer_id"] == customer.json()["id"]
 
 
-def test_paid_income_money_fields_stay_locked(client):
+def test_paid_income_tax_rate_stays_locked(client):
+    # R3-02: fecha, monto, cuenta y concepto ya se corrigen con reverso y
+    # reemisión (tests/test_correccion_reverso.py); la tasa de IVA no.
     headers, categories, account = _setup(client)
     income = _income(client, headers, categories["Ventas"], account)
-    for body in (
-        {"amount": "2000"},
-        {"date": (THIS_MONTH + timedelta(days=1)).isoformat()},
-        {"description": "Otro"},
-        {"financial_account_id": account["id"]},
-        {"tax_rate": "0"},
-    ):
-        response = client.patch(f"/api/income/{income['id']}", headers=headers, json={**body, "reason": "Intento"})
-        assert response.status_code == 400
-        assert "cancélalo" in response.json()["detail"]
+    response = client.patch(
+        f"/api/income/{income['id']}", headers=headers, json={"tax_rate": "0", "reason": "Intento"}
+    )
+    assert response.status_code == 400
+    assert "no se cambia" in response.json()["detail"]
 
 
 def test_paid_income_in_closed_month_is_rejected(client):

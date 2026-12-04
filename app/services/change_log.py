@@ -150,6 +150,17 @@ TRACKED_FIELDS: dict[str, tuple[str, ...]] = {
         "financial_account_id",
         "status",
     ),
+    # Póliza: su folio nunca cambia. La bitácora registra quién la revirtió y,
+    # en una corrección, qué póliza reemitida la sustituye (R3-02).
+    "journal_entry": (
+        "folio",
+        "kind",
+        "date",
+        "description",
+        "reference",
+        "status",
+        "correction_of_id",
+    ),
 }
 
 # Al crear sólo importan los datos que identifican la operación.
@@ -182,6 +193,7 @@ _TABLE_TO_TYPE = {
     "projects": "project",
     "fixed_assets": "fixed_asset",
     "loans": "loan",
+    "journal_entries": "journal_entry",
 }
 
 _source: ContextVar[str] = ContextVar("change_source", default="web")

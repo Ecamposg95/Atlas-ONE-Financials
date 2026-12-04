@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date as date_type
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy.orm import Session
@@ -10,13 +10,22 @@ from app.core.events import event_bus
 from app.models.category import Category
 from app.models.contact import Vendor
 from app.models.expense import Expense
-from app.domains.income.service import resolve_tax, validate_money_account, validate_project
+from app.domains.income.service import repost_fields, resolve_tax, validate_money_account, validate_project
 from app.domains.periods.service import assert_month_open
 from app.services.accounting.rules import expense_paid_entry, expense_reclassification_entry
 from app.services.change_log import record_change, snapshot
-from app.services.operation_dates import assert_not_future
+from app.services.operation_dates import assert_not_future, company_today
 from app.services.taxes import resolve_treatment, retention_from_rate, split_total
-from app.services.reversals import reverse_operation
+from app.services.reversals import (
+    assert_correctable,
+    assert_original_months_open,
+    live_source_entries,
+    live_source_movements,
+    lock_operation,
+    record_reissue,
+    reverse_for_edit,
+    reverse_operation,
+)
 from app.models.financial_account import FinancialAccount
 from app.services.dimensions import inherit_business_unit, tag_entry, validate_dimensions
 from app.services.transactions import (
@@ -150,7 +159,22 @@ def _apply_payment(
         raise ValueError("Indica desde qué cuenta pagaste.")
     # Un gasto pendiente sin unidad la toma de la cuenta con la que se paga.
     expense.business_unit_id = inherit_business_unit(db, org_id, expense.business_unit_id, account_id)
+    _post_payment(db, org_id, expense, account_id, paid_date, user_id)
+    expense.status = "PAID"
+    expense.paid_at = datetime.now(timezone.utc)
+    event_bus.publish("expense.paid", {"expense_id": expense.id, "organization_id": org_id})
 
+
+def _post_payment(
+    db: Session,
+    org_id: str,
+    expense: Expense,
+    account_id: str,
+    paid_date: date_type,
+    user_id: str,
+):
+    """El movimiento de dinero y la póliza del pago, con los datos actuales del
+    gasto. Lo usan el pago y la reemisión de una corrección. Devuelve la póliza."""
     # Del banco sale el total MENOS lo retenido: esa parte no llega al proveedor,
     # se queda como deuda con el SAT hasta que se entera.
     withheld = Decimal(expense.retention_isr) + Decimal(expense.retention_iva)
@@ -190,9 +214,7 @@ def _apply_payment(
         account = db.get(FinancialAccount, account_id)
         if account is not None:
             expense.payment_method = default_payment_method(account.type)
-    expense.status = "PAID"
-    expense.paid_at = datetime.now(timezone.utc)
-    event_bus.publish("expense.paid", {"expense_id": expense.id, "organization_id": org_id})
+    return entry
 
 
 def cancel_expense(
@@ -202,20 +224,29 @@ def cancel_expense(
     reason: str | None,
     commit: bool = True,
     reversal_date: date_type | None = None,
+    on_original_date: bool = False,
 ) -> Expense:
     """`reversal_date`: el reverso se fecha hoy salvo que el caller necesite
-    otra (el ajuste de un corte se deshace en el día del corte)."""
+    otra (el ajuste de un corte se deshace en el día del corte).
+
+    `on_original_date` (R3-02): cada póliza y movimiento vivo se revierte en su
+    propia fecha, en el mes de la operación; ese mes debe estar abierto. Tras
+    una corrección, sólo se revierte lo vivo (el pago reemitido)."""
+    org_id = expense.organization_id
+    expense = lock_operation(db, Expense, org_id, expense.id)
     if expense.status == "CANCELLED":
         raise ValueError("Este gasto ya está cancelado.")
     before = snapshot(expense)
     if expense.status == "PAID":
+        if on_original_date:
+            assert_original_months_open(db, org_id, "expense", expense.id)
         reverse_operation(
             db,
-            expense.organization_id,
+            org_id,
             source_type="expense",
             source_id=expense.id,
             description=f"Reverso: {expense.description}",
-            date=reversal_date or date.today(),
+            date=None if on_original_date else (reversal_date or company_today(db, org_id)),
             user_id=user_id,
         )
     expense.status = "CANCELLED"
@@ -235,9 +266,11 @@ def cancel_expense(
 # Mientras no se paga, un gasto no tiene movimiento ni póliza: corregirlo no
 # toca la contabilidad. Una vez pagado (R2·HU-02, decisión 1), con el mes
 # abierto y un motivo se corrige lo que no mueve dinero: proveedor, referencia,
-# notas y categoría (ésta con póliza de reclasificación). Monto, fecha, cuenta y
-# concepto exigen cancelar (reverso) y volver a registrar.
-PAID_CORRECTABLE = ("category_id", "vendor_id", "reference", "notes", "tax_treatment")
+# notas y categoría (ésta con póliza de reclasificación). Fecha, monto, cuenta
+# y concepto (R3-02) se corrigen revirtiendo el pago con su fecha original y
+# reemitiéndolo con los datos nuevos, todo en una transacción.
+PAID_REPOST = ("date", "amount", "financial_account_id", "description")
+PAID_CORRECTABLE = ("category_id", "vendor_id", "reference", "notes", "tax_treatment", *PAID_REPOST)
 RETENTION_FIELDS = ("retention_isr", "retention_iva", "retention_isr_rate", "retention_iva_rate")
 PENDING_EDITABLE = (
     "date",
@@ -293,17 +326,24 @@ def apply_expense_update(
     """La edición sin commit: la usan la corrección individual y la masiva."""
     reason = (reason or "").strip() or None
     touched = [field for field in changes if field in PENDING_EDITABLE]
+    if expense.status == "PAID" and repost_fields(expense, changes, PAID_REPOST):
+        # Antes de tocar nada: la fila queda bloqueada hasta el commit.
+        expense = lock_operation(db, Expense, org_id, expense.id)
     if expense.status == "CANCELLED" and touched:
         raise ValueError("Un gasto cancelado sólo admite cambiar el proyecto.")
     if expense.status == "PAID" and touched:
         locked = [field for field in touched if field not in PAID_CORRECTABLE]
         if locked:
             raise ValueError(
-                "De un gasto pagado se corrigen categoría, proveedor, referencia, notas y tratamiento de IVA. "
-                "Para cambiar monto, fecha, concepto o cuenta, cancélalo y regístralo de nuevo."
+                "De un gasto pagado se corrigen fecha, monto, cuenta, concepto, categoría, proveedor, "
+                "referencia, notas y tratamiento de IVA. La tasa de IVA y las retenciones de lo pagado "
+                "no se cambian aquí."
             )
         if not reason or len(reason) < 3:
             raise ValueError("Explica el motivo de la corrección: queda en el historial.")
+    if expense.status == "PAID" and repost_fields(expense, changes, PAID_REPOST):
+        _correct_paid(db, org_id, expense, changes, user_id, reason)
+        return expense
     if touched or "project_id" in changes:
         # Sin póliza no hay candado del motor: el mes cerrado se respeta aquí.
         assert_month_open(db, org_id, expense.date, "corregir este gasto")
@@ -365,6 +405,86 @@ def apply_expense_update(
         _reclassify(db, org_id, expense, old_category_id, user_id)
     record_change(db, org_id, expense, "UPDATE", user_id, before=before, after=snapshot(expense), reason=reason)
     return expense
+
+
+def _correct_paid(
+    db: Session, org_id: str, expense: Expense, changes: dict, user_id: str, reason: str | None
+) -> None:
+    """R3-02 (G2): corrige fecha, monto, cuenta o concepto de un gasto pagado.
+
+    En la transacción del caller: revierte las pólizas y el movimiento vivos con
+    su fecha original y reemite el pago con los datos nuevos. El folio nuevo es
+    del mes de la fecha nueva. IVA y retenciones se recalculan con las tasas que
+    ya tiene el gasto. Nada se borra ni se edita: el libro conserva ambos.
+    """
+    paid = [m for m in live_source_movements(db, org_id, "expense", expense.id) if m.transaction_type == "EXPENSE"]
+    paid_date = changes.get("date") or (paid[0].date if paid else expense.date)
+    account_id = changes.get("financial_account_id") or expense.financial_account_id
+    if changes.get("financial_account_id"):
+        validate_money_account(db, org_id, account_id)
+    if changes.get("category_id"):
+        _validate_category(
+            db, org_id, changes["category_id"], require_active=changes["category_id"] != expense.category_id
+        )
+    if changes.get("vendor_id"):
+        _validate_vendor(db, org_id, changes["vendor_id"])
+    if "project_id" in changes:
+        validate_project(db, org_id, changes["project_id"])
+
+    live_entries = live_source_entries(db, org_id, "expense", expense.id)
+    assert_correctable(
+        db,
+        org_id,
+        source_type="expense",
+        source_id=expense.id,
+        new_date=paid_date,
+        future_hint="Si es un pago futuro, regístralo como pendiente.",
+    )
+    before = snapshot(expense)
+    reverse_for_edit(
+        db,
+        org_id,
+        source_type="expense",
+        source_id=expense.id,
+        description=f"Corrección: {expense.description}",
+        user_id=user_id,
+        reason=reason,
+    )
+
+    if changes.get("category_id"):
+        expense.category_id = changes["category_id"]
+    for field in ("vendor_id", "project_id", "reference", "notes"):
+        if field in changes:
+            setattr(expense, field, changes[field])
+    if changes.get("description"):
+        expense.description = changes["description"].strip()
+    if changes.get("date"):
+        expense.date = changes["date"]
+    if changes.get("amount") is not None:
+        tax = split_total(changes["amount"], Decimal(expense.tax_rate))
+        expense.amount = tax.total
+        expense.subtotal = tax.subtotal
+        expense.tax_rate = tax.tax_rate
+        expense.tax_amount = tax.tax_amount
+        # Con tasa, la retención se recalcula sobre la base nueva; capturada
+        # como importe fijo, se conserva.
+        for kind in ("isr", "iva"):
+            rate = getattr(expense, f"retention_{kind}_rate")
+            if rate is not None:
+                setattr(expense, f"retention_{kind}", retention_from_rate(expense.subtotal, rate, None))
+        if Decimal(expense.retention_isr) + Decimal(expense.retention_iva) >= Decimal(expense.amount):
+            raise ValueError("Las retenciones no pueden ser iguales o mayores que el total.")
+    if "tax_treatment" in changes:
+        expense.tax_treatment = resolve_treatment(
+            expense.tax_rate, changes.get("tax_treatment"), current=expense.tax_treatment
+        )
+    expense.financial_account_id = account_id
+    db.flush()
+
+    entry = _post_payment(db, org_id, expense, account_id, paid_date, user_id)
+    original = next((e for e in live_entries if e.kind == "EGRESO"), live_entries[0] if live_entries else None)
+    record_reissue(db, org_id, entry, original, user_id, reason)
+    record_change(db, org_id, expense, "UPDATE", user_id, before=before, after=snapshot(expense), reason=reason)
 
 
 # R2·HU-04: lo que se corrige de varios gastos a la vez. Nada que mueva dinero.

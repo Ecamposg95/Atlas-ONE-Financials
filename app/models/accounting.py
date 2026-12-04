@@ -56,6 +56,9 @@ class JournalEntry(Base, UUIDPKMixin, TenantMixin, AuditMixin, BusinessUnitDimen
     source_id = Column(String(64), nullable=True, index=True)
     status = Column(String(20), nullable=False, default="POSTED")
     created_by = Column(String(36), ForeignKey("users.id"), nullable=True)
+    # Póliza reemitida al corregir lo pagado o cobrado: apunta a la original
+    # que se revirtió (R3-02). Nulo en todas las demás.
+    correction_of_id = Column(String(36), ForeignKey("journal_entries.id"), nullable=True, index=True)
 
 
 class FolioCounter(Base, UUIDPKMixin, AuditMixin):
