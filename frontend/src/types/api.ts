@@ -1384,3 +1384,31 @@ export interface BankStatementOverlap extends BankStatementRef {
   overlap_end: string
   duplicates: number
 }
+
+// «Cuadrar con el saldo de hoy»: la apertura al corte que deja la cuenta en su saldo real.
+export interface OpeningSuspectMovement {
+  id: string
+  date: string
+  description: string
+  transaction_type: string
+  amount: string
+  // Efecto en el saldo, en la naturaleza de la cuenta.
+  signed_amount: string
+}
+
+export interface OpeningFromBalancePreview {
+  account_id: string
+  account_name: string
+  is_liability: boolean
+  opening_date: string
+  as_of: string
+  balance: string
+  current_opening: string
+  required_opening: string
+  difference: string
+  net_movements: string
+  movement_count: number
+  is_negative: boolean
+  message: string | null
+  suspects: OpeningSuspectMovement[]
+}

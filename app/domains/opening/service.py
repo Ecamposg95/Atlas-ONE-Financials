@@ -32,7 +32,12 @@ from app.models.financial_account import FinancialAccount, is_liability
 from app.models.fixed_asset import FixedAsset
 from app.models.loan import Loan
 from app.models.organization import OPENING_PROVISIONAL, OPENING_STATUSES, Organization
-from app.models.transaction import OPENING_ADJUSTMENT_SOURCE, FinancialTransaction
+from app.models.transaction import (
+    INFLOW_TYPES,
+    OPENING_ADJUSTMENT_SOURCE,
+    FinancialTransaction,
+    not_opening_adjustment,
+)
 from app.services.accounting.coa import CODE_OPENING_BRIDGE, ledger_code_for
 from app.services.accounting.engine import (
     TWO_PLACES,
@@ -139,8 +144,11 @@ def update_settings(
                 raise OpeningError("La fecha de corte no puede ser futura.")
             if organization.opening_date is not None and has_openings(db, organization_id):
                 raise OpeningError(
-                    f"Ya hay saldos de apertura fechados al {organization.opening_date:%d/%m/%Y}; "
-                    "la fecha de corte ya no se puede mover."
+                    f"Ya hay saldos de apertura fechados al {organization.opening_date:%d/%m/%Y}, así que la fecha "
+                    "de corte ya no se puede mover. Moverla no quita lo registrado después: el saldo de cada "
+                    "cuenta suma todos sus movimientos, y capturar como apertura el saldo de hoy contaría dos "
+                    "veces lo ya registrado. Si quieres llevar una caja o banco a su saldo real, usa «Cuadrar "
+                    "con el saldo de hoy» en Apertura: calcula la apertura al corte que deja la cuenta en ese saldo."
                 )
             assert_cutoff_open(db, organization_id, new_date)
             organization.opening_date = new_date
@@ -267,6 +275,189 @@ def adjust_account_opening(
     )
     db.flush()
     return AccountAdjustment(account, difference, transaction_id, entry_id)
+
+
+# --- Cuadrar con el saldo real de una fecha ---
+
+SUSPECT_LIMIT = 10
+
+
+def _money(amount: Decimal) -> str:
+    sign = "-" if amount < 0 else ""
+    return f"{sign}${abs(amount):,.2f}"
+
+
+def _as_of(cutoff: date_type, as_of: date_type) -> date_type:
+    if as_of > date_type.today():
+        raise OpeningError("La fecha del saldo real no puede ser futura: usa el saldo de hoy o de un día pasado.")
+    if as_of < cutoff:
+        raise OpeningError(
+            f"La fecha del saldo real no puede ser anterior al corte ({cutoff:%d/%m/%Y}). "
+            "Para el saldo al corte usa «Ajustar»."
+        )
+    return as_of
+
+
+def _period_movements(
+    db: Session, organization_id: str, account_id: str, cutoff: date_type, as_of: date_type
+) -> list[FinancialTransaction]:
+    """Movimientos vivos de la cuenta entre el corte y `as_of`, ambos inclusive,
+    sin los ajustes de apertura (ésos ya viajan en `opening_balance`)."""
+    return (
+        db.query(FinancialTransaction)
+        .filter(
+            FinancialTransaction.organization_id == organization_id,
+            FinancialTransaction.financial_account_id == account_id,
+            FinancialTransaction.status == "ACTIVE",
+            FinancialTransaction.date >= cutoff,
+            FinancialTransaction.date <= as_of,
+            not_opening_adjustment(),
+        )
+        .all()
+    )
+
+
+def _signed(movement: FinancialTransaction, liability: bool) -> Decimal:
+    """Efecto del movimiento en el saldo, en la naturaleza de la cuenta (como `record_transaction`)."""
+    amount = Decimal(movement.amount)
+    inflow = movement.transaction_type in INFLOW_TYPES
+    if liability:
+        return -amount if inflow else amount
+    return amount if inflow else -amount
+
+
+def _negative_message(account: FinancialAccount, liability: bool, cutoff: date_type, as_of: date_type) -> str:
+    if liability:
+        return (
+            f"Para deber {account.name} lo que dices al {as_of:%d/%m/%Y}, la deuda al {cutoff:%d/%m/%Y} "
+            "tendría que ser negativa: lo registrado en el periodo suma más deuda de la que hay. "
+            "Probablemente falta capturar un pago a la tarjeta o hay un cargo duplicado. "
+            "Revisa estos movimientos."
+        )
+    return (
+        f"Para tener en {account.name} el saldo que dices al {as_of:%d/%m/%Y}, la apertura al "
+        f"{cutoff:%d/%m/%Y} tendría que ser negativa: lo registrado en el periodo deja más dinero del que hay. "
+        "Probablemente falta capturar una salida (un gasto o una entrega al banco) o hay una entrada duplicada. "
+        "Revisa estos movimientos."
+    )
+
+
+def opening_from_balance(
+    db: Session,
+    organization_id: str,
+    account_id: str,
+    *,
+    balance: Decimal,
+    as_of: date_type,
+    account: FinancialAccount | None = None,
+) -> dict:
+    """Vista previa: qué apertura al corte deja la cuenta en `balance` el día `as_of`.
+
+    `apertura_requerida = balance − movimientos netos del corte a as_of`, en la
+    naturaleza de la cuenta (en una tarjeta, `balance` es lo que se debe). Así lo
+    registrado después del corte no se cuenta dos veces.
+    """
+    organization = _org(db, organization_id)
+    cutoff = require_cutoff(organization)
+    as_of = _as_of(cutoff, as_of)
+    balance = Decimal(balance).quantize(TWO_PLACES)
+    if account is None:
+        account = (
+            db.query(FinancialAccount)
+            .filter(
+                FinancialAccount.id == account_id,
+                FinancialAccount.organization_id == organization_id,
+                FinancialAccount.deleted_at.is_(None),
+            )
+            .first()
+        )
+        if account is None:
+            raise LookupError("La cuenta de dinero no existe.")
+    liability = is_liability(account.type)
+
+    movements = _period_movements(db, organization_id, account.id, cutoff, as_of)
+    net = sum((_signed(movement, liability) for movement in movements), Decimal("0")).quantize(TWO_PLACES)
+    current_opening = Decimal(account.opening_balance or 0).quantize(TWO_PLACES)
+    required = (balance - net).quantize(TWO_PLACES)
+
+    suspects: list[dict] = []
+    message = None
+    if required < 0:
+        message = _negative_message(account, liability, cutoff, as_of)
+        biggest = sorted(movements, key=lambda m: (Decimal(m.amount), m.date), reverse=True)[:SUSPECT_LIMIT]
+        suspects = [
+            {
+                "id": movement.id,
+                "date": movement.date,
+                "description": movement.description,
+                "transaction_type": movement.transaction_type,
+                "amount": Decimal(movement.amount).quantize(TWO_PLACES),
+                "signed_amount": _signed(movement, liability).quantize(TWO_PLACES),
+            }
+            for movement in biggest
+        ]
+
+    return {
+        "account_id": account.id,
+        "account_name": account.name,
+        "is_liability": liability,
+        "opening_date": cutoff,
+        "as_of": as_of,
+        "balance": balance,
+        "current_opening": current_opening,
+        "required_opening": required,
+        "difference": (required - current_opening).quantize(TWO_PLACES),
+        "net_movements": net,
+        "movement_count": len(movements),
+        "is_negative": required < 0,
+        "message": message,
+        "suspects": suspects,
+    }
+
+
+def adjust_opening_from_balance(
+    db: Session,
+    organization_id: str,
+    account_id: str,
+    *,
+    balance: Decimal,
+    as_of: date_type,
+    reason: str,
+    status: str | None = None,
+    note: str | None = None,
+    user_id: str | None = None,
+) -> tuple[AccountAdjustment, dict]:
+    """Aplica la vista previa: lleva la apertura al corte a la cifra requerida.
+
+    Reutiliza `adjust_account_opening` (mismo movimiento, misma póliza contra
+    3901, fechados en el corte). Una apertura requerida negativa se rechaza.
+    """
+    organization = _org(db, organization_id)
+    cutoff = require_cutoff(organization)
+    reason = _reason(reason)
+    _as_of(cutoff, as_of)
+    assert_cutoff_open(db, organization_id, cutoff)
+    # Lock antes de calcular: un movimiento simultáneo no cambia la cuenta a medio cálculo.
+    account = get_locked_account(db, organization_id, account_id)
+    preview = opening_from_balance(db, organization_id, account.id, balance=balance, as_of=as_of, account=account)
+    if preview["is_negative"]:
+        raise OpeningError(
+            f"No se puede cuadrar: la apertura al {cutoff:%d/%m/%Y} tendría que ser "
+            f"{_money(preview['required_opening'])}, negativa. Falta capturar algo del periodo o hay algo duplicado; "
+            "revisa los movimientos en la vista previa."
+        )
+    full_reason = f"{reason} (saldo real de {_money(preview['balance'])} al {as_of:%d/%m/%Y})"[:500]
+    adjustment = adjust_account_opening(
+        db,
+        organization_id,
+        account.id,
+        target=preview["required_opening"],
+        reason=full_reason,
+        status=status,
+        note=note,
+        user_id=user_id,
+    )
+    return adjustment, preview
 
 
 # --- Cuentas sin módulo (póliza de apertura) ---

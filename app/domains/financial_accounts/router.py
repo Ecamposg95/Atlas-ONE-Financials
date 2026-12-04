@@ -1,3 +1,6 @@
+from datetime import date as date_type
+from decimal import Decimal
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
@@ -12,7 +15,11 @@ from app.domains.financial_accounts.schemas import (
 )
 from app.domains.financial_accounts.service import create_financial_account, validate_settlement_account
 from app.domains.opening import service as opening_service
-from app.domains.opening.schemas import AccountOpeningAdjustment
+from app.domains.opening.schemas import (
+    AccountOpeningAdjustment,
+    OpeningFromBalanceApply,
+    OpeningFromBalancePreview,
+)
 from app.models.financial_account import FinancialAccount
 from app.models.organization import ACCOUNTING_ROLES, ROLE_ADMIN, ROLE_OWNER, WRITE_ROLES
 from app.models.user import User
@@ -142,6 +149,54 @@ def adjust_opening(
             org_id,
             account.id,
             target=payload.target_opening_balance,
+            reason=payload.reason,
+            status=payload.status,
+            note=payload.note,
+            user_id=user.id,
+        )
+    except ValueError:
+        db.rollback()
+        raise
+    db.commit()
+    db.refresh(account)
+    return FinancialAccountRead.model_validate(account)
+
+
+@router.get("/{account_id}/opening-adjustment/from-balance", response_model=OpeningFromBalancePreview)
+def preview_opening_from_balance(
+    account_id: str,
+    balance: Decimal = Query(ge=0, max_digits=14, decimal_places=2, allow_inf_nan=False),
+    as_of: date_type = Query(),
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    _membership=Depends(require_role(ACCOUNTING_ROLES)),
+):
+    """Vista previa de «Cuadrar con el saldo de hoy»: la apertura al corte que deja la cuenta en `balance`."""
+    account = _get_account(db, org_id, account_id)
+    preview = opening_service.opening_from_balance(
+        db, org_id, account.id, balance=balance, as_of=as_of, account=account
+    )
+    return OpeningFromBalancePreview(**preview)
+
+
+@router.post("/{account_id}/opening-adjustment/from-balance", response_model=FinancialAccountRead)
+def adjust_opening_from_balance(
+    account_id: str,
+    payload: OpeningFromBalanceApply,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _membership=Depends(require_role(ACCOUNTING_ROLES)),
+):
+    """Cuadra con el saldo real: ajusta la apertura al corte a `saldo − movimientos del periodo`."""
+    account = _get_account(db, org_id, account_id)
+    try:
+        opening_service.adjust_opening_from_balance(
+            db,
+            org_id,
+            account.id,
+            balance=payload.balance,
+            as_of=payload.as_of,
             reason=payload.reason,
             status=payload.status,
             note=payload.note,
