@@ -1,0 +1,11 @@
+{
+  "fecha": "2026-12-07",
+  "titulo": "Cuadra cada caja o banco con su saldo de hoy",
+  "modulo": "Apertura",
+  "cambios": [
+    "En Apertura, cada caja, banco o tarjeta tiene «Cuadrar con saldo real»: das el saldo de un día y calculamos la apertura al corte que te deja ahí, sin contar dos veces lo que ya registraste después.",
+    "Antes de confirmar ves la apertura actual, la nueva y lo registrado en el periodo.",
+    "Si el cálculo sale negativo, te mostramos los movimientos más grandes del periodo: falta capturar una salida o hay algo duplicado.",
+    "El aviso que impide mover la fecha de corte ahora explica por qué y te lleva a esta opción."
+  ]
+}

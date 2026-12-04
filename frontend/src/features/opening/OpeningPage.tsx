@@ -19,9 +19,15 @@ import { Modal } from '@/components/ui/Modal'
 import { Money } from '@/components/ui/Money'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Card, Table } from '@/components/ui/Table'
-import { formatDate, monthStart } from '@/lib/format'
+import { formatDate, monthStart, today } from '@/lib/format'
 import { usePermissions } from '@/lib/permissions'
-import type { OpeningAccountRow, OpeningOtherRow, OpeningStatus, OpeningSummary } from '@/types/api'
+import type {
+  OpeningAccountRow,
+  OpeningFromBalancePreview,
+  OpeningOtherRow,
+  OpeningStatus,
+  OpeningSummary,
+} from '@/types/api'
 import { toast } from '@/stores/toastStore'
 
 const QUERY_KEY = ['opening']
@@ -60,6 +66,7 @@ export function OpeningPage() {
   const { canAdmin, canAccounting: canAdjust } = usePermissions()
   const [cutoffOpen, setCutoffOpen] = useState(false)
   const [adjusting, setAdjusting] = useState<OpeningAccountRow | null>(null)
+  const [squaring, setSquaring] = useState<OpeningAccountRow | null>(null)
   const [other, setOther] = useState<OpeningOtherRow | 'new' | null>(null)
   const [historyOf, setHistoryOf] = useState<string | null>(null)
 
@@ -169,6 +176,14 @@ export function OpeningPage() {
                         onClick={() => setAdjusting(account)}
                       >
                         Ajustar
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        className="ml-1 !px-2.5 !py-1 text-xs"
+                        disabled={!account.active}
+                        onClick={() => setSquaring(account)}
+                      >
+                        Cuadrar con saldo real
                       </Button>
                     </td>
                   </tr>
@@ -294,6 +309,9 @@ export function OpeningPage() {
       />
       {adjusting ? (
         <AdjustAccountModal account={adjusting} cutoff={summary.opening_date} onClose={() => setAdjusting(null)} />
+      ) : null}
+      {squaring ? (
+        <SquareWithBalanceModal account={squaring} cutoff={summary.opening_date} onClose={() => setSquaring(null)} />
       ) : null}
       {other ? <AdjustOtherModal summary={summary} line={other} onClose={() => setOther(null)} /> : null}
     </div>
@@ -526,6 +544,208 @@ function AdjustAccountModal({
         </div>
       </form>
     </Modal>
+  )
+}
+
+/** «Cuadrar con el saldo de hoy»: el saldo real de una fecha → la apertura al corte que le corresponde.
+ *  El backend resta lo registrado desde el corte para no contarlo dos veces. */
+function SquareWithBalanceModal({
+  account,
+  cutoff,
+  onClose,
+}: {
+  account: OpeningAccountRow
+  cutoff: string | null
+  onClose: () => void
+}) {
+  const queryClient = useQueryClient()
+  const [form, setForm] = useState({
+    asOf: today(),
+    balance: '',
+    reason: '',
+    status: account.opening_status as string,
+    note: account.opening_note ?? '',
+  })
+  const [preview, setPreview] = useState<OpeningFromBalancePreview | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  // Cambiar la fecha o el saldo invalida la vista previa: se confirma sólo lo que se vio.
+  const setInput = (changes: Partial<typeof form>) => {
+    setForm({ ...form, ...changes })
+    setPreview(null)
+    setError(null)
+  }
+
+  const calculate = useMutation({
+    mutationFn: async () =>
+      (
+        await api.get<OpeningFromBalancePreview>(`/accounts/${account.id}/opening-adjustment/from-balance`, {
+          params: { balance: form.balance.trim() || '0', as_of: form.asOf },
+        })
+      ).data,
+    onSuccess: (data) => {
+      setPreview(data)
+      setError(null)
+    },
+    onError: (err) => setError(errorMessage(err)),
+  })
+
+  const save = useMutation({
+    mutationFn: async () =>
+      (
+        await api.post(`/accounts/${account.id}/opening-adjustment/from-balance`, {
+          balance: form.balance.trim() || '0',
+          as_of: form.asOf,
+          reason: form.reason.trim(),
+          status: form.status,
+          note: form.note,
+        })
+      ).data,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEY })
+      void queryClient.invalidateQueries({ queryKey: ['accounts'] })
+      void queryClient.invalidateQueries({ queryKey: ['history'] })
+      toast(`${account.name} quedó cuadrada con su saldo real.`, 'pos')
+      onClose()
+    },
+    onError: (err) => setError(errorMessage(err)),
+  })
+
+  const balanceLabel = account.is_liability ? 'Deuda real' : 'Saldo real'
+  const canConfirm = preview !== null && !preview.is_negative
+
+  return (
+    <Modal title={`Cuadrar con saldo real · ${account.name}`} open onClose={onClose} size="lg">
+      <form
+        className="space-y-4"
+        onSubmit={(event: FormEvent) => {
+          event.preventDefault()
+          if (canConfirm) save.mutate()
+          else calculate.mutate()
+        }}
+      >
+        <p className="text-sm text-muted">
+          Dinos cuánto {account.is_liability ? 'se debía' : 'había'} en un día y calculamos la apertura al corte (
+          {cutoff ? formatDate(cutoff) : '—'}) que te deja ahí, sin contar dos veces lo que ya registraste después.
+        </p>
+        <div className="grid grid-cols-2 gap-3">
+          <TextInput
+            label="Fecha del saldo"
+            type="date"
+            required
+            min={cutoff ?? undefined}
+            max={today()}
+            value={form.asOf}
+            onChange={(e) => setInput({ asOf: e.target.value })}
+          />
+          <TextInput
+            label={balanceLabel}
+            type="number"
+            step="0.01"
+            min="0"
+            inputMode="decimal"
+            required
+            placeholder="0.00"
+            value={form.balance}
+            onChange={(e) => setInput({ balance: e.target.value })}
+          />
+        </div>
+
+        {preview ? <SquarePreview preview={preview} /> : null}
+
+        {canConfirm ? (
+          <>
+            <TextInput
+              label="Motivo"
+              required
+              minLength={5}
+              placeholder="Arqueo de caja de hoy"
+              value={form.reason}
+              onChange={(e) => setForm({ ...form, reason: e.target.value })}
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <SelectInput
+                label="Estado"
+                options={STATUS_OPTIONS}
+                value={form.status}
+                onChange={(e) => setForm({ ...form, status: e.target.value })}
+              />
+              <TextInput
+                label="Fuente (opcional)"
+                placeholder="Arqueo del 4-dic"
+                value={form.note}
+                onChange={(e) => setForm({ ...form, note: e.target.value })}
+              />
+            </div>
+          </>
+        ) : null}
+
+        {error ? <p className="text-sm text-neg">{error}</p> : null}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>
+            Cancelar
+          </Button>
+          {canConfirm ? (
+            <Button type="submit" disabled={save.isPending}>
+              Cuadrar
+            </Button>
+          ) : (
+            <Button type="submit" disabled={calculate.isPending || !form.balance.trim()}>
+              Ver cálculo
+            </Button>
+          )}
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+function SquarePreview({ preview }: { preview: OpeningFromBalancePreview }) {
+  const rows: { label: string; value: string; hint?: string }[] = [
+    { label: 'Apertura actual', value: preview.current_opening },
+    {
+      label: `Movimientos registrados hasta el ${formatDate(preview.as_of)}`,
+      value: preview.net_movements,
+      hint: `${preview.movement_count} ${preview.movement_count === 1 ? 'movimiento' : 'movimientos'}`,
+    },
+    { label: 'Apertura nueva', value: preview.required_opening },
+    { label: 'Cambio en la apertura', value: preview.difference },
+  ]
+  return (
+    <div className="panel space-y-3 p-4">
+      <dl className="space-y-2 text-sm">
+        {rows.map((row) => (
+          <div key={row.label} className="flex items-baseline justify-between gap-4">
+            <dt className="text-muted">
+              {row.label}
+              {row.hint ? <span className="ml-1 text-xs">({row.hint})</span> : null}
+            </dt>
+            <dd>
+              <Money value={row.value} size="sm" tone={Number(row.value) < 0 ? 'neg' : 'ink'} />
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {preview.warning ? <p className="text-sm text-warn">{preview.warning}</p> : null}
+      {preview.is_negative ? (
+        <div className="space-y-2 border-t border-border pt-3">
+          <p className="text-sm text-neg">{preview.message}</p>
+          <Table headers={['Fecha', 'Movimiento', 'Efecto']}>
+            {preview.suspects.map((movement) => (
+              <tr key={movement.id}>
+                <td className="whitespace-nowrap px-4 py-2 text-muted">{formatDate(movement.date)}</td>
+                <td className="px-4 py-2">{movement.description}</td>
+                <td className="whitespace-nowrap px-4 py-2 text-right">
+                  <Money value={movement.signed_amount} size="sm" tone={Number(movement.signed_amount) < 0 ? 'neg' : 'pos'} />
+                </td>
+              </tr>
+            ))}
+          </Table>
+        </div>
+      ) : Number(preview.difference) === 0 ? (
+        <p className="text-sm text-muted">La apertura ya cuadra con ese saldo: al confirmar sólo cambian el estado y la fuente.</p>
+      ) : null}
+    </div>
   )
 }
 
