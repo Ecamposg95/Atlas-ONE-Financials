@@ -1414,6 +1414,7 @@ export interface OpeningFromBalancePreview {
   is_negative: boolean
   message: string | null
   suspects: OpeningSuspectMovement[]
+}
 
 /* Novedades (R3-16): notas de versión de novedades/*.json, agrupadas por fecha. */
 export interface ReleaseNote {
