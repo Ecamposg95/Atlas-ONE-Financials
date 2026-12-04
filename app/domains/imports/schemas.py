@@ -9,7 +9,9 @@ from app.schemas.common import Page
 
 ImportKind = Literal["TORONJA", "INCOMES", "EXPENSES", "CASH"]
 
-# Campos a los que se puede mapear una columna del archivo genérico.
+# Campos a los que se puede mapear una columna del archivo genérico (la unión
+# de todos los kinds). Cada kind declara los suyos en `app/domains/imports/kinds/`;
+# la UI los lee de `GET /api/imports/kinds`.
 MAPPING_FIELDS = (
     "fecha",
     "concepto",
@@ -22,6 +24,14 @@ MAPPING_FIELDS = (
     "contribuyente",
     "referencia",
     "forma_pago",
+    # R3-06: ingresos y gastos.
+    "subtotal",
+    "iva",
+    "tasa_iva",
+    "notas",
+    "proyecto",
+    "proveedor",
+    "cliente",
 )
 DEFAULT_FIELDS = (
     "category_id",
@@ -30,6 +40,32 @@ DEFAULT_FIELDS = (
     "financial_account_id",
     "business_unit_id",
 )
+
+
+class ImportKindField(BaseModel):
+    key: str
+    label: str
+    hint: str | None = None
+    required: bool = False
+
+
+class ImportKindDefault(BaseModel):
+    key: str
+    label: str
+    hint: str | None = None
+
+
+class ImportKindRead(BaseModel):
+    """Un tipo de archivo que se puede importar y los campos que entiende."""
+
+    code: str
+    label: str
+    description: str
+    # False: formato fijo, sin mapeo de columnas (Toronja).
+    mappable: bool
+    fields: list[ImportKindField]
+    required: list[str]
+    defaults: list[ImportKindDefault]
 
 
 class ImportRowRead(BaseModel):

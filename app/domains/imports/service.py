@@ -11,40 +11,43 @@ Privacidad: el `payload` de una fila de Toronja nunca lleva `CLIENTE` ni
 
 from __future__ import annotations
 
-import hashlib
 from datetime import date as date_type
 from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
-from app.domains.expenses.schemas import ExpenseCreate
-from app.domains.expenses.service import build_expense
-from app.domains.imports.schemas import DEFAULT_FIELDS, DEFAULT_TORONJA_TAX_TREATMENT, MAPPING_FIELDS
+from app.domains.imports.common import PeriodCheck as _PeriodCheck
+from app.domains.imports.common import category as _category
+from app.domains.imports.common import created_external_ids as _created_external_ids
+from app.domains.imports.common import two as _two
+from app.domains.imports.common import unit_index as _unit_index
+from app.domains.imports.kinds import all_kinds, get_kind
+from app.domains.imports.schemas import DEFAULT_FIELDS, DEFAULT_TORONJA_TAX_TREATMENT
 from app.domains.income.schemas import IncomeCreate
 from app.domains.income.service import build_income
-from app.services.operation_dates import company_today
 from app.services.taxes import resolve_treatment
 from app.domains.receivables.schemas import ReceivableCreate
 from app.domains.receivables.service import build_receivable
-from app.models.business_unit import BusinessUnit
 from app.models.category import Category
 from app.models.contact import Customer
 from app.models.financial_account import ASSET_ACCOUNT_TYPES, FinancialAccount
-from app.models.fiscal_entity import FiscalEntity
-from app.models.import_batch import IMPORT_KINDS, ImportBatch, ImportRow
+from app.models.import_batch import ImportBatch, ImportRow
 from app.models.organization import Organization
-from app.services.accounting.engine import ClosedPeriodError, _assert_period_open
 from app.services.change_log import change_source, record_change
 from app.services.dimensions import normalize_alias
 from app.services.imports.tabular import TabularFormatError, read_table
-from app.services.imports.toronja import ToronjaFormatError, parse_toronja
-from app.services.imports.values import clean_text, parse_date, parse_money
 
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_ROWS = 50_000
 PREVIEW_LIMIT = 200
-GENERIC_KINDS = ("INCOMES", "EXPENSES", "CASH")
+
+def generic_kinds() -> tuple[str, ...]:
+    """Kinds que se leen con mapeo de columnas (hoy INCOMES, EXPENSES y CASH)."""
+    return tuple(kind.code for kind in all_kinds() if kind.mappable)
+
+
+GENERIC_KINDS = generic_kinds()
 TORONJA_SUPPORT_VENDOR = "SOPORTE TECNICO DEL SISTEMA"
 TORONJA_CUSTOMER_NAME = "Pacientes (Toronja)"
 DEFAULT_INCOME_CATEGORY = "Ventas"
@@ -60,24 +63,6 @@ TORONJA_FORMS = (
     ("card", "processor_account_id", "TARJETA", "tarjeta"),
     ("transfer", "bank_account_id", "TRANSFERENCIA", "transferencia"),
 )
-PAYMENT_METHOD_ALIASES = {
-    "EFECTIVO": "EFECTIVO",
-    "CASH": "EFECTIVO",
-    "TRANSFERENCIA": "TRANSFERENCIA",
-    "SPEI": "TRANSFERENCIA",
-    "TARJETA": "TARJETA",
-    "TARJETA DEBITO": "TARJETA_DEBITO",
-    "TARJETA DE DEBITO": "TARJETA_DEBITO",
-    "DEBITO": "TARJETA_DEBITO",
-    "TARJETA CREDITO": "TARJETA_CREDITO",
-    "TARJETA DE CREDITO": "TARJETA_CREDITO",
-    "CREDITO": "TARJETA_CREDITO",
-    "DOMICILIACION": "DOMICILIACION",
-    "CHEQUE": "CHEQUE",
-    "PASARELA": "PASARELA",
-}
-
-
 class ImportNotFoundError(LookupError):
     pass
 
@@ -97,15 +82,6 @@ def _jsonable(value):
 
 def _money(payload: dict, key: str) -> Decimal:
     return Decimal(str(payload.get(key) or "0"))
-
-
-def _two(amount: Decimal) -> Decimal:
-    return amount.quantize(Decimal("0.01"))
-
-
-def _hash_external_id(when: date_type, amount: Decimal, description: str) -> str:
-    key = f"{when.isoformat()}|{_two(amount)}|{normalize_alias(description)}"
-    return hashlib.sha1(key.encode("utf-8")).hexdigest()[:40]
 
 
 def _summarize(rows: list[ImportRow], operations: int | None = None) -> dict:
@@ -147,63 +123,6 @@ def batch_rows(db: Session, org_id: str, batch_id: str):
     )
 
 
-def _created_external_ids(db: Session, org_id: str, kind: str) -> set[str]:
-    rows = (
-        db.query(ImportRow.external_id)
-        .filter(
-            ImportRow.organization_id == org_id,
-            ImportRow.kind == kind,
-            ImportRow.status == "CREATED",
-            ImportRow.external_id.isnot(None),
-        )
-        .all()
-    )
-    return {external_id for (external_id,) in rows}
-
-
-class _PeriodCheck:
-    """Un mes cerrado se consulta una vez por lote, no una vez por fila."""
-
-    def __init__(self, db: Session, org_id: str) -> None:
-        self.db = db
-        self.org_id = org_id
-        self.cache: dict[tuple[int, int], str | None] = {}
-        self.today = company_today(db, org_id)
-
-    def date_message(self, when: date_type) -> str | None:
-        """Lo importado ya se cobró o pagó: ni fecha futura ni mes cerrado."""
-        if when > self.today:
-            return f"Fecha futura ({when.strftime('%d/%m/%Y')}): lo cobrado o pagado ya ocurrió."
-        return self.closed_message(when)
-
-    def closed_message(self, when: date_type) -> str | None:
-        key = (when.year, when.month)
-        if key not in self.cache:
-            try:
-                _assert_period_open(self.db, self.org_id, when)
-                self.cache[key] = None
-            except ClosedPeriodError as exc:
-                self.cache[key] = f"Mes cerrado: {exc}"
-        return self.cache[key]
-
-
-def _unit_index(db: Session, org_id: str) -> dict[str, BusinessUnit]:
-    """Nombre y alias normalizados → unidad activa."""
-    index: dict[str, BusinessUnit] = {}
-    units = (
-        db.query(BusinessUnit)
-        .filter(BusinessUnit.organization_id == org_id, BusinessUnit.active.is_(True))
-        .order_by(BusinessUnit.sort_order, BusinessUnit.name)
-        .all()
-    )
-    for unit in units:
-        index.setdefault(normalize_alias(unit.name), unit)
-        index.setdefault(normalize_alias(unit.code), unit)
-        for alias in unit.aliases or []:
-            index.setdefault(normalize_alias(alias), unit)
-    return index
-
-
 def _cash_by_unit(db: Session, org_id: str) -> dict[str, FinancialAccount]:
     """La caja de cada unidad: la primera cuenta CASH activa por nombre."""
     accounts = (
@@ -235,21 +154,6 @@ def _money_account(db: Session, org_id: str, account_id: str | None) -> Financia
             FinancialAccount.type.in_(MONEY_ACCOUNT_TYPES),
             FinancialAccount.active.is_(True),
             FinancialAccount.deleted_at.is_(None),
-        )
-        .first()
-    )
-
-
-def _category(db: Session, org_id: str, category_id: str | None, kind: str) -> Category | None:
-    if not category_id:
-        return None
-    return (
-        db.query(Category)
-        .filter(
-            Category.id == category_id,
-            Category.organization_id == org_id,
-            Category.kind == kind,
-            Category.active.is_(True),
         )
         .first()
     )
@@ -366,8 +270,7 @@ def create_batch(
     sheet: str | None,
     created_by: str,
 ) -> ImportBatch:
-    if kind not in IMPORT_KINDS:
-        raise ValueError("Formato de importación desconocido.")
+    spec = get_kind(kind)
     if not content:
         raise ValueError("El archivo está vacío.")
     if len(content) > MAX_FILE_BYTES:
@@ -386,15 +289,8 @@ def create_batch(
     db.add(batch)
     db.flush()
 
-    if kind == "TORONJA":
-        try:
-            parsed = parse_toronja(content)
-        except ToronjaFormatError as exc:
-            raise ValueError(str(exc)) from exc
-        if len(parsed) > MAX_ROWS:
-            raise ValueError("El archivo tiene más de 50,000 filas.")
-        rows = _classify_toronja(db, org_id, batch, parsed)
-        operations = _count_toronja_operations(rows)
+    if not spec.mappable:
+        rows, operations = spec.parse(db, org_id, batch, content)
     else:
         try:
             table = read_table(content, filename, sheet)
@@ -674,79 +570,33 @@ def _confirm_toronja(db: Session, org_id: str, batch: ImportBatch, rows: list[Im
 # --- Genérico: mapeo y clasificación -------------------------------------------
 
 
-def _normalize_payment_method(value) -> str | None:
-    text = normalize_alias(clean_text(value))
-    if not text:
-        return None
-    return PAYMENT_METHOD_ALIASES.get(text, text[:20])
-
-
 def apply_mapping(db: Session, org_id: str, batch: ImportBatch, mapping: dict, defaults: dict) -> ImportBatch:
-    if batch.kind not in GENERIC_KINDS:
+    spec = get_kind(batch.kind)
+    if not spec.mappable:
         raise ValueError("El reporte de Toronja no necesita mapeo de columnas.")
     if batch.status != "PREVIEW":
         raise ValueError("Esta importación ya se cerró.")
     columns = set(batch.options.get("columns") or [])
 
     clean_mapping = {k: v for k, v in mapping.items() if v}
-    unknown = [k for k in clean_mapping if k not in MAPPING_FIELDS]
-    if unknown:
-        raise ValueError(f"Campo de mapeo desconocido: {', '.join(unknown)}.")
+    spec.check_mapping(clean_mapping)
     missing_cols = [v for v in clean_mapping.values() if v not in columns]
     if missing_cols:
         raise ValueError(f"El archivo no tiene la columna {missing_cols[0]}.")
-    if "fecha" not in clean_mapping or "concepto" not in clean_mapping:
-        raise ValueError("Indica qué columna es la fecha y cuál es el concepto.")
-    two_columns = "ingreso" in clean_mapping or "egreso" in clean_mapping
-    if batch.kind == "CASH" and two_columns:
-        if not ("ingreso" in clean_mapping and "egreso" in clean_mapping):
-            raise ValueError("Para efectivo indica la columna de entradas y la de salidas, o una sola con signo.")
-    elif "monto" not in clean_mapping:
-        raise ValueError("Indica qué columna es el monto.")
 
     clean_defaults = {k: v for k, v in defaults.items() if v}
     unknown = [k for k in clean_defaults if k not in DEFAULT_FIELDS]
     if unknown:
         raise ValueError(f"Valor por defecto desconocido: {', '.join(unknown)}.")
-    resolved_defaults = _resolve_defaults(db, org_id, batch.kind, clean_defaults)
+    resolved_defaults = spec.resolve_defaults(db, org_id, clean_defaults)
 
     rows = batch_rows(db, org_id, batch.id).all()
-    units = _unit_index(db, org_id)
-    created = _created_external_ids(db, org_id, batch.kind)
-    periods = _PeriodCheck(db, org_id)
-    accounts = {
-        normalize_alias(a.name): a
-        for a in db.query(FinancialAccount)
-        .filter(
-            FinancialAccount.organization_id == org_id,
-            FinancialAccount.active.is_(True),
-            FinancialAccount.deleted_at.is_(None),
-        )
-        .all()
-    }
-    entities = {
-        normalize_alias(e.name): e
-        for e in db.query(FiscalEntity)
-        .filter(FiscalEntity.organization_id == org_id, FiscalEntity.active.is_(True))
-        .all()
-    }
-    categories = {
-        kind: {
-            normalize_alias(c.name): c
-            for c in db.query(Category)
-            .filter(Category.organization_id == org_id, Category.kind == kind, Category.active.is_(True))
-            .all()
-        }
-        for kind in ("INCOME", "EXPENSE")
-    }
-    seen: set[str] = set()
+    ctx = spec.prepare(db, org_id, clean_mapping, resolved_defaults)
     for row in rows:
         raw = dict(row.payload.get("raw") or {})
         payload = {"raw": raw}
         row.result_type = row.result_id = None
-        row.status, row.message = _classify_generic_row(
-            batch.kind, raw, clean_mapping, resolved_defaults, payload, units, accounts, entities, categories, created, seen, periods
-        )
+        row.status, row.message = spec.classify(ctx, raw, payload)
         row.external_id = payload.get("external_id")
         row.payload = payload
 
@@ -756,206 +606,6 @@ def apply_mapping(db: Session, org_id: str, batch: ImportBatch, mapping: dict, d
     db.commit()
     db.refresh(batch)
     return batch
-
-
-def _resolve_defaults(db: Session, org_id: str, kind: str, defaults: dict) -> dict:
-    resolved: dict = {}
-    for key, category_kind in (
-        ("category_id", "INCOME" if kind == "INCOMES" else "EXPENSE"),
-        ("income_category_id", "INCOME"),
-        ("expense_category_id", "EXPENSE"),
-    ):
-        if defaults.get(key):
-            if _category(db, org_id, defaults[key], category_kind) is None:
-                raise ValueError("La categoría por defecto no existe.")
-            resolved[key] = defaults[key]
-    if defaults.get("financial_account_id"):
-        account = (
-            db.query(FinancialAccount)
-            .filter(
-                FinancialAccount.id == defaults["financial_account_id"],
-                FinancialAccount.organization_id == org_id,
-                FinancialAccount.active.is_(True),
-                FinancialAccount.deleted_at.is_(None),
-            )
-            .first()
-        )
-        if account is None:
-            raise ValueError("La cuenta de dinero por defecto no existe.")
-        if kind == "CASH" and account.type != "CASH":
-            raise ValueError("Para efectivo elige una caja.")
-        resolved["financial_account_id"] = account.id
-    if defaults.get("business_unit_id"):
-        unit = (
-            db.query(BusinessUnit)
-            .filter(
-                BusinessUnit.id == defaults["business_unit_id"],
-                BusinessUnit.organization_id == org_id,
-                BusinessUnit.active.is_(True),
-            )
-            .first()
-        )
-        if unit is None:
-            raise ValueError("La unidad por defecto no existe.")
-        resolved["business_unit_id"] = unit.id
-    return resolved
-
-
-def _classify_generic_row(
-    kind, raw, mapping, defaults, payload, units, accounts, entities, categories, created, seen, periods
-) -> tuple[str, str | None]:
-    def cell(field: str):
-        column = mapping.get(field)
-        return raw.get(column) if column else None
-
-    try:
-        when = parse_date(cell("fecha"))
-    except ValueError as exc:
-        return "ERROR", str(exc)
-    payload["date"] = when.isoformat()
-
-    description = clean_text(cell("concepto"))
-    if not description:
-        return "ERROR", "Falta el concepto."
-    payload["description"] = description[:500]
-
-    try:
-        if kind == "CASH" and "ingreso" in mapping:
-            inflow = parse_money(cell("ingreso"))
-            outflow = parse_money(cell("egreso"))
-            if inflow > 0 and outflow > 0:
-                return "ERROR", "La fila trae entrada y salida a la vez."
-            amount, direction = (inflow, "INCOME") if inflow > 0 else (outflow, "EXPENSE")
-        else:
-            signed = parse_money(cell("monto"))
-            if kind == "INCOMES":
-                amount, direction = abs(signed), "INCOME"
-            elif kind == "EXPENSES":
-                amount, direction = abs(signed), "EXPENSE"
-            else:
-                amount, direction = abs(signed), ("INCOME" if signed > 0 else "EXPENSE")
-    except ValueError as exc:
-        return "ERROR", str(exc)
-    if amount <= 0:
-        return "ERROR", "El monto debe ser mayor a cero."
-    payload["amount"] = str(_two(amount))
-    payload["direction"] = direction
-
-    external_id = _hash_external_id(when, amount, description)
-    payload["external_id"] = external_id
-    if external_id in seen:
-        return "DUPLICATE", "Repetido en el archivo."
-    seen.add(external_id)
-    if external_id in created:
-        return "DUPLICATE", "Esta operación ya se importó antes."
-
-    closed = periods.date_message(when)
-    if closed:
-        return "ERROR", closed
-
-    category_kind = "INCOME" if direction == "INCOME" else "EXPENSE"
-    category_name = clean_text(cell("categoria"))
-    category = categories[category_kind].get(normalize_alias(category_name)) if category_name else None
-    if category is not None:
-        payload["category_id"], payload["category_name"] = category.id, category.name
-    elif category_name:
-        return "ERROR", f"La categoría {category_name} no existe."
-    else:
-        default_key = "category_id" if kind != "CASH" else ("income_category_id" if direction == "INCOME" else "expense_category_id")
-        if not defaults.get(default_key):
-            return "ERROR", "Falta la categoría: mapea una columna o elige una por defecto."
-        payload["category_id"] = defaults[default_key]
-
-    account_name = clean_text(cell("cuenta"))
-    account = accounts.get(normalize_alias(account_name)) if account_name else None
-    if account is not None:
-        if kind == "CASH" and account.type != "CASH":
-            return "ERROR", f"{account.name} no es una caja."
-        payload["financial_account_id"], payload["account_name"] = account.id, account.name
-    elif account_name:
-        return "ERROR", f"La cuenta {account_name} no existe."
-    elif defaults.get("financial_account_id"):
-        payload["financial_account_id"] = defaults["financial_account_id"]
-    else:
-        return "ERROR", "Falta la cuenta de dinero: mapea una columna o elige una por defecto."
-
-    unit_name = clean_text(cell("unidad"))
-    if unit_name:
-        unit = units.get(normalize_alias(unit_name))
-        if unit is None:
-            return "ERROR", f"Unidad desconocida: {unit_name}. Agrégala como alias en Configuración."
-        payload["business_unit_id"], payload["unit_name"] = unit.id, unit.name
-    elif defaults.get("business_unit_id"):
-        payload["business_unit_id"] = defaults["business_unit_id"]
-
-    entity_name = clean_text(cell("contribuyente"))
-    if entity_name:
-        entity = entities.get(normalize_alias(entity_name))
-        if entity is None:
-            return "ERROR", f"Contribuyente desconocido: {entity_name}."
-        payload["fiscal_entity_id"], payload["entity_name"] = entity.id, entity.name
-
-    reference = clean_text(cell("referencia"))
-    if reference:
-        payload["reference"] = reference[:100]
-    method = _normalize_payment_method(cell("forma_pago"))
-    if method:
-        payload["payment_method"] = method
-    return "OK", None
-
-
-def _confirm_generic(db: Session, org_id: str, batch: ImportBatch, rows: list[ImportRow], user_id: str) -> int:
-    created = 0
-    for row in rows:
-        if row.status != "OK":
-            continue
-        payload = row.payload
-        when = date_type.fromisoformat(payload["date"])
-        if payload["direction"] == "INCOME":
-            income = build_income(
-                db,
-                org_id,
-                IncomeCreate(
-                    date=when,
-                    description=payload["description"],
-                    amount=Decimal(payload["amount"]),
-                    tax_rate=Decimal("0"),
-                    category_id=payload["category_id"],
-                    business_unit_id=payload.get("business_unit_id"),
-                    fiscal_entity_id=payload.get("fiscal_entity_id"),
-                    financial_account_id=payload["financial_account_id"],
-                    payment_method=payload.get("payment_method"),
-                    reference=payload.get("reference"),
-                    status="PAID",
-                ),
-                created_by=user_id,
-            )
-            income.paid_at = datetime.combine(when, time.min, tzinfo=timezone.utc)
-            row.result_type, row.result_id = "income", income.id
-        else:
-            expense = build_expense(
-                db,
-                org_id,
-                ExpenseCreate(
-                    date=when,
-                    description=payload["description"],
-                    amount=Decimal(payload["amount"]),
-                    tax_rate=Decimal("0"),
-                    category_id=payload["category_id"],
-                    business_unit_id=payload.get("business_unit_id"),
-                    fiscal_entity_id=payload.get("fiscal_entity_id"),
-                    financial_account_id=payload["financial_account_id"],
-                    payment_method=payload.get("payment_method"),
-                    reference=payload.get("reference"),
-                    status="PAID",
-                ),
-                created_by=user_id,
-            )
-            expense.paid_at = datetime.combine(when, time.min, tzinfo=timezone.utc)
-            row.result_type, row.result_id = "expense", expense.id
-        row.status, row.message = "CREATED", None
-        created += 1
-    return created
 
 
 # --- Confirmar / descartar ----------------------------------------------------
@@ -978,10 +628,7 @@ def confirm_batch(db: Session, org_id: str, batch: ImportBatch, user_id: str) ->
     try:
         # Cada operación creada queda en el historial con origen "importación".
         with change_source("import"):
-            if batch.kind == "TORONJA":
-                created = _confirm_toronja(db, org_id, batch, rows, user_id)
-            else:
-                created = _confirm_generic(db, org_id, batch, rows, user_id)
+            created = get_kind(batch.kind).confirm(db, org_id, batch, rows, user_id)
         batch.status = "CONFIRMED"
         batch.confirmed_at = datetime.now(timezone.utc)
         batch.summary = {**_summarize(rows, created), "created": created}

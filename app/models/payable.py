@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Date, DateTime, ForeignKey, Numeric, String
+from sqlalchemy import Column, Date, DateTime, ForeignKey, Index, Numeric, String
 
 from app.database import Base
 from app.models.dimensions import BusinessUnitDimension, FiscalEntityDimension
@@ -12,6 +12,7 @@ class Payable(Base, UUIDPKMixin, TenantMixin, AuditMixin, BusinessUnitDimension,
     Cargo gasto / Abono 2100. Los pagos solo mueven 2100 ↔ 1100."""
 
     __tablename__ = "payables"
+    __table_args__ = (Index("ix_payables_org_vendor_reference", "organization_id", "vendor_id", "reference"),)
 
     vendor_id = Column(String(36), ForeignKey("vendors.id"), nullable=False, index=True)
     description = Column(String(500), nullable=False)
@@ -35,6 +36,8 @@ class Payable(Base, UUIDPKMixin, TenantMixin, AuditMixin, BusinessUnitDimension,
     project_id = Column(String(36), ForeignKey("projects.id"), nullable=True, index=True)
     status = Column(String(20), nullable=False, default="OPEN")  # PAYABLE_STATUSES
     notes = Column(String(1000), nullable=True)
+    # Folio de la factura del proveedor: identifica el adeudo al importarlo (R3-07).
+    reference = Column(String(100), nullable=True)
     cancelled_at = Column(DateTime(timezone=True), nullable=True)
     cancelled_by = Column(String(36), ForeignKey("users.id"), nullable=True)
     cancellation_reason = Column(String(500), nullable=True)

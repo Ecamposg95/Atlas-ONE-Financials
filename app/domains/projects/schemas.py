@@ -15,6 +15,8 @@ class ProjectCreate(BaseModel):
     budget: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
     start_date: date_type | None = None
     end_date: date_type | None = None
+    # R3-06: otros nombres con que aparece en los archivos; el importador los reconoce.
+    aliases: list[str] | None = Field(default=None, max_length=50)
 
 
 class ProjectUpdate(BaseModel):
@@ -28,6 +30,8 @@ class ProjectUpdate(BaseModel):
     budget: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
     start_date: date_type | None = None
     end_date: date_type | None = None
+    # R3-06: otros nombres; `null` o lista vacía los quita todos.
+    aliases: list[str] | None = Field(default=None, max_length=50)
     # Eliminar no es un estado que se elige aquí: tiene su propio DELETE.
     status: str | None = Field(default=None, pattern="^(ACTIVE|CLOSED)$")
 
@@ -58,4 +62,5 @@ class ProjectRead(BaseModel):
     start_date: date_type | None
     end_date: date_type | None
     status: str
+    aliases: list[str] = Field(default_factory=list)
     created_at: datetime

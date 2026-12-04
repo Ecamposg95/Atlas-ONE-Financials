@@ -54,14 +54,26 @@ const EMPTY_FORM = {
   default_cfdi_use: '',
   person_type: '' as PersonType | '',
   group_name: '',
+  aliases: '',
 }
 
 type ContactForm = typeof EMPTY_FORM
 
 /** Sólo de clientes: receptor de CFDI y tipo (R2·HU-18.a). */
 const CUSTOMER_KEYS = ['fiscal_regime', 'fiscal_postal_code', 'default_cfdi_use', 'person_type'] as const
-/** Sólo de proveedores: grupo (R2·HU-08.b). */
-const VENDOR_KEYS = ['group_name'] as const
+/** Sólo de proveedores: grupo (R2·HU-08.b) y otros nombres (R3-06). */
+const VENDOR_KEYS = ['group_name', 'aliases'] as const
+
+/** Otros nombres con que el proveedor aparece en los archivos que se importan. */
+type VendorContact = Contact & { aliases?: string[] }
+
+/** "VNSA, Vnsa Móvil" → ["VNSA", "Vnsa Móvil"]. */
+function splitAliases(text: string): string[] {
+  return text
+    .split(',')
+    .map((alias) => alias.trim())
+    .filter(Boolean)
+}
 
 export const PERSON_TYPE_LABELS: Record<PersonType, string> = {
   INDIVIDUAL: 'Particular',
@@ -123,6 +135,7 @@ function formFrom(contact: Contact): ContactForm {
     default_cfdi_use: contact.default_cfdi_use ?? '',
     person_type: contact.person_type ?? '',
     group_name: contact.group_name ?? '',
+    aliases: ((contact as VendorContact).aliases ?? []).join(', '),
   }
 }
 
@@ -164,11 +177,20 @@ export function ContactsPage({ config }: { config: Config }) {
         const payload = Object.fromEntries(
           entries
             .filter(([key, value]) => before[key as keyof ContactForm] !== value)
-            .map(([key, value]) => [key, value === '' && key !== 'name' ? null : value]),
+            .map(([key, value]) =>
+              key === 'aliases' ? [key, splitAliases(value)] : [key, value === '' && key !== 'name' ? null : value],
+            ),
         )
         await api.patch(`/${config.resource}/${editing.id}`, payload)
       } else {
-        await api.post(`/${config.resource}`, Object.fromEntries(entries.filter(([, value]) => value !== '')))
+        await api.post(
+          `/${config.resource}`,
+          Object.fromEntries(
+            entries
+              .filter(([, value]) => value !== '')
+              .map(([key, value]) => [key, key === 'aliases' ? splitAliases(value) : value]),
+          ),
+        )
       }
     },
     onSuccess: () => {
@@ -354,6 +376,12 @@ export function ContactsPage({ config }: { config: Config }) {
                       <option key={group.name} value={group.name} />
                     ))}
                   </datalist>
+                  <TextInput
+                    label="Otros nombres (separados por coma)"
+                    hint="Como aparece en tus archivos, por ejemplo VNSA. Al importar se reconoce por cualquiera de ellos."
+                    value={form.aliases}
+                    onChange={(event) => setForm({ ...form, aliases: event.target.value })}
+                  />
                 </>
               )}
               <TextInput

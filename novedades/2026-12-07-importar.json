@@ -1,0 +1,12 @@
+{
+  "fecha": "2026-12-07",
+  "titulo": "Importar gastos e ingresos con IVA, proveedor y proyecto",
+  "modulo": "Importar",
+  "cambios": [
+    "Tus archivos de gastos e ingresos ya pueden traer el IVA (como monto, tasa o subtotal): el sistema reconoce 16 %, 8 % y 0 %, y te avisa en la fila si no cuadra.",
+    "Cada fila puede traer notas, proyecto y el proveedor (en gastos) o el cliente (en ingresos).",
+    "El proveedor se reconoce por su nombre, razón social, RFC u otros nombres; si un nombre corresponde a dos proveedores, la fila te lo señala para que elijas.",
+    "Nuevo campo «Otros nombres» en la ficha del proveedor y del proyecto: anota cómo aparecen en tus archivos (por ejemplo, VNSA).",
+    "Si una fila ya está registrada con la misma fecha, monto y concepto, aunque la hayas capturado a mano, se marca como repetida y no se duplica."
+  ]
+}
