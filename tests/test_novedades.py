@@ -77,7 +77,10 @@ def test_seen_no_retrocede_la_marca(client, notas, db):
     assert body["last_seen"] == "2026-12-07"
 
 
-def test_json_invalido_se_omite_y_se_registra(client, notas, caplog):
+def test_json_invalido_se_omite_y_se_registra(client, notas, caplog, monkeypatch):
+    # En CI, `alembic upgrade` (fileConfig) apaga los loggers ya creados; en
+    # producción corre en otro proceso, antes de uvicorn.
+    monkeypatch.setattr(logging.getLogger("financials.releases"), "disabled", False)
     (notas / "2026-12-02-roto.json").write_text("{no es json", encoding="utf-8")
     _write(notas, "2026-12-03-sin-cambios.json", fecha="2026-12-03", titulo="X", modulo="Y", cambios=[])
     _write(notas, "2026-12-04-otra-fecha.json", fecha="2026-12-05", titulo="X", modulo="Y", cambios=["z"])

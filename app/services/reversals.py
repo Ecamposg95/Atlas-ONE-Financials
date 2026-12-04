@@ -225,7 +225,7 @@ def lock_operation(db: Session, model, organization_id: str, operation_id: str):
         db.query(model)
         .filter(model.id == operation_id, model.organization_id == organization_id)
         .populate_existing()
-        .with_for_update()
+        .with_for_update(of=model)
         .first()
     )
     if row is None:
