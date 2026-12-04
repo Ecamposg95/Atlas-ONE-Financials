@@ -84,12 +84,12 @@ def test_edit_without_changes_leaves_no_trace(client):
     assert _history(client, headers, expense["id"])["total"] == 1  # sólo el CREATE
 
 
-def test_paid_expense_only_accepts_project_edit(client):
+def test_paid_expense_money_edit_requires_reason(client):
     headers, account, renta, _ = _setup(client)
     expense = _expense(client, headers, renta, account, status="PAID")
     response = client.patch(f"/api/expenses/{expense['id']}", headers=headers, json={"amount": "999"})
     assert response.status_code == 400
-    assert "cancélalo" in response.json()["detail"]
+    assert "motivo" in response.json()["detail"]
 
 
 def test_decimal_is_stored_as_string(client, db):

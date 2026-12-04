@@ -387,7 +387,20 @@ def reversal_of(
     Es la única forma correcta de 'deshacer' contabilidad: el original nunca
     se toca (task pack §27). `bypass_period_lock` sólo lo usa la reapertura de
     un ejercicio (ver `post_journal_entry`).
+
+    Nunca con fecha futura (invariante 12). La única excepción es el espejo de
+    una póliza que ya nació con fecha futura, en su misma fecha: es la única
+    forma de anularla en todos los periodos.
     """
+    from app.services.operation_dates import company_today
+
+    # El «hoy» del servidor (UTC) puede ir un día adelante del de la empresa:
+    # se tolera para no trabar un reverso fechado con date.today() en la noche.
+    today = max(company_today(db, organization_id), date_type.today())
+    if date > today and date != entry.date:
+        raise ValueError(
+            f"El reverso no puede tener fecha posterior a hoy ({today.strftime('%d/%m/%Y')})."
+        )
     rows = (
         db.query(JournalEntryLine, Account.code)
         .join(Account, Account.id == JournalEntryLine.account_id)

@@ -544,6 +544,75 @@ def trial_balance(
     }
 
 
+@router.get("/folio-gaps")
+def folio_gaps(
+    period: str = Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+):
+    """Huecos de folio de un mes (R3-02, G7). Sólo lectura.
+
+    Compara los folios que existen en el libro contra lo que el contador del
+    mes ya entregó: un número entregado que no está en ninguna póliza es un
+    hueco. También lista las pólizas cuyo folio es de otro mes que su fecha
+    (folios movidos a mano). No corrige nada: los folios son inmutables.
+    """
+    from app.models.accounting import FolioCounter
+    from app.services.accounting.folios import KIND_LABELS, PREFIXES
+
+    counters = {
+        counter.kind: counter.next_number - 1
+        for counter in db.query(FolioCounter).filter(
+            FolioCounter.organization_id == org_id, FolioCounter.period == period
+        )
+    }
+    series = []
+    for kind, prefix in PREFIXES.items():
+        head = f"{prefix}-{period}-"
+        used = {
+            folio
+            for (folio,) in db.query(JournalEntry.folio).filter(
+                JournalEntry.organization_id == org_id, JournalEntry.folio.like(f"{head}%")
+            )
+        }
+        numbers = {int(folio[len(head):]) for folio in used if folio[len(head):].isdigit()}
+        issued = counters.get(kind, 0)
+        missing = [f"{head}{number:04d}" for number in range(1, issued + 1) if number not in numbers]
+        beyond = sorted(f"{head}{number:04d}" for number in numbers if number > issued)
+        series.append(
+            {
+                "kind": kind,
+                "label": KIND_LABELS[kind],
+                "prefix": prefix,
+                "issued": issued,
+                "used": len(numbers),
+                "missing": missing,
+                "beyond_counter": beyond,
+            }
+        )
+
+    year, month = (int(part) for part in period.split("-"))
+    start = date_type(year, month, 1)
+    end = date_type(year + (month == 12), month % 12 + 1, 1)
+    moved = [
+        {"id": entry_id, "folio": folio, "date": when}
+        for entry_id, folio, when in db.query(JournalEntry.id, JournalEntry.folio, JournalEntry.date)
+        .filter(
+            JournalEntry.organization_id == org_id,
+            JournalEntry.date >= start,
+            JournalEntry.date < end,
+            ~JournalEntry.folio.like(f"%-{period}-%"),
+        )
+        .order_by(JournalEntry.folio)
+    ]
+    return {
+        "period": period,
+        "series": series,
+        "gaps": sum(len(item["missing"]) for item in series),
+        "out_of_period": moved,
+    }
+
+
 @router.get("/contpaqi/preview")
 def contpaqi_preview(
     year: int = Query(ge=2000, le=2100),
