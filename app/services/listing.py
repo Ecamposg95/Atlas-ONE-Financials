@@ -7,9 +7,10 @@ Aquí vive lo común: los parámetros, el tope de renglones y el archivo.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import date as date_type
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from fastapi import HTTPException, Query, Response
 
@@ -53,6 +54,18 @@ PAYMENT_METHOD_LABELS = {
     "PASARELA": "Pasarela de pago",
     "OTRO": "Otro",
 }
+
+
+def parse_amount(text: str) -> Decimal | None:
+    """Lo escrito como cantidad ("1250", "1,250.00", "$1,250.5") → Decimal;
+    si no se lee como monto, None. Lo usan Ctrl K y el buscador de las listas."""
+    cleaned = re.sub(r"[\s$,]", "", text)
+    if not re.fullmatch(r"\d+(\.\d{1,2})?", cleaned):
+        return None
+    try:
+        return Decimal(cleaned)
+    except InvalidOperation:
+        return None
 
 
 @dataclass

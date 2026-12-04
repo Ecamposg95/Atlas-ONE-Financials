@@ -8,8 +8,6 @@ Siempre filtrado por empresa; pocos resultados por tipo, lo más reciente primer
 
 from __future__ import annotations
 
-import re
-from decimal import Decimal, InvalidOperation
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Query
@@ -23,6 +21,7 @@ from app.models.income import Income
 from app.models.payable import Payable
 from app.models.receivable import Receivable
 from app.security.deps import get_current_org_id
+from app.services.listing import parse_amount
 
 router = APIRouter(tags=["search"])
 
@@ -37,16 +36,6 @@ OPERATIONS = (
 )
 
 
-def _amount(text: str) -> Decimal | None:
-    cleaned = re.sub(r"[\s$,]", "", text)
-    if not re.fullmatch(r"\d+(\.\d{1,2})?", cleaned):
-        return None
-    try:
-        return Decimal(cleaned)
-    except InvalidOperation:
-        return None
-
-
 @router.get("/search")
 def search(
     q: str = Query(min_length=2, max_length=100),
@@ -55,7 +44,7 @@ def search(
 ):
     text = q.strip()
     pattern = f"%{text}%"
-    amount = _amount(text)
+    amount = parse_amount(text)
     results: list[dict] = []
 
     for kind, model, path, noun in OPERATIONS:
