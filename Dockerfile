@@ -44,6 +44,21 @@ COPY --from=pydeps /opt/venv /opt/venv
 WORKDIR /app
 COPY --chown=app:app . .
 COPY --from=frontend --chown=app:app /frontend/dist ./frontend/dist
+# Novedades (app/domains/releases): las notas viajan en la imagen, lo que se despliega es lo que se anuncia.
+# Ya entran con `COPY . .` (el README no: .dockerignore deja fuera *.md); la copia explícita evita que un
+# .dockerignore futuro las deje fuera sin que nadie lo note.
+COPY --chown=app:app novedades/ ./novedades/
+
+# Versión: CalVer AAAA.MM.DD + SHA corto (pie de la app y /api/health). CI los pasa como build-args; si el build
+# no los trae (deploy.sh del servidor), la versión es la fecha del build y el SHA queda vacío. Se escribe también
+# en .version por si el contenedor arranca sin estas variables.
+ARG APP_VERSION=""
+ARG GIT_SHA=""
+RUN VERSION="${APP_VERSION:-$(date +%Y.%m.%d)}" \
+ && printf '%s\n%s\n' "$VERSION" "$GIT_SHA" > .version \
+ && chown app:app .version
+ENV APP_VERSION=${APP_VERSION} \
+    GIT_SHA=${GIT_SHA}
 
 USER app
 EXPOSE 8000

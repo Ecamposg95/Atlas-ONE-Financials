@@ -39,6 +39,7 @@ import { Dialogs } from '@/components/ui/Dialogs'
 import { Toasts } from '@/components/ui/Toasts'
 import { AppFooter } from '@/components/layout/AppFooter'
 import { AppHeader } from '@/components/layout/AppHeader'
+import { WhatsNewMount } from '@/features/whats-new/WhatsNew'
 
 type BadgeKey = 'overdue' | 'cash' | 'proposals'
 
@@ -290,6 +291,7 @@ export function AppLayout() {
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <Toasts />
       <Dialogs />
+      <WhatsNewMount />
 
       {/* Encabezado y pie fijos; sólo el contenido central se desplaza. */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">

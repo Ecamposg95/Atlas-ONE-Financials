@@ -1,0 +1,11 @@
+{
+  "fecha": "2026-12-07",
+  "titulo": "Novedades y versión a la vista",
+  "modulo": "General",
+  "cambios": [
+    "Cada vez que cambie algo en Atlas ONE Financials, aquí verán qué cambió, explicado sin tecnicismos.",
+    "La primera vez que entren después de un cambio, aparece un aviso con lo nuevo. Un punto en el pie y en su menú de usuario indica que hay algo sin leer.",
+    "El pie de página muestra la versión que están usando, con la fecha en que se publicó.",
+    "Los cambios se publican en la ventana de mantenimiento acordada, no a cualquier hora."
+  ]
+}

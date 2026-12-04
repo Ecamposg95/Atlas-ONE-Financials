@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, LogOut, Menu, Plus, Settings, Search, Sparkles } from 'lucide-react'
+import { ChevronDown, Gift, LogOut, Menu, Plus, Settings, Search, Sparkles } from 'lucide-react'
 import { api } from '@/api/client'
 import { Button } from '@/components/ui/Button'
 import { CompanySwitcher } from '@/components/layout/CompanySwitcher'
 import { ThemeToggle } from '@/components/layout/ThemeToggle'
+import { UnseenDot } from '@/features/whats-new/UnseenDot'
+import { useUnseenReleases, useWhatsNewStore } from '@/features/whats-new/useReleases'
 import { useDismiss } from '@/lib/hooks'
 import { useAuthStore } from '@/stores/authStore'
 import type { AssistantStatus } from '@/types/api'
@@ -29,6 +31,8 @@ export function AppHeader({
 
   const quickRef = useDismiss(() => setQuickOpen(false))
   const userRef = useDismiss(() => setUserOpen(false))
+  const unseenReleases = useUnseenReleases()
+  const openWhatsNew = useWhatsNewStore((state) => state.open)
 
   // El botón existe aunque no haya llave: el aviso de por qué vive en la página.
   const { data: assistant } = useQuery({
@@ -116,8 +120,11 @@ export function AppHeader({
           className="flex items-center gap-2 rounded-lg py-1 pl-1 pr-1.5 transition-colors hover:bg-surface-2"
           aria-label="Menú de usuario"
         >
-          <span className="figures flex h-7 w-7 items-center justify-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent">
+          <span className="figures relative flex h-7 w-7 items-center justify-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent">
             {initials}
+            {unseenReleases > 0 ? (
+              <UnseenDot className="absolute -right-0.5 -top-0.5 ring-2 ring-surface" />
+            ) : null}
           </span>
           <ChevronDown className="h-3.5 w-3.5 text-muted" />
         </button>
@@ -141,6 +148,23 @@ export function AppHeader({
             >
               <Settings className="h-4 w-4 text-muted" />
               Configuración
+            </button>
+            <button
+              type="button"
+              className={MENU_ITEM}
+              onClick={() => {
+                setUserOpen(false)
+                openWhatsNew()
+              }}
+            >
+              <Gift className="h-4 w-4 text-muted" />
+              <span className="flex-1">Novedades</span>
+              {unseenReleases > 0 ? (
+                <>
+                  <UnseenDot />
+                  <span className="sr-only">{unseenReleases} sin leer</span>
+                </>
+              ) : null}
             </button>
             <button
               type="button"

@@ -1384,3 +1384,26 @@ export interface BankStatementOverlap extends BankStatementRef {
   overlap_end: string
   duplicates: number
 }
+
+/* Novedades (R3-16): notas de versión de novedades/*.json, agrupadas por fecha. */
+export interface ReleaseNote {
+  id: string
+  titulo: string
+  modulo: string
+  cambios: string[]
+  unseen: boolean
+}
+
+export interface ReleaseGroup {
+  fecha: string
+  unseen: boolean
+  notas: ReleaseNote[]
+}
+
+export interface ReleasesResponse {
+  items: ReleaseGroup[]
+  total: number
+  unseen_count: number
+  latest: string | null
+  last_seen: string | null
+}

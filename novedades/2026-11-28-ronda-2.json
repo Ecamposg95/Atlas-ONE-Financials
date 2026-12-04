@@ -1,0 +1,21 @@
+{
+  "fecha": "2026-11-28",
+  "titulo": "Lo nuevo de la ronda 2",
+  "modulo": "Varios",
+  "cambios": [
+    "Por pagar: pagos uno por uno o por lote sin cobrar dos veces, saldo al día después de pagar y aviso si un gasto parece repetido.",
+    "Gastos e ingresos ya cobrados o pagados se pueden corregir (categoría, proveedor, referencia, notas e IVA) con un motivo, uno por uno o hasta 500 a la vez.",
+    "Cancelar pide motivo, y se puede revertir un solo pago o cobro sin deshacer todo.",
+    "Un mes o un ejercicio cerrado ya no acepta cambios en gastos, ingresos ni comprobantes.",
+    "IVA claro en cada operación: gravado, tasa 0, exento o no objeto, con retenciones y un reporte de IVA que se puede exportar a Excel.",
+    "Los totales de Por pagar, Por cobrar, Gastos e Ingresos suman todo lo filtrado, sin cancelados.",
+    "Lo vencido se calcula con la fecha de la empresa y no se aceptan pagos con fecha futura.",
+    "Caja: el gasto en efectivo propone Caja central, Inicio recuerda las cajas sin entregar, y el corte y la entrega a Caja central van en un solo paso.",
+    "Inicio muestra «Lo que pide atención hoy», un selector de periodo con resultados comparados y una barra inferior en el teléfono.",
+    "Los recurrentes tienen plazo de pago y se puede elegir con cuántos días de anticipación avisar lo que está por vencer.",
+    "Categorías, grupos de proveedores, clientes Particular o Empresa, proyectos, activos y préstamos se pueden editar desde la app.",
+    "Cada operación importada dice de qué archivo y de qué fila salió, y los renglones repetidos entre estados de cuenta se detectan y se omiten.",
+    "Búsqueda siempre visible en Gastos e Ingresos, y Ctrl K encuentra operaciones, cuentas y contactos por concepto, referencia, RFC o monto.",
+    "La bitácora registra también cierres, contactos, comprobantes, traspasos, permisos del equipo y reglas de autorización."
+  ]
+}
