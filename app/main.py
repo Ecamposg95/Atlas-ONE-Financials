@@ -6,6 +6,8 @@ App FastAPI única: API bajo /api/*, SPA React servida por catch-all (registrado
 from __future__ import annotations
 
 import logging
+import os
+import re
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -28,14 +30,38 @@ logging.basicConfig(
 logger = logging.getLogger("financials")
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+# La imagen escribe aquí la versión con la que se construyó (Dockerfile), por si no llegan las variables.
+VERSION_FILE = Path(__file__).resolve().parent.parent / ".version"
+DEV_VERSION = "dev"
+
+
+def version_info() -> tuple[str, str | None]:
+    """Versión CalVer (AAAA.MM.DD) y SHA corto del commit.
+
+    Primero APP_VERSION y GIT_SHA (build-args del Dockerfile convertidos en variables); si faltan, el archivo
+    .version de la imagen; fuera de una imagen, "dev" y sin SHA.
+    """
+    version = os.environ.get("APP_VERSION", "").strip()
+    sha = os.environ.get("GIT_SHA", "").strip()
+    if not version and VERSION_FILE.is_file():
+        try:
+            lines = VERSION_FILE.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            lines = []
+        version = lines[0].strip() if lines else ""
+        if not sha and len(lines) > 1:
+            sha = lines[1].strip()
+    sha = sha[:7].lower() if re.fullmatch(r"[0-9a-fA-F]{7,40}", sha) else ""
+    return version or DEV_VERSION, sha or None
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    version, _sha = version_info()
 
     app = FastAPI(
         title="Atlas ONE Financials API",
-        version="0.1.0",
+        version=version,
         docs_url="/docs" if settings.docs_enabled else None,
         redoc_url=None,
         openapi_url="/openapi.json" if settings.docs_enabled else None,
@@ -82,7 +108,14 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health", include_in_schema=False)
     def health():
-        return {"status": "ok", "service": "arca", "environment": settings.env, "version": app.version}
+        version, git_sha = version_info()
+        return {
+            "status": "ok",
+            "service": "arca",
+            "environment": settings.env,
+            "version": version,
+            "git_sha": git_sha,
+        }
 
     @app.get("/api/health/deep", include_in_schema=False)
     def health_deep():
@@ -112,6 +145,11 @@ def _register_routers(app: FastAPI) -> None:
     from app.routers import api_router
 
     app.include_router(api_router, prefix="/api")
+
+    # Novedades (R3-16): notas de versión y qué no ha visto cada usuario.
+    from app.domains.releases.router import router as releases_router
+
+    app.include_router(releases_router, prefix="/api")
 
 
 def _mount_frontend(app: FastAPI) -> None:

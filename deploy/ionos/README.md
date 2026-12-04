@@ -101,6 +101,39 @@ Los nombres de contenedores y la subred de `edge` hay que confirmarlos antes (`d
    pasado por la tarea nueva: borrar el secreto `IONOS_SSH_KEY`, **quitar esa llave del `authorized_keys` de root**
    y abrir un PR que elimine la tarea `deploy-root` de `ci.yml` y el bloque `build` del compose.
 
+## Ventana de despliegue (R3-16)
+
+Un cambio en la noche sin aviso le cae al cliente encima. Por eso el despliegue se puede sujetar a una ventana
+acordada (propuesta: martes y jueves de 7:00 a 8:00) y cada cambio llega con su nota en `novedades/`, que la app
+enseña al entrar.
+
+- **Por omisión nada cambia:** sin la variable `DESPLIEGUE_AUTOMATICO`, un push a `main` despliega como siempre.
+- **Activar la ventana:** en GitHub, *Settings → Secrets and variables → Actions → Variables*, crear
+  `DESPLIEGUE_AUTOMATICO=false`. Desde ese momento los merges a `main` corren las pruebas y construyen la imagen,
+  pero **no despliegan**.
+- **Desplegar en la ventana:** *Actions → CI → Run workflow*, rama `main`, y escribir el **motivo** (por ejemplo
+  «Ventana del martes 8-dic» o «Hotfix: no cargaba Caja; avisado a Liza»). Corren backend, frontend e imagen y, si
+  pasan, el deploy del último commit de `main`. El motivo y quién lo lanzó quedan en el resumen de la corrida.
+- **Hotfix fuera de la ventana:** el mismo «Run workflow», con el motivo y el aviso al cliente dicho en él.
+- **Volver al despliegue automático:** borrar la variable o ponerla en cualquier valor distinto de `false`.
+- `workflow_dispatch` sólo despliega desde `main`; en otra rama corre las pruebas y nada más. Para exigir un
+  aprobador, crear un *environment* con revisores obligatorios y ponerlo en las tareas de deploy de `ci.yml`.
+
+Las variables `DESPLIEGUE_SEGURO` y `DESPLIEGUE_IONOS` siguen eligiendo **cuál** tarea de deploy corre;
+`DESPLIEGUE_AUTOMATICO` decide **cuándo**.
+
+### Versión
+
+La app se identifica como `AAAA.MM.DD · <sha corto>` en el pie y en `/api/health` (`version`, `git_sha`). Sale de
+los build-args `APP_VERSION` y `GIT_SHA` del `Dockerfile`; CI los pasa en la tarea `imagen` y en la tarea vieja de
+root. `deploy.sh` (instalado en el servidor) todavía construye sin ellos: entonces la versión es la fecha del build
+y el SHA queda vacío. Para que el SHA salga también por la tarea segura, cambiar en `deploy.sh` la línea del build
+por la siguiente y reinstalarlo (paso 3):
+
+```
+docker build --quiet --build-arg APP_VERSION="$(date +%Y.%m.%d)" --build-arg GIT_SHA="$SHA" -t "financials:$SHA" "$SRC"
+```
+
 ## Operación
 
 - **Deploy a mano** (como `deploy`): `/srv/apps/financials/entrada.sh <sha de main>`.
