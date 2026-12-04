@@ -22,6 +22,7 @@ from app.models.project import Project
 from app.models.receivable import Receivable
 from app.models.recurring import RecurringRule
 from app.services.change_log import record_change, snapshot
+from app.services.imports.resolvers import clean_aliases
 
 # Lo que puede llevar la etiqueta del proyecto. Eliminar el proyecto se la
 # quita a todas, nunca las borra. (etiqueta para el conteo, modelo, ¿bitácora?)
@@ -103,9 +104,11 @@ def create_project(
     budget: Decimal | None = None,
     start_date=None,
     end_date=None,
+    aliases: list[str] | None = None,
     user_id: str | None = None,
 ) -> Project:
     project = Project(
+        aliases=clean_aliases(aliases),
         organization_id=organization_id,
         name=name,
         code=code,
@@ -160,6 +163,11 @@ def usage(db: Session, organization_id: str, project_id: str) -> dict:
     return {**counts, "total": sum(counts.values())}
 
 
+def _aliases_snapshot(project: Project) -> dict:
+    """Los otros nombres en la bitácora, legibles."""
+    return {"aliases": ", ".join(project.aliases or []) or None}
+
+
 def update_project(
     db: Session,
     project: Project,
@@ -188,11 +196,14 @@ def update_project(
         raise ValueError("La fecha de término no puede ser anterior a la de inicio.")
     if changes.get("status") == "ACTIVE" and project.status == "CLOSED":
         project.cancelled_at = None
+    if "aliases" in changes:
+        changes["aliases"] = clean_aliases(changes["aliases"])
 
-    before = snapshot(project)
+    before = {**snapshot(project), **_aliases_snapshot(project)}
     for field, value in changes.items():
         setattr(project, field, value.strip() if isinstance(value, str) and field == "name" else value)
-    record_change(db, organization_id, project, "UPDATE", user_id, before=before, after=snapshot(project))
+    after = {**snapshot(project), **_aliases_snapshot(project)}
+    record_change(db, organization_id, project, "UPDATE", user_id, before=before, after=after)
     db.commit()
     db.refresh(project)
     return project

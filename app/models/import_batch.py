@@ -3,6 +3,8 @@ from sqlalchemy import JSON, Column, DateTime, ForeignKey, Index, Integer, Strin
 from app.database import Base
 from app.models.mixins import AuditMixin, TenantMixin, UUIDPKMixin
 
+# Códigos válidos de `ImportBatch.kind`. La lógica de cada uno vive en el
+# registro `app/domains/imports/kinds/`; un kind nuevo se agrega en ambos lados.
 IMPORT_KINDS = ("TORONJA", "INCOMES", "EXPENSES", "CASH")
 IMPORT_BATCH_STATUSES = ("PREVIEW", "CONFIRMED", "DISCARDED")
 IMPORT_ROW_STATUSES = ("OK", "ERROR", "DUPLICATE", "SKIPPED", "CREATED")

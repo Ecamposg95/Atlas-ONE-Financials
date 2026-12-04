@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Date, DateTime, ForeignKey, Numeric, String
+from sqlalchemy import JSON, Column, Date, DateTime, ForeignKey, Numeric, String
 
 from app.database import Base
 from app.models.mixins import AuditMixin, TenantMixin, UUIDPKMixin
@@ -27,3 +27,6 @@ class Project(Base, UUIDPKMixin, TenantMixin, AuditMixin):
     status = Column(String(20), nullable=False, default="ACTIVE")
     created_by = Column(String(36), ForeignKey("users.id"), nullable=True)
     cancelled_at = Column(DateTime(timezone=True), nullable=True)
+    # R3-06: otros nombres con que aparece en los archivos; el importador los
+    # compara normalizados, igual que el nombre y la clave.
+    aliases = Column(JSON, nullable=False, default=list, server_default="[]")

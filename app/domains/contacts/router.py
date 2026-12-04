@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.domains.fiscal_mx.schemas import FiscalReadiness, SatKey
 from app.domains.contacts.groups import normalize_vendor_group
+from app.services.imports.resolvers import clean_aliases
 from app.domains.fiscal_mx.service import check_customer
 from app.models.contact import Customer, Vendor
 from app.models.organization import WRITE_ROLES
@@ -80,16 +81,38 @@ class _VendorGroupField(BaseModel):
     group_name: str | None = Field(default=None, max_length=80)
 
 
-class VendorCreate(ContactCreate, _VendorGroupField):
+class _VendorAliasesField(BaseModel):
+    """R3-06: otros nombres con que aparece en los archivos ("VNSA"); el
+    importador los reconoce. `null` o lista vacía = ninguno."""
+
+    aliases: list[str] | None = Field(default=None, max_length=50)
+
+
+class VendorCreate(ContactCreate, _VendorGroupField, _VendorAliasesField):
     pass
 
 
-class VendorUpdate(ContactUpdate, _VendorGroupField):
+class VendorUpdate(ContactUpdate, _VendorGroupField, _VendorAliasesField):
     pass
 
 
 class VendorRead(ContactRead):
     group_name: str | None = None
+    aliases: list[str] = Field(default_factory=list)
+
+
+def normalize_vendor(db: Session, org_id: str, changes: dict) -> dict:
+    changes = normalize_vendor_group(db, org_id, changes)
+    if "aliases" in changes:
+        changes["aliases"] = clean_aliases(changes["aliases"])
+    return changes
+
+
+def _aliases_snapshot(contact) -> dict:
+    """Los otros nombres en la bitácora (sólo proveedores los tienen)."""
+    if not hasattr(contact, "aliases"):
+        return {}
+    return {"aliases": ", ".join(contact.aliases or []) or None}
 
 
 class CustomerRead(ContactRead):
@@ -173,7 +196,11 @@ def build_contact_router(
         org_id: str = Depends(get_current_org_id),
         _membership=Depends(require_role(WRITE_ROLES)),
     ):
-        contact = model(organization_id=org_id, **check(None, normalize(db, org_id, payload.model_dump())))
+        try:
+            fields = normalize(db, org_id, payload.model_dump())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        contact = model(organization_id=org_id, **check(None, fields))
         db.add(contact)
         db.flush()
         record_change(db, org_id, contact, "CREATE", _membership.user_id)
@@ -198,11 +225,15 @@ def build_contact_router(
         _membership=Depends(require_role(WRITE_ROLES)),
     ):
         contact = _get(db, org_id, contact_id)
-        before = snapshot(contact)
-        changes = normalize(db, org_id, payload.model_dump(exclude_unset=True))
+        before = {**snapshot(contact), **_aliases_snapshot(contact)}
+        try:
+            changes = normalize(db, org_id, payload.model_dump(exclude_unset=True))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         for field, value in check(contact, changes).items():
             setattr(contact, field, value)
-        record_change(db, org_id, contact, "UPDATE", _membership.user_id, before=before, after=snapshot(contact))
+        after = {**snapshot(contact), **_aliases_snapshot(contact)}
+        record_change(db, org_id, contact, "UPDATE", _membership.user_id, before=before, after=after)
         db.commit()
         db.refresh(contact)
         return ReadSchema.model_validate(contact)
@@ -240,5 +271,5 @@ vendors_router = build_contact_router(
     create_schema=VendorCreate,
     update_schema=VendorUpdate,
     read_schema=VendorRead,
-    normalize=normalize_vendor_group,
+    normalize=normalize_vendor,
 )

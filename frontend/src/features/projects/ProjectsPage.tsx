@@ -29,6 +29,18 @@ const EMPTY_FORM = {
   start_date: '',
   end_date: '',
   status: 'ACTIVE',
+  aliases: '',
+}
+
+/** Otros nombres con que el proyecto aparece en los archivos que se importan (R3-06). */
+type ProjectWithAliases = ProjectRow & { aliases?: string[] }
+
+/** "Remo Norte, RN" → ["Remo Norte", "RN"]. */
+function splitAliases(text: string): string[] {
+  return text
+    .split(',')
+    .map((alias) => alias.trim())
+    .filter(Boolean)
 }
 
 function formFrom(project: ProjectRow) {
@@ -40,6 +52,7 @@ function formFrom(project: ProjectRow) {
     start_date: project.start_date ?? '',
     end_date: project.end_date ?? '',
     status: project.status,
+    aliases: ((project as ProjectWithAliases).aliases ?? []).join(', '),
   }
 }
 
@@ -80,6 +93,7 @@ export function ProjectsPage() {
       if (form.budget) payload.budget = form.budget
       if (form.start_date) payload.start_date = form.start_date
       if (form.end_date) payload.end_date = form.end_date
+      if (form.aliases.trim()) payload.aliases = splitAliases(form.aliases)
       await api.post('/projects', payload)
     },
     onSuccess: () => {
@@ -100,7 +114,8 @@ export function ProjectsPage() {
         const value = form[key]
         const before = original[key]
         const same = key === 'budget' ? Number(value || 0) === Number(before || 0) : value === before
-        if (!same) payload[key] = value === '' ? null : value
+        if (same) continue
+        payload[key] = key === 'aliases' ? splitAliases(value) : value === '' ? null : value
       }
       if (Object.keys(payload).length > 0) await api.patch(`/projects/${editing.id}`, payload)
     },
@@ -341,6 +356,12 @@ export function ProjectsPage() {
               onChange={(event) => setForm({ ...form, end_date: event.target.value })}
             />
           </div>
+          <TextInput
+            label="Otros nombres (separados por coma)"
+            hint="Como aparece en tus archivos, por ejemplo Remo Norte. Al importar se reconoce por cualquiera de ellos."
+            value={form.aliases}
+            onChange={(event) => setForm({ ...form, aliases: event.target.value })}
+          />
           {editing ? (
             <SelectInput
               label="Estado"
