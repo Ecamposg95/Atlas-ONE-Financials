@@ -1,0 +1,13 @@
+{
+  "fecha": "2026-12-04",
+  "titulo": "Corrige lo que ya pagaste o cobraste sin cancelarlo",
+  "modulo": "Gastos e ingresos",
+  "cambios": [
+    "En un gasto pagado o un ingreso cobrado ya puedes corregir la fecha, el monto, la cuenta y el concepto. Solo explica el motivo.",
+    "Atlas Financials deshace el registro anterior en su fecha original y lo vuelve a registrar con los datos correctos. Tu contabilidad queda completa y sin números de póliza saltados.",
+    "El IVA y las retenciones se recalculan solos con el monto nuevo.",
+    "Un cobro que quedó con fecha futura se puede mover a hoy.",
+    "Al cancelar, puedes elegir que el ajuste quede en el mes original de la operación, siempre que ese mes siga abierto.",
+    "Si el movimiento ya está en un estado de cuenta conciliado y cerrado, primero reabre la conciliación. Si la conciliación sigue abierta, el renglón regresa a pendiente para ligarlo otra vez."
+  ]
+}

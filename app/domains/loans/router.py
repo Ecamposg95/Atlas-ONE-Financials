@@ -129,7 +129,7 @@ def schedule(
             loan.principal, loan.annual_rate, loan.term_months
         ),
         "rows": service.amortization_schedule(
-            loan.principal, loan.annual_rate, loan.term_months, loan.start_date
+            loan.principal, loan.annual_rate, loan.term_months, loan.start_date, loan.payment_day
         ),
     }
 

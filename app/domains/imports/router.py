@@ -4,7 +4,14 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.domains.imports import service
 from app.domains.imports.provenance import OperationProvenance, ProvenanceNotFoundError, provenance_of
-from app.domains.imports.schemas import ImportBatchDetail, ImportBatchRead, ImportRowRead, MappingRequest
+from app.domains.imports.kinds import all_kinds
+from app.domains.imports.schemas import (
+    ImportBatchDetail,
+    ImportBatchRead,
+    ImportKindRead,
+    ImportRowRead,
+    MappingRequest,
+)
 from app.models.import_batch import ImportBatch
 from app.models.organization import WRITE_ROLES
 from app.models.user import User
@@ -69,6 +76,12 @@ def upload(
         db.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return _detail(db, org_id, batch, None, service.PREVIEW_LIMIT, 0)
+
+
+@router.get("/kinds", response_model=list[ImportKindRead])
+def list_kinds(_org_id: str = Depends(get_current_org_id)):
+    """Tipos de archivo que se pueden importar, con sus campos y etiquetas en español."""
+    return [ImportKindRead.model_validate(kind.describe()) for kind in all_kinds()]
 
 
 @router.get("/provenance", response_model=OperationProvenance)

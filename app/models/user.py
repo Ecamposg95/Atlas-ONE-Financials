@@ -1,4 +1,4 @@
-from sqlalchemy import Column, DateTime, Integer, String
+from sqlalchemy import Column, Date, DateTime, Integer, String
 
 from app.database import Base
 from app.models.mixins import AuditMixin, UUIDPKMixin
@@ -14,3 +14,5 @@ class User(Base, UUIDPKMixin, AuditMixin):
     # Bloqueo temporal por contraseñas fallidas consecutivas (app/domains/auth/service.py).
     failed_login_count = Column(Integer, nullable=False, default=0, server_default="0")
     locked_until = Column(DateTime(timezone=True), nullable=True)
+    # Novedades: fecha de la nota más reciente que ya vio (app/domains/releases). Nulo = no ha visto ninguna.
+    last_seen_release = Column(Date, nullable=True)

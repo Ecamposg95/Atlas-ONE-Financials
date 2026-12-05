@@ -706,8 +706,8 @@ export function OperationsPage({ config }: { config: Config }) {
             aria-label={`Buscar ${config.kind === 'income' ? 'ingresos' : 'gastos'}`}
             placeholder={
               config.kind === 'income'
-                ? 'Buscar por concepto, cliente o referencia…'
-                : 'Buscar por concepto, referencia o proveedor…'
+                ? 'Buscar por concepto, notas, referencia, cliente o monto'
+                : 'Buscar por concepto, notas, referencia, proveedor o monto'
             }
             value={filters.q}
             onChange={(event) => setFilters({ q: event.target.value })}
@@ -962,7 +962,16 @@ export function OperationsPage({ config }: { config: Config }) {
                   />
                 }
                 onOpen={() => setDetailFor(item)}
-                title={item.description}
+                title={
+                  <>
+                    {item.description}
+                    {item.notes ? (
+                      <span className="block truncate text-xs font-normal text-muted" title={item.notes}>
+                        {item.notes}
+                      </span>
+                    ) : null}
+                  </>
+                }
                 figure={<Money value={item.amount} tone={item.status === 'CANCELLED' ? 'muted' : 'ink'} />}
                 meta={
                   <>
@@ -1005,6 +1014,11 @@ export function OperationsPage({ config }: { config: Config }) {
                     title={item.deductibility_warning}
                   >
                     No deducible
+                  </span>
+                ) : null}
+                {item.notes ? (
+                  <span className="block max-w-xs truncate text-xs font-normal text-muted" title={item.notes}>
+                    {item.notes}
                   </span>
                 ) : null}
               </td>

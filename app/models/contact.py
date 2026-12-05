@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Index, String
+from sqlalchemy import JSON, Column, Index, String
 
 from app.database import Base
 from app.models.mixins import AuditMixin, SoftDeleteMixin, TenantMixin, UUIDPKMixin
@@ -40,3 +40,6 @@ class Vendor(Base, UUIDPKMixin, TenantMixin, AuditMixin, SoftDeleteMixin, _Conta
     # R2·HU-08.b: grupo del proveedor ("Laboratorios de referencia"). Una
     # etiqueta libre por empresa: no cambia cuentas ni pólizas, sólo agrupa.
     group_name = Column(String(80), nullable=True)
+    # R3-06: otros nombres con que aparece en los archivos ("VNSA", "Vnsa Móvil").
+    # El importador los compara normalizados (`normalize_alias`).
+    aliases = Column(JSON, nullable=False, default=list, server_default="[]")

@@ -38,8 +38,10 @@ class ExpenseCreate(BaseModel):
 
 
 class ExpenseUpdate(BaseModel):
-    """Edición parcial. Pendiente: casi todo es corregible; pagado o cancelado,
-    sólo el proyecto (el resto exige reverso). Cada cambio queda en el historial."""
+    """Edición parcial. Pendiente: casi todo es corregible. Pagado, con motivo y
+    el mes abierto: categoría, proveedor, referencia, notas y tratamiento de IVA,
+    y también fecha, monto, cuenta y concepto (R3-02: se revierte el pago y se
+    reemite). Cancelado, sólo el proyecto. Cada cambio queda en el historial."""
 
     date: date_type | None = None
     vendor_id: str | None = None
@@ -89,6 +91,9 @@ class ExpensePay(BaseModel):
 class ExpenseCancel(BaseModel):
     # R2·HU-02: cancelar siempre explica por qué; el motivo queda en el historial.
     reason: str = Field(min_length=3, max_length=500)
+    # R3-02: "original" fecha el reverso en el mes del pago (debe estar abierto);
+    # "today", el comportamiento de siempre.
+    reversal_date: Literal["original", "today"] = "today"
 
 
 class ExpenseRead(BaseModel):

@@ -1,15 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from '@/api/client'
+import { UnseenDot } from '@/features/whats-new/UnseenDot'
+import { useUnseenReleases, useWhatsNewStore } from '@/features/whats-new/useReleases'
 
 interface Health {
   status: string
   service: string
   environment: string
+  /** CalVer AAAA.MM.DD; "dev" fuera de una imagen. */
   version: string
+  git_sha: string | null
 }
 
-/** Pie discreto: identidad, versión y —sólo fuera de producción— el entorno,
- *  para no confundir un ambiente de prueba con el real. */
+/** Pie discreto: identidad, versión con enlace a Novedades y —sólo fuera de
+ *  producción— el entorno, para no confundir un ambiente de prueba con el real. */
 export function AppFooter() {
   const { data } = useQuery({
     queryKey: ['health'],
@@ -17,6 +21,8 @@ export function AppFooter() {
     staleTime: 10 * 60 * 1000,
     retry: false,
   })
+  const unseen = useUnseenReleases()
+  const openWhatsNew = useWhatsNewStore((state) => state.open)
 
   return (
     <footer className="shrink-0 border-t border-border bg-surface px-6 py-3 lg:px-10">
@@ -32,7 +38,22 @@ export function AppFooter() {
               {data.environment}
             </span>
           ) : null}
-          {data?.version ? <span>v{data.version}</span> : null}
+          <button
+            type="button"
+            onClick={() => openWhatsNew()}
+            className="flex items-center gap-1.5 rounded px-1 text-muted transition-colors hover:text-ink"
+            title="Ver las novedades"
+          >
+            {unseen > 0 ? <UnseenDot /> : null}
+            <span>Novedades</span>
+            {unseen > 0 ? <span className="sr-only"> ({unseen} sin leer)</span> : null}
+            {data?.version ? (
+              <span>
+                · v{data.version}
+                {data.git_sha ? ` · ${data.git_sha}` : ''}
+              </span>
+            ) : null}
+          </button>
         </span>
       </div>
     </footer>

@@ -125,15 +125,17 @@ def test_paid_expense_corrects_notes_with_a_reason(client):
     assert event["action"] == "UPDATE" and event["reason"] == "Faltaba el folio"
 
 
-def test_paid_expense_keeps_money_fields_locked(client):
+def test_paid_expense_keeps_tax_fields_locked(client):
+    # R3-02: fecha, monto, cuenta y concepto ya se corrigen con reverso y
+    # reemisión (tests/test_correccion_reverso.py); la tasa y las retenciones no.
     headers, categories, account = _setup(client)
     expense = _expense(client, headers, categories["Renta"], account, status="PAID").json()
-    for change in ({"amount": "999"}, {"date": THIS_MONTH.isoformat()}, {"description": "Otro"}):
+    for change in ({"tax_rate": "0"}, {"retention_isr": "10"}, {"payment_method": "EFECTIVO"}):
         response = client.patch(
             f"/api/expenses/{expense['id']}", headers=headers, json={**change, "reason": "Me equivoqué"}
         )
         assert response.status_code == 400, change
-        assert "cancélalo" in response.json()["detail"]
+        assert "no se cambian aquí" in response.json()["detail"]
 
 
 def test_category_correction_reclassifies_and_cancel_undoes_everything(client):

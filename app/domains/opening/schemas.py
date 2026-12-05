@@ -26,6 +26,47 @@ class AccountOpeningAdjustment(BaseModel):
     note: str | None = Field(default=None, max_length=255)
 
 
+class OpeningFromBalanceApply(BaseModel):
+    # Saldo real a `as_of` en la naturaleza de la cuenta: en una tarjeta, lo que se debe.
+    balance: Decimal = Field(ge=0, max_digits=14, decimal_places=2, allow_inf_nan=False)
+    as_of: date_type
+    reason: str = Field(min_length=5, max_length=500)
+    status: OpeningStatus | None = None
+    note: str | None = Field(default=None, max_length=255)
+
+
+class OpeningSuspectMovement(BaseModel):
+    id: str
+    date: date_type
+    description: str
+    transaction_type: str
+    amount: Decimal
+    # Efecto en el saldo, en la naturaleza de la cuenta (+ sube lo que tienes o lo que debes).
+    signed_amount: Decimal
+
+
+class OpeningFromBalancePreview(BaseModel):
+    account_id: str
+    account_name: str
+    is_liability: bool
+    opening_date: date_type
+    as_of: date_type
+    balance: Decimal
+    current_opening: Decimal
+    required_opening: Decimal
+    # required_opening − current_opening: lo que movería el ajuste.
+    difference: Decimal
+    net_movements: Decimal
+    movement_count: int
+    # Movimientos fechados antes del corte: entran al cálculo, pero merecen revisión.
+    pre_cutoff_count: int
+    pre_cutoff_amount: Decimal
+    warning: str | None
+    is_negative: bool
+    message: str | None
+    suspects: list[OpeningSuspectMovement]
+
+
 class OpeningAccountRow(BaseModel):
     id: str
     name: str

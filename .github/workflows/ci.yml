@@ -7,18 +7,57 @@
 #   * "Deploy a IONOS (root, se retira)": la anterior, con la llave de root (IONOS_SSH_KEY). Sigue viva sólo hasta
 #     que el servidor tenga instalado deploy/ionos/ (ver deploy/ionos/README.md); después se borra junto con la
 #     llave de root.
+#
+# Ventana de despliegue (R3-16): con la variable del repo DESPLIEGUE_AUTOMATICO=false, un push a main ya no
+# despliega; se despliega con «Run workflow» (workflow_dispatch) sobre main en la ventana acordada, con un motivo.
+# Sin la variable (o con cualquier otro valor) todo sigue igual: push a main = deploy. Ver deploy/ionos/README.md.
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+    # labeled/unlabeled: poner o quitar `sin-novedad` vuelve a evaluar el job `novedades`.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  workflow_dispatch:
+    inputs:
+      motivo:
+        description: "Motivo del despliegue (ventana acordada u hotfix, y a quién se avisó)"
+        required: true
+        type: string
 
 # El token de cada corrida sólo lee el repo.
 permissions:
   contents: read
 
 jobs:
+  # Todo PR que toque lo que el cliente usa trae su nota en novedades/ (o la etiqueta `sin-novedad`).
+  novedades:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Exigir una nota de novedades
+        env:
+          BASE: ${{ github.base_ref }}
+          SIN_NOVEDAD: ${{ contains(github.event.pull_request.labels.*.name, 'sin-novedad') }}
+        run: |
+          CAMBIOS=$(git diff --name-only "origin/$BASE"...HEAD)
+          if ! printf '%s\n' "$CAMBIOS" | grep -qE '^(app/|frontend/src/)'; then
+            echo "El PR no toca app/ ni frontend/src: no necesita nota."; exit 0
+          fi
+          NOTAS=$(git diff --name-only --diff-filter=A "origin/$BASE"...HEAD -- 'novedades/*.json')
+          if [ -n "$NOTAS" ]; then
+            echo "Notas nuevas:"; printf '  %s\n' $NOTAS; exit 0
+          fi
+          if [ "$SIN_NOVEDAD" = "true" ]; then
+            echo "Etiqueta sin-novedad: se acepta sin nota."; exit 0
+          fi
+          echo "::error::El PR toca app/ o frontend/src y no agrega ningún novedades/AAAA-MM-DD-<slug>.json. Escribe la nota (formato en novedades/README.md) o, si el cliente no nota el cambio, pon la etiqueta sin-novedad."
+          exit 1
+
   backend:
     runs-on: ubuntu-latest
     services:
@@ -70,7 +109,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Construir
-        run: docker build -t financials:ci .
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          docker build --build-arg APP_VERSION="$(TZ=America/Mexico_City date +%Y.%m.%d)" \
+            --build-arg GIT_SHA="$SHA" -t financials:ci .
       - name: PostgreSQL 18
         run: |
           docker network create ci
@@ -94,6 +137,13 @@ jobs:
           done
           curl -fsS http://localhost:8000/api/health/deep | grep -q '"database":"ok"' \
             || { docker logs --tail 80 financials; exit 1; }
+      - name: La versión y las novedades viajan en la imagen
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          curl -fsS http://localhost:8000/api/health | grep -q "\"git_sha\":\"${SHA:0:7}\"" \
+            || { echo "/api/health no trae el SHA"; curl -s http://localhost:8000/api/health; exit 1; }
+          docker exec financials sh -c 'ls novedades/*.json' >/dev/null || { echo "faltan las novedades"; exit 1; }
       - name: La SPA responde y no sirve archivos de fuera
         run: |
           curl -fsS http://localhost:8000/ | grep -qi '<div id="root"' || { echo "la SPA no respondió"; exit 1; }
@@ -105,12 +155,23 @@ jobs:
     name: Deploy a IONOS
     runs-on: ubuntu-latest
     needs: [backend, frontend, imagen]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DESPLIEGUE_SEGURO == 'true'
+    # Push a main despliega salvo DESPLIEGUE_AUTOMATICO=false (ventana); «Run workflow» sobre main, siempre.
+    if: >-
+      github.ref == 'refs/heads/main' && vars.DESPLIEGUE_SEGURO == 'true' &&
+      ((github.event_name == 'push' && vars.DESPLIEGUE_AUTOMATICO != 'false') || github.event_name == 'workflow_dispatch')
     timeout-minutes: 25
     concurrency:
       group: deploy-ionos-financials
       cancel-in-progress: false
     steps:
+      - name: Registrar el motivo
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          MOTIVO: ${{ inputs.motivo }}
+          QUIEN: ${{ github.actor }}
+        run: |
+          printf '### Despliegue manual\n\n- Quién: %s\n- Motivo: %s\n' "$QUIEN" "$MOTIVO" >> "$GITHUB_STEP_SUMMARY"
+          echo "Despliegue manual de $QUIEN: $MOTIVO"
       - name: Mandar el SHA al servidor
         env:
           LLAVE: ${{ secrets.IONOS_DEPLOY_KEY }}
@@ -141,7 +202,9 @@ jobs:
     runs-on: ubuntu-latest
     # Solo al aterrizar en main, y solo si backend y frontend pasaron.
     needs: [backend, frontend, imagen]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DESPLIEGUE_IONOS == 'true' && vars.DESPLIEGUE_SEGURO != 'true'
+    if: >-
+      github.ref == 'refs/heads/main' && vars.DESPLIEGUE_IONOS == 'true' && vars.DESPLIEGUE_SEGURO != 'true' &&
+      ((github.event_name == 'push' && vars.DESPLIEGUE_AUTOMATICO != 'false') || github.event_name == 'workflow_dispatch')
     timeout-minutes: 25
     # Un despliegue a la vez; el segundo espera en vez de cancelar al primero.
     concurrency:
@@ -150,6 +213,14 @@ jobs:
     env:
       RUTA: /srv/apps/financials
     steps:
+      - name: Registrar el motivo
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          MOTIVO: ${{ inputs.motivo }}
+          QUIEN: ${{ github.actor }}
+        run: |
+          printf '### Despliegue manual\n\n- Quién: %s\n- Motivo: %s\n' "$QUIEN" "$MOTIVO" >> "$GITHUB_STEP_SUMMARY"
+          echo "Despliegue manual de $QUIEN: $MOTIVO"
       - uses: actions/checkout@v4
 
       - name: Configurar el acceso SSH
@@ -181,7 +252,9 @@ jobs:
         env:
           DESTINO: root@${{ secrets.IONOS_HOST }}
         run: |
-          ssh -i ~/.ssh/id_deploy -o BatchMode=yes "$DESTINO" "cd $RUTA && docker compose build && docker compose up -d"
+          VERSION="$(TZ=America/Mexico_City date +%Y.%m.%d)"
+          ssh -i ~/.ssh/id_deploy -o BatchMode=yes "$DESTINO" \
+            "cd $RUTA && docker compose build --build-arg APP_VERSION=$VERSION --build-arg GIT_SHA=${{ github.sha }} && docker compose up -d"
 
       - name: Verificar que el contenedor corre el commit nuevo
         env:

@@ -37,9 +37,10 @@ class IncomeCreate(CfdiOperationFields):
 
 class IncomeUpdate(CfdiOperationFields):
     """Edición parcial. Pendiente: casi todo es corregible; cobrado, con motivo
-    y el mes abierto, categoría, cliente, notas y tratamiento de IVA; cancelado,
-    sólo el proyecto. Proyecto y datos para el CFDI, en cualquier estado (el
-    resto exige reverso). Cada cambio queda en el historial."""
+    y el mes abierto, categoría, cliente, notas y tratamiento de IVA, y también
+    fecha, monto, cuenta y concepto (R3-02: se revierte el cobro y se reemite);
+    cancelado, sólo el proyecto. Proyecto y datos para el CFDI, en cualquier
+    estado. Cada cambio queda en el historial."""
 
     date: date_type | None = None
     customer_id: str | None = None
@@ -84,6 +85,9 @@ class IncomePay(BaseModel):
 class IncomeCancel(BaseModel):
     # R2·HU-02: cancelar siempre explica por qué; el motivo queda en el historial.
     reason: str = Field(min_length=3, max_length=500)
+    # R3-02: "original" fecha el reverso en el mes del cobro (debe estar abierto);
+    # "today", el comportamiento de siempre.
+    reversal_date: Literal["original", "today"] = "today"
 
 
 class IncomeRead(BaseModel):

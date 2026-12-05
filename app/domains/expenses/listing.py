@@ -15,7 +15,7 @@ from app.models.contact import Vendor
 from app.models.expense import Expense
 from app.models.financial_account import FinancialAccount
 from app.models.user import User
-from app.services.listing import OperationFilters, name_map, operation_filters, payment_label
+from app.services.listing import OperationFilters, name_map, operation_filters, parse_amount, payment_label
 from app.services.taxes import treatment_label
 
 STATUS_LABELS = {"PENDING": "Pendiente", "PAID": "Pagado", "CANCELLED": "Cancelado"}
@@ -48,19 +48,24 @@ def filter_expenses(db: Session, org_id: str, filters: OperationFilters, *, non_
     if filters.end:
         query = query.filter(Expense.date <= filters.end)
     if filters.q:
-        # Concepto, referencia o proveedor: así recuerda la gente una operación.
-        pattern = f"%{filters.q}%"
-        query = query.filter(
-            or_(
-                Expense.description.ilike(pattern),
-                Expense.reference.ilike(pattern),
-                exists().where(
-                    Vendor.id == Expense.vendor_id,
-                    Vendor.organization_id == org_id,
-                    Vendor.name.ilike(pattern),
-                ),
-            )
-        )
+        # Concepto, notas, referencia, proveedor o monto: así recuerda la
+        # gente una operación.
+        text = filters.q.strip()
+        pattern = f"%{text}%"
+        conditions = [
+            Expense.description.ilike(pattern),
+            Expense.notes.ilike(pattern),
+            Expense.reference.ilike(pattern),
+            exists().where(
+                Vendor.id == Expense.vendor_id,
+                Vendor.organization_id == org_id,
+                Vendor.name.ilike(pattern),
+            ),
+        ]
+        amount = parse_amount(text)
+        if amount is not None:
+            conditions.append(Expense.amount == amount)
+        query = query.filter(or_(*conditions))
     if filters.category_id:
         query = query.filter(Expense.category_id == filters.category_id)
     if filters.project_id:

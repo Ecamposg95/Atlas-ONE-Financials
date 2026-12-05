@@ -54,6 +54,7 @@ def create_project(
         budget=payload.budget,
         start_date=payload.start_date,
         end_date=payload.end_date,
+        aliases=payload.aliases,
         user_id=user.id,
     )
 
