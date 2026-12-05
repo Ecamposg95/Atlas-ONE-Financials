@@ -9,7 +9,7 @@ Un archivo por cambio: `novedades/AAAA-MM-DD-<slug>.json` (slug en minúsculas, 
 
 ```json
 {
-  "fecha": "2026-12-07",
+  "fecha": "2026-12-04",
   "titulo": "Buscar por monto",
   "modulo": "Gastos",
   "cambios": [
