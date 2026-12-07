@@ -1514,3 +1514,31 @@ export interface BankSettlementPreview {
   available: string
   enough: boolean
 }
+
+// --- Ronda 3 · R2+R3: reportes ------------------------------------------------
+
+/** R3-12: lo que el estado de resultados quitó por proyectos fuera de ingresos.
+ *  `total_revenue + total_excluded` = ingresos de la balanza. */
+export interface ProfitLossExclusion {
+  excluded_project_ids: string[]
+  excluded_revenue: ReportLine[]
+  total_excluded: number
+}
+
+/** Los saldos iniciales existen desde la fecha de corte: un periodo que empieza
+ *  antes no los trae al inicio, y si el corte cae dentro entran ese día. */
+export interface CashFlowOpening {
+  opening_in_period: number
+  opening_date: string | null
+}
+
+/** R3-12: el proyecto no cuenta como ingreso en los reportes. */
+export interface ProjectRevenueFlag {
+  exclude_from_revenue: boolean
+}
+
+/** R3-12: Inicio sin los proyectos fuera de ingresos. */
+export interface DashboardSummaryExclusion {
+  excluded_revenue: number
+  excluded_project_ids: string[]
+}

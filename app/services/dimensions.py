@@ -10,13 +10,16 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from sqlalchemy import exists, or_
+from sqlalchemy import and_, exists, false, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.accounting import JournalEntry
 from app.models.business_unit import BusinessUnit
 from app.models.financial_account import FinancialAccount
 from app.models.fiscal_entity import FiscalEntity
+from app.models.income import Income
+from app.models.project import Project
+from app.models.receivable import Receivable
 from app.models.transaction import FinancialTransaction
 
 
@@ -143,3 +146,76 @@ def transaction_filters(business_unit_id: str | None, fiscal_entity_id: str | No
             )
         )
     return conditions
+
+
+# R3-12 · Proyectos fuera de los ingresos. Un proyecto marcado con
+# `exclude_from_revenue` (o pedido en `exclude_project_ids`) no cuenta como
+# venta en el estado de resultados, Inicio ni la serie de ventas. El libro no
+# cambia: la balanza sigue mostrando todo, y los reportes dicen cuánto
+# quitaron («Excluido: $X») para que cuadren contra ella.
+REVENUE_OPERATIONS = (("income", Income), ("receivable", Receivable))
+
+
+def excluded_project_ids(
+    db: Session,
+    organization_id: str,
+    extra: list[str] | None = None,
+    include_flagged: bool = True,
+) -> list[str]:
+    """Proyectos a quitar de los ingresos: los marcados (salvo que se pida verlo
+    todo) más los que el usuario pida. Sólo de esta empresa: un id ajeno no
+    filtra nada."""
+    query = db.query(Project.id).filter(Project.organization_id == organization_id)
+    conditions = []
+    if include_flagged:
+        conditions.append(Project.exclude_from_revenue.is_(True))
+    if extra:
+        conditions.append(Project.id.in_(extra))
+    if not conditions:
+        return []
+    return sorted({project_id for (project_id,) in query.filter(or_(*conditions)).all()})
+
+
+def project_entry_match(project_ids: list[str]):
+    """Condición sobre `JournalEntry`: la póliza viene de un ingreso o una
+    cuenta por cobrar de esos proyectos. Los reversos conservan `source_type` y
+    `source_id`, así que una cancelación sale junto con su original."""
+    if not project_ids:
+        return false()
+    return or_(
+        *(
+            and_(
+                JournalEntry.source_type == source_type,
+                exists(
+                    select(model.id).where(
+                        model.id == JournalEntry.source_id,
+                        model.organization_id == JournalEntry.organization_id,
+                        model.project_id.in_(project_ids),
+                    )
+                ),
+            )
+            for source_type, model in REVENUE_OPERATIONS
+        )
+    )
+
+
+def project_transaction_match(project_ids: list[str]):
+    """Lo mismo sobre `FinancialTransaction`: el movimiento cobra un ingreso o
+    una cuenta por cobrar de esos proyectos."""
+    if not project_ids:
+        return false()
+    return or_(
+        *(
+            and_(
+                FinancialTransaction.source_type == source_type,
+                exists(
+                    select(model.id).where(
+                        model.id == FinancialTransaction.source_id,
+                        model.organization_id == FinancialTransaction.organization_id,
+                        model.project_id.in_(project_ids),
+                    )
+                ),
+            )
+            for source_type, model in REVENUE_OPERATIONS
+        )
+    )

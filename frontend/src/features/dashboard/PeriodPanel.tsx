@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Segmented'
 import { formatDayMonthYear, formatMoney } from '@/lib/format'
-import type { DashboardSummary } from '@/types/api'
+import type { DashboardSummary, DashboardSummaryExclusion } from '@/types/api'
 import { PERIOD_OPTIONS, rangeLabel, rangeProblem, type PeriodKey, type PeriodSelection } from './period'
 import { DateInput } from '@/components/ui/DateInput'
 
@@ -131,6 +131,8 @@ export function PeriodResultsPanel({ summary }: { summary: DashboardSummary }) {
   const previousEmpty = !compare || (Number(summary.previous_revenue) === 0 && Number(summary.previous_expenses) === 0)
   const empty = revenue === 0 && expenses === 0 && previousEmpty
   const started = summary.comparison?.tracking_start ?? null
+  // R3-12: lo que se quitó de ventas por proyectos marcados fuera de ingresos.
+  const excluded = Number((summary as DashboardSummary & Partial<DashboardSummaryExclusion>).excluded_revenue ?? 0)
 
   return (
     <section className="panel p-4" aria-label={`Resultados del periodo ${rangeLabel(period.start, period.end)}`}>
@@ -187,7 +189,12 @@ export function PeriodResultsPanel({ summary }: { summary: DashboardSummary }) {
           </div>
         </div>
       )}
-      <p className="mt-3 text-[11px] text-muted">Ventas y gastos sin IVA, de tu contabilidad. El dinero y los pendientes de arriba son de hoy.</p>
+      <p className="mt-3 text-[11px] text-muted">
+        Ventas y gastos sin IVA, de tu contabilidad. El dinero y los pendientes de arriba son de hoy.
+        {excluded > 0
+          ? ` Las ventas no incluyen ${formatMoney(excluded)} de proyectos que no cuentan como ingreso.`
+          : ''}
+      </p>
     </section>
   )
 }

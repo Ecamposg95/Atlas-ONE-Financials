@@ -13,7 +13,8 @@ from app.models.accounting import Account, DEBIT_NORMAL_TYPES, JournalEntry, Jou
 from app.models.financial_account import FinancialAccount
 from app.models.transaction import INFLOW_TYPES, FinancialTransaction, not_opening_adjustment
 from app.services.accounting.engine import account_type_balance, not_year_close
-from app.services.dimensions import entry_filters, transaction_filters
+from app.models.organization import Organization
+from app.services.dimensions import entry_filters, project_entry_match, transaction_filters
 
 
 def _lines_by_account(
@@ -25,6 +26,7 @@ def _lines_by_account(
     include_closing: bool = False,
     business_unit_id: str | None = None,
     fiscal_entity_id: str | None = None,
+    conditions: list | None = None,
 ) -> list[dict]:
     """Saldo por cuenta de los tipos pedidos. Sin `include_closing` ignora las
     pólizas de cierre anual: el estado de resultados de un año cerrado sigue
@@ -44,6 +46,7 @@ def _lines_by_account(
             JournalEntry.status == "POSTED",
             Account.type.in_(account_types),
             *entry_filters(business_unit_id, fiscal_entity_id),
+            *(conditions or []),
         )
         .group_by(Account.code, Account.name, Account.type)
         .order_by(Account.code)
@@ -73,11 +76,15 @@ def profit_loss(
     end: date_type,
     business_unit_id: str | None = None,
     fiscal_entity_id: str | None = None,
+    exclude_project_ids: list[str] | None = None,
 ) -> dict:
     dims = {"business_unit_id": business_unit_id, "fiscal_entity_id": fiscal_entity_id}
-    revenue_lines = _lines_by_account(db, organization_id, ("REVENUE",), start, end, **dims)
+    ledger_revenue = _lines_by_account(db, organization_id, ("REVENUE",), start, end, **dims)
     expense_lines = _lines_by_account(db, organization_id, ("EXPENSE",), start, end, **dims)
+    excluded_lines = excluded_revenue_lines(db, organization_id, exclude_project_ids or [], start, end, **dims)
+    revenue_lines = _subtract_lines(ledger_revenue, excluded_lines)
     total_revenue = sum((row["amount"] for row in revenue_lines), Decimal("0"))
+    total_excluded = sum((row["amount"] for row in excluded_lines), Decimal("0"))
     total_expenses = sum((row["amount"] for row in expense_lines), Decimal("0"))
     return {
         "start": start,
@@ -87,7 +94,64 @@ def profit_loss(
         "total_revenue": total_revenue,
         "total_expenses": total_expenses,
         "net_profit": total_revenue - total_expenses,
+        # R3-12: lo que se quitó por proyecto. Ingresos + excluido = la balanza.
+        "excluded_project_ids": list(exclude_project_ids or []),
+        "excluded_revenue": excluded_lines,
+        "total_excluded": total_excluded,
     }
+
+
+def excluded_revenue_lines(
+    db: Session,
+    organization_id: str,
+    project_ids: list[str],
+    start: date_type | None,
+    end: date_type | None,
+    business_unit_id: str | None = None,
+    fiscal_entity_id: str | None = None,
+) -> list[dict]:
+    """Ingresos por cuenta que vienen de esos proyectos (ingresos y cuentas por
+    cobrar, con sus reversos). Sin proyectos, nada."""
+    if not project_ids:
+        return []
+    return _lines_by_account(
+        db,
+        organization_id,
+        ("REVENUE",),
+        start,
+        end,
+        business_unit_id=business_unit_id,
+        fiscal_entity_id=fiscal_entity_id,
+        conditions=[project_entry_match(project_ids)],
+    )
+
+
+def excluded_revenue_total(
+    db: Session,
+    organization_id: str,
+    project_ids: list[str],
+    start: date_type | None,
+    end: date_type | None,
+    business_unit_id: str | None = None,
+    fiscal_entity_id: str | None = None,
+) -> Decimal:
+    lines = excluded_revenue_lines(
+        db, organization_id, project_ids, start, end, business_unit_id=business_unit_id, fiscal_entity_id=fiscal_entity_id
+    )
+    return sum((row["amount"] for row in lines), Decimal("0"))
+
+
+def _subtract_lines(lines: list[dict], minus: list[dict]) -> list[dict]:
+    """Resta por cuenta; una cuenta que queda en cero desaparece, como en el libro."""
+    if not minus:
+        return lines
+    removed = {row["code"]: row["amount"] for row in minus}
+    result = []
+    for row in lines:
+        amount = row["amount"] - removed.get(row["code"], Decimal("0"))
+        if amount != 0:
+            result.append({**row, "amount": amount})
+    return result
 
 
 def balance_sheet(
@@ -168,21 +232,34 @@ def cash_flow(
     # entidad no hay forma de repartirlos, así que no se cuentan.
     if business_unit_id:
         opening_query = opening_query.filter(FinancialAccount.business_unit_id == business_unit_id)
-    opening_from_accounts = opening_query.scalar() if not fiscal_entity_id else 0
+    opening_from_accounts = Decimal((opening_query.scalar() if not fiscal_entity_id else 0) or 0)
+    # Los saldos iniciales existen desde la fecha de corte. Un periodo que
+    # empieza antes no los trae al inicio: si el corte cae dentro, entran ese
+    # día (`opening_in_period`); si cae después, no cuentan.
+    organization = db.get(Organization, organization_id)
+    cutoff = organization.opening_date if organization else None
+    opening_at_start = opening_from_accounts
+    opening_in_period = Decimal("0")
+    if cutoff is not None and cutoff > start:
+        opening_at_start = Decimal("0")
+        if cutoff <= end:
+            opening_in_period = opening_from_accounts
     inflows_before, outflows_before = _flows(until=None, since=None)
     # opening = saldos iniciales + neto de movimientos ANTERIORES al periodo
     inflows_pre, outflows_pre = _flows(until=None, since=start)
     net_before_period = (inflows_before - outflows_before) - (inflows_pre - outflows_pre)
-    opening_cash = Decimal(opening_from_accounts or 0) + net_before_period
+    opening_cash = opening_at_start + net_before_period
 
     inflows, outflows = _flows(until=end, since=start)
     return {
         "start": start,
         "end": end,
         "opening_cash": opening_cash,
+        "opening_in_period": opening_in_period,
+        "opening_date": cutoff,
         "inflows": inflows,
         "outflows": outflows,
-        "closing_cash": opening_cash + inflows - outflows,
+        "closing_cash": opening_cash + opening_in_period + inflows - outflows,
     }
 
 

@@ -20,8 +20,10 @@ import type {
   BalanceSheet,
   ComparisonStatus,
   CashFlow,
+  CashFlowOpening,
   NetWorth,
   ProfitLoss,
+  ProfitLossExclusion,
   ReportLine,
   VatReport,
 } from '@/types/api'
@@ -203,6 +205,35 @@ const EXPORT_REPORTS: Partial<Record<Tab, string>> = {
 
 const TAB_KEYS: Tab[] = ['pl', 'balance', 'flow', 'iva', 'cartera', 'patrimonio']
 
+/** R3-12: cuánto se quitó de ingresos por proyectos marcados, para cuadrar
+ *  contra la balanza, y el atajo para verlo todo. */
+function ExcludedRevenueNote({
+  total,
+  includeExcluded,
+  onToggle,
+}: {
+  total: number
+  includeExcluded: boolean
+  onToggle: () => void
+}) {
+  if (!includeExcluded && !Number(total)) return null
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-2 px-3 py-2 text-xs text-muted">
+      {includeExcluded ? (
+        <span>Incluye los proyectos marcados «No cuenta como ingreso».</span>
+      ) : (
+        <span>
+          Excluido: <span className="figures text-ink">{formatMoney(total)}</span> de proyectos que no cuentan
+          como ingreso. Ingresos + excluido = lo que dice la balanza.
+        </span>
+      )}
+      <button type="button" onClick={onToggle} className="font-medium text-accent hover:underline">
+        {includeExcluded ? 'Quitar esos proyectos' : 'Ver con todo'}
+      </button>
+    </div>
+  )
+}
+
 export function ReportsPage() {
   // La pestaña vive en la URL: compartible con el contador y sobrevive a recargar.
   const [searchParams, setSearchParams] = useSearchParams()
@@ -247,18 +278,33 @@ export function ReportsPage() {
   const dims = new URLSearchParams(dimensionParams(dimensions)).toString()
   const withDims = (query: string) => (dims ? `${query}&${dims}` : query)
 
+  // R3-12: por omisión, los proyectos marcados «No cuenta como ingreso» salen
+  // de las ventas. `todos=1` en la URL los devuelve (el estado del libro).
+  const includeExcluded = searchParams.get('todos') === '1'
+  const setIncludeExcluded = (next: boolean) => {
+    const params = new URLSearchParams(searchParams)
+    if (next) params.set('todos', '1')
+    else params.delete('todos')
+    setSearchParams(params, { replace: true })
+  }
+  const withExclusion = (query: string) => withDims(includeExcluded ? `${query}&include_excluded=true` : query)
+
   const profitLossQuery = useQuery({
-    queryKey: ['reports', 'pl', start, end, dims],
+    queryKey: ['reports', 'pl', start, end, dims, includeExcluded],
     queryFn: async () =>
-      (await api.get<ProfitLoss>(withDims(`/reports/profit-loss?start=${start}&end=${end}`))).data,
+      (
+        await api.get<ProfitLoss & ProfitLossExclusion>(
+          withExclusion(`/reports/profit-loss?start=${start}&end=${end}`),
+        )
+      ).data,
     enabled: tab === 'pl',
   })
   const previousProfitLossQuery = useQuery({
-    queryKey: ['reports', 'pl-prev', previousRange.start, previousRange.end, dims],
+    queryKey: ['reports', 'pl-prev', previousRange.start, previousRange.end, dims, includeExcluded],
     queryFn: async () =>
       (
         await api.get<ProfitLoss>(
-          withDims(`/reports/profit-loss?start=${previousRange.start}&end=${previousRange.end}`),
+          withExclusion(`/reports/profit-loss?start=${previousRange.start}&end=${previousRange.end}`),
         )
       ).data,
     enabled: tab === 'pl',
@@ -277,7 +323,8 @@ export function ReportsPage() {
   const flowQuery = useQuery({
     queryKey: ['reports', 'flow', start, end, dims],
     queryFn: async () =>
-      (await api.get<CashFlow>(withDims(`/reports/cash-flow?start=${start}&end=${end}`))).data,
+      (await api.get<CashFlow & CashFlowOpening>(withDims(`/reports/cash-flow?start=${start}&end=${end}`)))
+        .data,
     enabled: tab === 'flow',
   })
   const [agingKind, setAgingKind] = useState<'receivable' | 'payable'>('receivable')
@@ -328,7 +375,12 @@ export function ReportsPage() {
                   // Con la sesión del usuario: el enlace directo respondía 401.
                   downloadFile(
                     `/reports/${EXPORT_REPORTS[tab]}/xlsx`,
-                    { start, end, ...dimensionParams(dimensions) },
+                    {
+                      start,
+                      end,
+                      ...dimensionParams(dimensions),
+                      ...(includeExcluded ? { include_excluded: 'true' } : {}),
+                    },
                     'reporte.xlsx',
                   ).catch(
                     async (err) => toast(await downloadErrorMessage(err), 'neg'),
@@ -436,6 +488,11 @@ export function ReportsPage() {
             previousTotal={comparable ? previousProfitLossQuery.data?.total_revenue : undefined}
             zeroLabel="sin ventas"
           />
+          <ExcludedRevenueNote
+            total={profitLossQuery.data.total_excluded ?? 0}
+            includeExcluded={includeExcluded}
+            onToggle={() => setIncludeExcluded(!includeExcluded)}
+          />
           <ReportSection
             title="Gastos"
             lines={profitLossQuery.data.expenses}
@@ -541,6 +598,19 @@ export function ReportsPage() {
               <span>Dinero al inicio del periodo</span>
               <Money value={flowQuery.data.opening_cash} />
             </div>
+            {flowQuery.data.opening_in_period ? (
+              <div className="flex items-center justify-between py-3">
+                <span>
+                  + Saldos iniciales
+                  <span className="block text-xs text-muted">
+                    Entran el día del corte
+                    {flowQuery.data.opening_date ? ` (${formatDate(flowQuery.data.opening_date)})` : ''}, dentro
+                    del periodo.
+                  </span>
+                </span>
+                <Money value={flowQuery.data.opening_in_period} />
+              </div>
+            ) : null}
             <div className="flex items-center justify-between py-3">
               <span>+ Entradas</span>
               <Money value={flowQuery.data.inflows} tone="pos" />

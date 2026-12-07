@@ -32,7 +32,8 @@ from app.models.transaction import (
     FinancialTransaction,
     not_opening_adjustment,
 )
-from app.services.accounting.coa import CODE_OTHER_EXPENSES, CODE_SALES
+from app.models.accounting import Account
+from app.services.accounting.coa import CODE_OTHER_EXPENSES, CODE_OTHER_INCOME, CODE_SALES, seed_chart_of_accounts
 from app.services.accounting.engine import _quantize
 from app.services.categories import ensure_system_category
 
@@ -40,12 +41,40 @@ from app.services.categories import ensure_system_category
 # nombre porque para el empresario son lo mismo visto de dos lados.
 DIFFERENCE_CATEGORY = "Diferencias de caja"
 SHORTAGE_CATEGORY = (DIFFERENCE_CATEGORY, "EXPENSE", CODE_OTHER_EXPENSES)
-SURPLUS_CATEGORY = (DIFFERENCE_CATEGORY, "INCOME", CODE_SALES)
+# El sobrante no es venta: va a 4300 Otros ingresos (R3-13), no a 4100.
+SURPLUS_CATEGORY = (DIFFERENCE_CATEGORY, "INCOME", CODE_OTHER_INCOME)
 
 # Cortes que cuentan para "uno por caja y día" y para el resumen de hoy.
 LIVE_STATUSES = ("OPEN", "COUNTED", "DELIVERED")
 # Quien entrega no confirma su propia entrega, salvo que administre la empresa.
 SELF_CONFIRM_ROLES = (ROLE_OWNER, ROLE_ADMIN)
+
+
+def surplus_category(db: Session, organization_id: str) -> Category:
+    """Categoría del sobrante, apuntando a 4300 Otros ingresos.
+
+    Una empresa que aún no tiene el 4300 lo recibe aquí (idempotente). Si su
+    categoría quedó en 4100 Ventas (sembrada antes de R3-13), pasa a 4300 hacia
+    adelante; lo ya asentado no se toca. Si la empresa usa el 4300 para otra
+    cosa que no es ingreso, se respeta su cuenta y la categoría no cambia."""
+    other_income = (
+        db.query(Account)
+        .filter(Account.organization_id == organization_id, Account.code == CODE_OTHER_INCOME)
+        .first()
+    )
+    if other_income is None:
+        seed_chart_of_accounts(db, organization_id)
+        other_income = (
+            db.query(Account)
+            .filter(Account.organization_id == organization_id, Account.code == CODE_OTHER_INCOME)
+            .first()
+        )
+    usable = other_income is not None and other_income.type == "REVENUE" and other_income.active
+    name, kind, _code = SURPLUS_CATEGORY
+    category = ensure_system_category(db, organization_id, name, kind, CODE_OTHER_INCOME if usable else CODE_SALES)
+    if usable and category.account_code == CODE_SALES:
+        category.account_code = CODE_OTHER_INCOME
+    return category
 
 
 class CashCutConflictError(ValueError):
@@ -234,7 +263,7 @@ def _record_adjustment(
         )
         source_type = "expense"
     else:
-        category = ensure_system_category(db, organization_id, *SURPLUS_CATEGORY)
+        category = surplus_category(db, organization_id)
         operation = create_income(
             db,
             organization_id,

@@ -17,7 +17,7 @@ import { PageHeader } from '@/components/ui/PageHeader'
 import { Card, Table, TableSkeleton } from '@/components/ui/Table'
 import { formatMoney } from '@/lib/format'
 import { useContacts } from '@/lib/hooks'
-import type { ProjectRow, ProjectsResponse, ProjectUsage } from '@/types/api'
+import type { ProjectRevenueFlag, ProjectRow, ProjectsResponse, ProjectUsage } from '@/types/api'
 import { usePermissions } from '@/lib/permissions'
 import { toast } from '@/stores/toastStore'
 
@@ -30,10 +30,12 @@ const EMPTY_FORM = {
   end_date: '',
   status: 'ACTIVE',
   aliases: '',
+  exclude_from_revenue: false,
 }
 
-/** Otros nombres con que el proyecto aparece en los archivos que se importan (R3-06). */
-type ProjectWithAliases = ProjectRow & { aliases?: string[] }
+/** Otros nombres con que el proyecto aparece en los archivos que se importan
+ *  (R3-06) y si cuenta como ingreso en los reportes (R3-12). */
+type ProjectWithAliases = ProjectRow & ProjectRevenueFlag & { aliases?: string[] }
 
 /** "Remo Norte, RN" → ["Remo Norte", "RN"]. */
 function splitAliases(text: string): string[] {
@@ -53,6 +55,7 @@ function formFrom(project: ProjectRow) {
     end_date: project.end_date ?? '',
     status: project.status,
     aliases: ((project as ProjectWithAliases).aliases ?? []).join(', '),
+    exclude_from_revenue: Boolean((project as ProjectWithAliases).exclude_from_revenue),
   }
 }
 
@@ -94,6 +97,7 @@ export function ProjectsPage() {
       if (form.start_date) payload.start_date = form.start_date
       if (form.end_date) payload.end_date = form.end_date
       if (form.aliases.trim()) payload.aliases = splitAliases(form.aliases)
+      if (form.exclude_from_revenue) payload.exclude_from_revenue = true
       await api.post('/projects', payload)
     },
     onSuccess: () => {
@@ -115,7 +119,8 @@ export function ProjectsPage() {
         const before = original[key]
         const same = key === 'budget' ? Number(value || 0) === Number(before || 0) : value === before
         if (same) continue
-        payload[key] = key === 'aliases' ? splitAliases(value) : value === '' ? null : value
+        if (typeof value === 'boolean') payload[key] = value
+        else payload[key] = key === 'aliases' ? splitAliases(value) : value === '' ? null : value
       }
       if (Object.keys(payload).length > 0) await api.patch(`/projects/${editing.id}`, payload)
     },
@@ -223,6 +228,9 @@ export function ProjectsPage() {
                       {project.name}
                       {project.status === 'CLOSED' ? (
                         <span className="ml-2 text-xs font-normal text-muted">cerrado</span>
+                      ) : null}
+                      {(project as ProjectWithAliases).exclude_from_revenue ? (
+                        <span className="ml-2 text-xs font-normal text-muted">fuera de ingresos</span>
                       ) : null}
                     </div>
                     {project.budget ? (
@@ -362,6 +370,21 @@ export function ProjectsPage() {
             value={form.aliases}
             onChange={(event) => setForm({ ...form, aliases: event.target.value })}
           />
+          <label className="flex cursor-pointer items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-accent"
+              checked={form.exclude_from_revenue}
+              onChange={(event) => setForm({ ...form, exclude_from_revenue: event.target.checked })}
+            />
+            <span>
+              No cuenta como ingreso
+              <span className="block text-xs text-muted">
+                Para dinero de paso, como depósitos de nómina. Sus cobros no suman a las ventas del
+                estado de resultados ni de Inicio; la balanza sigue mostrando todo.
+              </span>
+            </span>
+          </label>
           {editing ? (
             <SelectInput
               label="Estado"
