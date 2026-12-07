@@ -1,0 +1,12 @@
+{
+  "fecha": "2026-12-08",
+  "titulo": "Concilia traspasos y depósitos de NetPay sin salir del estado de cuenta",
+  "modulo": "Conciliación bancaria",
+  "cambios": [
+    "Si un renglón del banco es dinero entre tus cuentas (un depósito de caja, un retiro para el fondo), usa «Crear traspaso»: se registra con la fecha y el importe del banco y queda conciliado.",
+    "Si el depósito es una liquidación de NetPay u otro procesador, usa «Liquidación»: te sugerimos la comisión con la tasa del procesador, la confirmas y se registra el neto en el banco y la comisión como gasto. Las ventas con tarjeta no se duplican.",
+    "Antes de registrar ves una vista previa de qué cuenta sale, a cuál entra y cuánto.",
+    "En «Buscar» puedes marcar «Sólo traspasos» para ver únicamente los traspasos libres.",
+    "«Deshacer» en un renglón que creó un traspaso o una liquidación la revierte con una póliza espejo, en su fecha original (o con la de hoy si ese mes ya está cerrado)."
+  ]
+}

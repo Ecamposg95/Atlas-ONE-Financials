@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api, errorMessage } from '@/api/client'
@@ -15,6 +15,8 @@ import { formatDate, formatMoney } from '@/lib/format'
 import { useAccounts } from '@/lib/hooks'
 import type {
   BankLine,
+  BankSettlementPreview,
+  FinancialAccount,
   BankPreviewRow,
   BankStatement,
   BankStatementDetail,
@@ -456,8 +458,12 @@ function StatementView({
   const [filter, setFilter] = useState<'ALL' | 'PENDING' | 'DIFF'>('ALL')
   const [picking, setPicking] = useState<BankLine | null>(null)
   const [ignoring, setIgnoring] = useState<BankLine | null>(null)
+  const [transferring, setTransferring] = useState<BankLine | null>(null)
+  const [settling, setSettling] = useState<BankLine | null>(null)
+  const [undoing, setUndoing] = useState<BankLine | null>(null)
   const [balance, setBalance] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(initialNotice ?? null)
+  const { data: accounts } = useAccounts()
 
   const { data, isLoading } = useQuery({
     queryKey: ['bank-statements', 'detail', id],
@@ -518,6 +524,10 @@ function StatementView({
   const { statement, summary, lines } = data
   const open = statement.status === 'OPEN'
   const editable = open && canWrite
+  const statementAccount = (accounts ?? []).find((a) => a.id === statement.financial_account_id)
+  const others = (accounts ?? []).filter((a) => a.active && a.id !== statement.financial_account_id)
+  const processors = others.filter((a) => a.type === 'PROCESSOR')
+  const canSettle = canAdmin && statementAccount?.type === 'BANK' && processors.length > 0
   const shown = lines.filter((line) =>
     filter === 'PENDING'
       ? line.status === 'PENDING'
@@ -690,6 +700,11 @@ function StatementView({
                 <td className="px-4 py-3 text-sm">
                   {line.status === 'MATCHED' ? (
                     <>
+                      {line.resolution === 'TRANSFER' || line.resolution === 'SETTLEMENT' ? (
+                        <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+                          {line.resolution === 'TRANSFER' ? 'Traspaso creado aquí' : 'Liquidación creada aquí'}
+                        </div>
+                      ) : null}
                       {line.matches.map((t) => (
                         <TransactionLine key={t.id} transaction={t} />
                       ))}
@@ -732,6 +747,26 @@ function StatementView({
                       <Button variant="secondary" className="!px-2.5 !py-1 text-xs" onClick={() => setPicking(line)}>
                         Buscar
                       </Button>
+                      {others.length > 0 ? (
+                        <Button
+                          variant="secondary"
+                          className="!px-2.5 !py-1 text-xs"
+                          disabled={busy}
+                          onClick={() => setTransferring(line)}
+                        >
+                          Crear traspaso
+                        </Button>
+                      ) : null}
+                      {canSettle && Number(line.amount) > 0 ? (
+                        <Button
+                          variant="secondary"
+                          className="!px-2.5 !py-1 text-xs"
+                          disabled={busy}
+                          onClick={() => setSettling(line)}
+                        >
+                          Liquidación
+                        </Button>
+                      ) : null}
                       <Button variant="ghost" className="!px-2.5 !py-1 text-xs" onClick={() => setIgnoring(line)}>
                         No corresponde
                       </Button>
@@ -740,8 +775,17 @@ function StatementView({
                     <Button
                       variant="ghost"
                       className="!px-2.5 !py-1 text-xs"
-                      disabled={busy}
-                      onClick={() => action.mutate({ path: `/lines/${line.id}/reset` })}
+                      disabled={busy || (line.resolution === 'SETTLEMENT' && !canAdmin)}
+                      title={
+                        line.resolution === 'SETTLEMENT' && !canAdmin
+                          ? 'Sólo el dueño o un administrador deshace una liquidación'
+                          : undefined
+                      }
+                      onClick={() =>
+                        line.resolution === 'TRANSFER' || line.resolution === 'SETTLEMENT'
+                          ? setUndoing(line)
+                          : action.mutate({ path: `/lines/${line.id}/reset` })
+                      }
                     >
                       Deshacer
                     </Button>
@@ -818,6 +862,45 @@ function StatementView({
         />
       ) : null}
 
+      {transferring && statementAccount ? (
+        <TransferModal
+          line={transferring}
+          account={statementAccount}
+          others={others}
+          busy={action.isPending}
+          onClose={() => setTransferring(null)}
+          onConfirm={(body) => {
+            action.mutate({ path: `/lines/${transferring.id}/transfer`, body })
+            setTransferring(null)
+          }}
+        />
+      ) : null}
+
+      {settling ? (
+        <SettlementModal
+          statementId={id}
+          line={settling}
+          processors={processors}
+          busy={action.isPending}
+          onClose={() => setSettling(null)}
+          onConfirm={(body) => {
+            action.mutate({ path: `/lines/${settling.id}/settlement`, body })
+            setSettling(null)
+          }}
+        />
+      ) : null}
+
+      {undoing ? (
+        <UndoModal
+          line={undoing}
+          onClose={() => setUndoing(null)}
+          onConfirm={(reversalDate) => {
+            action.mutate({ path: `/lines/${undoing.id}/reset`, body: { reversal_date: reversalDate } })
+            setUndoing(null)
+          }}
+        />
+      ) : null}
+
       {balance !== null ? (
         <Modal title="Saldo final" open onClose={() => setBalance(null)}>
           <h2 className="font-display text-lg font-semibold tracking-tight">Saldo final del estado de cuenta</h2>
@@ -868,13 +951,14 @@ function PickModal({
   onConfirm: (ids: string[]) => void
 }) {
   const [search, setSearch] = useState('')
+  const [onlyTransfers, setOnlyTransfers] = useState(false)
   const [chosen, setChosen] = useState<Record<string, number>>({})
   const { data, isLoading } = useQuery({
-    queryKey: ['bank-statements', 'candidates', statementId, line.id, search],
+    queryKey: ['bank-statements', 'candidates', statementId, line.id, search, onlyTransfers],
     queryFn: async () =>
       (
         await api.get<BankTransactionBrief[]>(`/bank-statements/${statementId}/lines/${line.id}/candidates`, {
-          params: { search: search || undefined },
+          params: { search: search || undefined, kind: onlyTransfers ? 'transfers' : undefined },
         })
       ).data,
   })
@@ -895,6 +979,10 @@ function PickModal({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
+        <label className="mt-2 flex items-center gap-2 text-sm text-ink-soft">
+          <input type="checkbox" checked={onlyTransfers} onChange={(e) => setOnlyTransfers(e.target.checked)} />
+          Sólo traspasos
+        </label>
       </div>
       <div className="mt-3 max-h-72 overflow-auto rounded border border-border">
         {isLoading ? (
@@ -951,6 +1039,253 @@ function PickModal({
             {difference === 0 || ids.length === 0 ? 'Conciliar' : 'Conciliar con diferencia'}
           </Button>
         </div>
+      </div>
+    </Modal>
+  )
+}
+
+function PreviewRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 py-1.5">
+      <span className="text-muted">{label}</span>
+      <span className="text-right">{children}</span>
+    </div>
+  )
+}
+
+function TransferModal({
+  line,
+  account,
+  others,
+  busy,
+  onClose,
+  onConfirm,
+}: {
+  line: BankLine
+  account: FinancialAccount
+  others: FinancialAccount[]
+  busy: boolean
+  onClose: () => void
+  onConfirm: (body: { counterpart_account_id: string; description?: string }) => void
+}) {
+  const [counterpart, setCounterpart] = useState('')
+  const [description, setDescription] = useState('')
+  const deposit = Number(line.amount) > 0
+  const other = others.find((a) => a.id === counterpart)
+  const origin = deposit ? other?.name : account.name
+  const destination = deposit ? account.name : other?.name
+
+  return (
+    <Modal title="Crear traspaso" open onClose={onClose}>
+      <h2 className="font-display text-lg font-semibold tracking-tight">Crear traspaso desde el banco</h2>
+      <p className="mt-1 text-sm text-muted">
+        {formatDate(line.date)} · {line.description} · <span className="figures">{formatMoney(line.amount)}</span>. Úsalo
+        cuando el renglón es dinero entre tus propias cuentas y todavía no está registrado.
+      </p>
+      <div className="mt-4 space-y-3">
+        <SelectInput
+          label={deposit ? '¿De qué cuenta vino?' : '¿A qué cuenta fue?'}
+          required
+          placeholder="Elige la otra cuenta"
+          options={others.map((a) => ({ value: a.id, label: a.name }))}
+          value={counterpart}
+          onChange={(e) => setCounterpart(e.target.value)}
+        />
+        <TextInput
+          label="Concepto (opcional)"
+          value={description}
+          maxLength={500}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder={other ? `Traspaso de ${origin} a ${destination}` : undefined}
+        />
+      </div>
+      {other ? (
+        <div className="mt-4 rounded border border-border px-3 py-2 text-sm">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">Vista previa</div>
+          <PreviewRow label="Sale de">{origin}</PreviewRow>
+          <PreviewRow label="Entra a">{destination}</PreviewRow>
+          <PreviewRow label="Fecha">{formatDate(line.date)}</PreviewRow>
+          <PreviewRow label="Importe">
+            <span className="figures">{formatMoney(Math.abs(Number(line.amount)))}</span>
+          </PreviewRow>
+          <p className="mt-1 text-xs text-muted">
+            Se registra el traspaso con su póliza y queda conciliado con este renglón. Deshacerlo lo revierte con una
+            póliza espejo.
+          </p>
+        </div>
+      ) : null}
+      <div className="mt-6 flex justify-end gap-2">
+        <Button variant="ghost" onClick={onClose}>
+          Cancelar
+        </Button>
+        <Button
+          disabled={!counterpart || busy}
+          onClick={() => onConfirm({ counterpart_account_id: counterpart, description: description.trim() || undefined })}
+        >
+          Crear y conciliar
+        </Button>
+      </div>
+    </Modal>
+  )
+}
+
+function SettlementModal({
+  statementId,
+  line,
+  processors,
+  busy,
+  onClose,
+  onConfirm,
+}: {
+  statementId: string
+  line: BankLine
+  processors: FinancialAccount[]
+  busy: boolean
+  onClose: () => void
+  onConfirm: (body: { processor_account_id: string; fee_amount: string; reference?: string }) => void
+}) {
+  const [processorId, setProcessorId] = useState(processors.length === 1 ? processors[0].id : '')
+  const [fee, setFee] = useState<string | null>(null)
+  const { data: preview, isLoading, error } = useQuery({
+    queryKey: ['bank-statements', 'settlement-preview', statementId, line.id, processorId],
+    enabled: Boolean(processorId),
+    queryFn: async () =>
+      (
+        await api.get<BankSettlementPreview>(
+          `/bank-statements/${statementId}/lines/${line.id}/settlement-preview`,
+          { params: { processor_account_id: processorId } },
+        )
+      ).data,
+  })
+  const feeValue = fee ?? preview?.suggested_fee ?? '0'
+  const feeNumber = Number(feeValue)
+  const validFee = feeValue.trim() !== '' && Number.isFinite(feeNumber) && feeNumber >= 0
+  const net = Number(line.amount)
+  const gross = Math.round((net + (validFee ? feeNumber : 0)) * 100) / 100
+  const available = Number(preview?.available ?? 0)
+  const enough = gross <= available
+
+  return (
+    <Modal title="Liquidación de procesador" open onClose={onClose}>
+      <h2 className="font-display text-lg font-semibold tracking-tight">Este depósito es una liquidación</h2>
+      <p className="mt-1 text-sm text-muted">
+        {formatDate(line.date)} · {line.description} · <span className="figures">{formatMoney(line.amount)}</span>. El
+        banco recibió el neto; el procesador cobró además su comisión. Las ventas ya están en el procesador: no se
+        duplican.
+      </p>
+      <div className="mt-4 space-y-3">
+        <SelectInput
+          label="Procesador"
+          required
+          placeholder="Elige el procesador"
+          options={processors.map((a) => ({ value: a.id, label: a.name }))}
+          value={processorId}
+          onChange={(e) => {
+            setProcessorId(e.target.value)
+            setFee(null)
+          }}
+        />
+        {preview ? (
+          <TextInput
+            label="Comisión"
+            inputMode="decimal"
+            value={feeValue}
+            onChange={(e) => setFee(e.target.value)}
+            hint={
+              preview.fee_rate
+                ? `Sugerida con la comisión del procesador (${(Number(preview.fee_rate) * 100).toFixed(2)} % sobre el bruto). Corrígela con el reporte del procesador.`
+                : 'El procesador no tiene comisión configurada: captúrala del reporte.'
+            }
+          />
+        ) : null}
+      </div>
+      {isLoading && processorId ? <div className="mt-4 h-24 animate-pulse rounded bg-surface-2" /> : null}
+      {error ? <p className="mt-4 text-sm text-neg">{errorMessage(error)}</p> : null}
+      {preview ? (
+        <div className="mt-4 rounded border border-border px-3 py-2 text-sm">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">Vista previa</div>
+          <PreviewRow label="Bruto que sale de">
+            {preview.processor_name} · <span className="figures">{formatMoney(gross)}</span>
+          </PreviewRow>
+          <PreviewRow label="Neto que entra a">
+            {preview.bank_name} · <span className="figures">{formatMoney(preview.net_amount)}</span>
+          </PreviewRow>
+          <PreviewRow label="Comisión (gasto)">
+            <span className="figures">{formatMoney(validFee ? feeNumber : 0)}</span>
+          </PreviewRow>
+          <PreviewRow label="Por liquidar en el procesador">
+            <span className="figures">{formatMoney(preview.available)}</span>
+          </PreviewRow>
+          {!enough ? (
+            <p className="mt-1 text-xs font-medium text-neg">
+              El bruto es mayor que lo pendiente de liquidar en {preview.processor_name}. Revisa que las ventas con
+              tarjeta de esos días estén registradas.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      <div className="mt-6 flex justify-end gap-2">
+        <Button variant="ghost" onClick={onClose}>
+          Cancelar
+        </Button>
+        <Button
+          disabled={!preview || !validFee || !enough || busy}
+          onClick={() =>
+            onConfirm({
+              processor_account_id: processorId,
+              fee_amount: feeNumber.toFixed(2),
+              reference: line.reference ?? undefined,
+            })
+          }
+        >
+          Registrar y conciliar
+        </Button>
+      </div>
+    </Modal>
+  )
+}
+
+function UndoModal({
+  line,
+  onClose,
+  onConfirm,
+}: {
+  line: BankLine
+  onClose: () => void
+  onConfirm: (reversalDate: 'original' | 'today') => void
+}) {
+  const [when, setWhen] = useState<'original' | 'today'>('original')
+  const what = line.resolution === 'SETTLEMENT' ? 'la liquidación' : 'el traspaso'
+  return (
+    <Modal title="Deshacer" open onClose={onClose}>
+      <h2 className="font-display text-lg font-semibold tracking-tight">Deshacer {what}</h2>
+      <p className="mt-1 text-sm text-muted">
+        Este renglón creó {what}. Al deshacerlo se revierte con una póliza espejo (nada se borra) y el renglón vuelve a
+        pendiente.
+      </p>
+      <div className="mt-4 space-y-2 text-sm">
+        <label className="flex items-start gap-2">
+          <input type="radio" checked={when === 'original'} onChange={() => setWhen('original')} className="mt-1" />
+          <span>
+            En su fecha original ({formatDate(line.date)})
+            <span className="block text-xs text-muted">Recomendado. El mes debe estar abierto.</span>
+          </span>
+        </label>
+        <label className="flex items-start gap-2">
+          <input type="radio" checked={when === 'today'} onChange={() => setWhen('today')} className="mt-1" />
+          <span>
+            Con fecha de hoy
+            <span className="block text-xs text-muted">Si el mes de la operación ya está cerrado.</span>
+          </span>
+        </label>
+      </div>
+      <div className="mt-6 flex justify-end gap-2">
+        <Button variant="ghost" onClick={onClose}>
+          Cancelar
+        </Button>
+        <Button variant="danger" onClick={() => onConfirm(when)}>
+          Deshacer
+        </Button>
       </div>
     </Modal>
   )

@@ -1,6 +1,7 @@
 from datetime import date as date_type
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -32,6 +33,10 @@ class LineRead(BaseModel):
     status: str
     difference: Decimal | None = None
     note: str | None = None
+    # MATCH | TRANSFER | SETTLEMENT (R3-14): ligado a lo que existía o creado desde el renglón.
+    resolution: str | None = None
+    source_type: str | None = None
+    source_id: str | None = None
     matches: list[TransactionBrief] = []
     suggestions: list[Suggestion] = []
 
@@ -99,6 +104,39 @@ class IgnoreRequest(BaseModel):
 
 class CloseRequest(BaseModel):
     closing_balance: Decimal | None = Field(default=None, allow_inf_nan=False, max_digits=14, decimal_places=2)
+
+
+class ResetRequest(BaseModel):
+    # Si el renglón creó un traspaso o una liquidación: el reverso va en su
+    # fecha original (su mes debe estar abierto) o con la fecha de hoy.
+    reversal_date: Literal["original", "today"] = "original"
+
+
+class TransferFromLineRequest(BaseModel):
+    counterpart_account_id: str = Field(min_length=1, max_length=36)
+    description: str | None = Field(default=None, max_length=500)
+
+
+class SettlementFromLineRequest(BaseModel):
+    processor_account_id: str = Field(min_length=1, max_length=36)
+    fee_amount: Decimal = Field(ge=0, allow_inf_nan=False, max_digits=14, decimal_places=2)
+    reference: str | None = Field(default=None, max_length=100)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class SettlementPreview(BaseModel):
+    processor_account_id: str
+    processor_name: str
+    bank_account_id: str
+    bank_name: str
+    date: date_type
+    reference: str | None = None
+    net_amount: Decimal
+    fee_rate: Decimal | None = None
+    suggested_fee: Decimal
+    gross_amount: Decimal
+    available: Decimal
+    enough: bool
 
 
 class BalanceRequest(BaseModel):
