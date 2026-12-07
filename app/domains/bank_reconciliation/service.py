@@ -1,9 +1,22 @@
 """Conciliación bancaria: el estado de cuenta contra los movimientos registrados.
 
-Conciliar no mueve dinero ni escribe al libro. Un renglón del banco se liga
-con uno o varios movimientos que ya existen; lo que el banco trae y los libros
-no, se registra por los módulos de siempre y luego se liga. El sistema propone
-coincidencias, pero ninguna cuenta hasta que una persona la confirma.
+Ligar no mueve dinero: un renglón del banco se liga con uno o varios
+movimientos que ya existen. El sistema propone coincidencias, pero ninguna
+cuenta hasta que una persona la confirma.
+
+Desde R3-14 la conciliación SÍ escribe al libro en dos casos, siempre por los
+servicios de siempre y en una sola transacción con la liga:
+
+- «Crear traspaso»: el renglón es dinero entre cuentas propias
+  (`create_transfer`); el movimiento de esta cuenta queda ligado.
+- «Liquidación de procesador» (NetPay neto): el depósito es el neto; la
+  persona confirma la comisión (sugerida con `fee_rate`) y se registra la
+  liquidación (`create_settlement`): traspaso procesador → banco por el neto y
+  gasto de comisión. Las ventas siguen en el procesador; no se duplican.
+
+El renglón guarda qué creó (`resolution`, `source_type`, `source_id`).
+Deshacerlo revierte esa operación con pólizas espejo (invariante 17), por
+omisión en su fecha original; nunca se borra ni se edita.
 """
 
 from __future__ import annotations
@@ -17,9 +30,17 @@ from decimal import Decimal
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.domains.expenses.service import cancel_expense
+from app.domains.financial_accounts.settlements import create_settlement, get_processor
+from app.domains.periods.service import assert_month_open
+from app.domains.transactions.service import TRANSFER_SOURCE, create_transfer, reverse_transfer
 from app.models.bank_reconciliation import BankMatch, BankStatement, BankStatementLine
+from app.models.expense import Expense
 from app.models.financial_account import ASSET_ACCOUNT_TYPES, FinancialAccount
+from app.models.settlement import ProcessorSettlement
 from app.models.transaction import INFLOW_TYPES, FinancialTransaction
+from app.services.change_log import record_change
+from app.services.operation_dates import company_today
 from app.services.imports.tabular import TabularFormatError, read_table
 from app.services.imports.values import clean_text, parse_date, parse_money
 from app.services.reversals import reversed_movement_ids
@@ -518,22 +539,263 @@ def match_line(
             )
         )
     line.status = "MATCHED"
+    line.resolution = "MATCH"
     line.difference = _q(Decimal(line.amount) - sum((signed(t) for t in transactions), ZERO))
     line.resolved_by = user_id
     line.resolved_at = datetime.now(timezone.utc)
     return line
 
 
-def reset_line(db: Session, statement: BankStatement, line_id: str) -> BankStatementLine:
-    """Deshace la coincidencia o el "no corresponde": el renglón vuelve a pendiente."""
+def reset_line(
+    db: Session,
+    statement: BankStatement,
+    line_id: str,
+    user_id: str | None = None,
+    on_original_date: bool = True,
+) -> BankStatementLine:
+    """Deshace la coincidencia o el "no corresponde": el renglón vuelve a pendiente.
+
+    Si el renglón creó un traspaso o una liquidación, esa operación se revierte
+    con pólizas espejo: en su fecha original (su mes debe estar abierto) o, con
+    `on_original_date=False`, con la fecha de hoy de la empresa."""
     _open(statement)
     line = _line(db, statement, line_id)
+    if line.status == "MATCHED" and line.resolution in ("TRANSFER", "SETTLEMENT") and line.source_id:
+        _undo_created(db, statement, line, user_id, on_original_date)
     db.query(BankMatch).filter(BankMatch.line_id == line.id).delete(synchronize_session=False)
     line.status = "PENDING"
+    line.resolution = None
+    line.source_type = None
+    line.source_id = None
     line.difference = None
     line.note = None
     line.resolved_by = None
     line.resolved_at = None
+    return line
+
+
+def _transfer_reversed(db: Session, org_id: str, group_id: str) -> bool:
+    return (
+        db.query(FinancialTransaction.id)
+        .filter(
+            FinancialTransaction.organization_id == org_id,
+            FinancialTransaction.source_type == f"{TRANSFER_SOURCE}_reversal",
+            FinancialTransaction.source_id == group_id,
+        )
+        .first()
+        is not None
+    )
+
+
+def _undo_created(
+    db: Session, statement: BankStatement, line: BankStatementLine, user_id: str | None, on_original_date: bool
+) -> None:
+    """Revierte lo que el renglón creó. Lo que alguien ya revirtió por otro lado
+    (cancelar la liquidación o el traspaso) no se revierte dos veces."""
+    org_id = statement.organization_id
+    label = f"Reverso desde conciliación: {line.description}"[:500]
+    when = None if on_original_date else company_today(db, org_id)
+    if on_original_date:
+        assert_month_open(db, org_id, line.date, "revertir en la fecha original, o revierte con fecha de hoy")
+    if line.resolution == "TRANSFER":
+        if _transfer_reversed(db, org_id, line.source_id):
+            return
+        reverse_transfer(db, org_id, line.source_id, description=label, date=when, user_id=user_id)
+        record_change(
+            db,
+            org_id,
+            None,
+            "CANCEL",
+            user_id,
+            entity_type="transfer",
+            entity_id=line.source_id,
+            reason="Se deshizo el renglón de la conciliación que lo creó.",
+        )
+        return
+    settlement = (
+        db.query(ProcessorSettlement)
+        .filter(ProcessorSettlement.id == line.source_id, ProcessorSettlement.organization_id == org_id)
+        .first()
+    )
+    if settlement is None or settlement.status == "CANCELLED":
+        return
+    # Mismo efecto que `cancel_settlement`, pero con la fecha elegida: aquél
+    # siempre fecha el reverso hoy.
+    if not _transfer_reversed(db, org_id, settlement.transfer_group_id):
+        reverse_transfer(db, org_id, settlement.transfer_group_id, description=label, date=when, user_id=user_id)
+    if settlement.expense_id:
+        expense = db.get(Expense, settlement.expense_id)
+        if expense is not None and expense.organization_id == org_id and expense.status != "CANCELLED":
+            cancel_expense(
+                db,
+                expense,
+                user_id,
+                "Liquidación deshecha desde la conciliación",
+                commit=False,
+                reversal_date=when,
+                on_original_date=on_original_date,
+            )
+    settlement.status = "CANCELLED"
+    settlement.cancelled_at = datetime.now(timezone.utc)
+    settlement.cancelled_by = user_id
+    db.flush()
+
+
+def _pending_line(db: Session, statement: BankStatement, line_id: str) -> BankStatementLine:
+    _open(statement)
+    line = _line(db, statement, line_id)
+    if line.status != "PENDING":
+        raise ReconciliationConflictError("Ese renglón ya está resuelto. Deshazlo antes de volver a resolverlo.")
+    return line
+
+
+def _created_movement(db: Session, org_id: str, group_id: str, account_id: str) -> FinancialTransaction:
+    return (
+        db.query(FinancialTransaction)
+        .filter(
+            FinancialTransaction.organization_id == org_id,
+            FinancialTransaction.source_type == TRANSFER_SOURCE,
+            FinancialTransaction.source_id == group_id,
+            FinancialTransaction.financial_account_id == account_id,
+        )
+        .one()
+    )
+
+
+def transfer_from_line(
+    db: Session,
+    statement: BankStatement,
+    line_id: str,
+    counterpart_account_id: str,
+    description: str | None,
+    user_id: str | None,
+) -> BankStatementLine:
+    """El renglón es dinero entre cuentas propias: crea el traspaso (un depósito
+    entra desde la otra cuenta; un retiro sale hacia ella) con la fecha y el
+    importe del banco, y lo liga al renglón. No hace commit."""
+    line = _pending_line(db, statement, line_id)
+    org_id = statement.organization_id
+    if counterpart_account_id == statement.financial_account_id:
+        raise ValueError("Elige la otra cuenta del traspaso, no la del estado de cuenta.")
+    assert_month_open(db, org_id, line.date, "registrar el traspaso")
+    amount = Decimal(line.amount)
+    if amount > 0:
+        origin, destination = counterpart_account_id, statement.financial_account_id
+    else:
+        origin, destination = statement.financial_account_id, counterpart_account_id
+    transfer = create_transfer(
+        db,
+        org_id,
+        from_account_id=origin,
+        to_account_id=destination,
+        amount=abs(amount),
+        date=line.date,
+        description=clean_text(description or "")[:500] or None,
+        user_id=user_id,
+    )
+    record_change(
+        db,
+        org_id,
+        None,
+        "CREATE",
+        user_id,
+        entity_type="transfer",
+        entity_id=transfer.group_id,
+        after={
+            "amount": abs(amount),
+            "date": line.date,
+            "description": transfer.outgoing.description,
+            "from_account_id": origin,
+            "to_account_id": destination,
+        },
+        reason="Creado desde un renglón de la conciliación bancaria.",
+    )
+    db.flush()
+    mine = transfer.incoming if amount > 0 else transfer.outgoing
+    match_line(db, statement, line.id, [mine.id], user_id)
+    line.resolution = "TRANSFER"
+    line.source_type = TRANSFER_SOURCE
+    line.source_id = transfer.group_id
+    return line
+
+
+def suggested_fee(net: Decimal, rate: Decimal | None) -> Decimal:
+    """La comisión que corresponde a un neto: el procesador cobra `rate` sobre
+    el bruto, así que bruto = neto / (1 − rate) y comisión = bruto − neto."""
+    rate = Decimal(rate or 0)
+    if rate <= 0 or rate >= 1:
+        return ZERO
+    return _q(net * rate / (1 - rate))
+
+
+def _settlement_target(db: Session, statement: BankStatement, line: BankStatementLine, processor_id: str):
+    account = db.get(FinancialAccount, statement.financial_account_id)
+    if account.type != "BANK":
+        raise ValueError("Una liquidación de procesador se registra desde el estado de cuenta del banco.")
+    if Decimal(line.amount) <= 0:
+        raise ValueError("Una liquidación es un depósito: este renglón es un retiro.")
+    return account, get_processor(db, statement.organization_id, processor_id)
+
+
+def settlement_preview(db: Session, statement: BankStatement, line_id: str, processor_id: str) -> dict:
+    """Lo que se registraría: neto del banco, comisión sugerida y bruto. No guarda nada."""
+    line = _line(db, statement, line_id)
+    bank, processor = _settlement_target(db, statement, line, processor_id)
+    net = _q(line.amount)
+    fee = suggested_fee(net, processor.fee_rate)
+    gross = net + fee
+    available = _q(processor.current_balance)
+    return {
+        "processor_account_id": processor.id,
+        "processor_name": processor.name,
+        "bank_account_id": bank.id,
+        "bank_name": bank.name,
+        "date": line.date,
+        "reference": line.reference,
+        "net_amount": net,
+        "fee_rate": processor.fee_rate,
+        "suggested_fee": fee,
+        "gross_amount": gross,
+        "available": available,
+        "enough": gross <= available,
+    }
+
+
+def settlement_from_line(
+    db: Session,
+    statement: BankStatement,
+    line_id: str,
+    processor_id: str,
+    fee_amount: Decimal,
+    reference: str | None,
+    notes: str | None,
+    user_id: str,
+) -> BankStatementLine:
+    """El depósito es la liquidación neta de un procesador: registra la
+    liquidación (bruto = neto + comisión confirmada por la persona) y liga al
+    renglón el traspaso que llegó al banco. No hace commit."""
+    line = _pending_line(db, statement, line_id)
+    bank, processor = _settlement_target(db, statement, line, processor_id)
+    assert_month_open(db, statement.organization_id, line.date, "registrar la liquidación")
+    net = _q(line.amount)
+    fee = _q(fee_amount)
+    settlement = create_settlement(
+        db,
+        statement.organization_id,
+        processor,
+        date=line.date,
+        gross_amount=net + fee,
+        fee_amount=fee,
+        bank_account_id=bank.id,
+        reference=reference if reference is not None else line.reference,
+        notes=notes,
+        user_id=user_id,
+    )
+    incoming = _created_movement(db, statement.organization_id, settlement.transfer_group_id, bank.id)
+    match_line(db, statement, line.id, [incoming.id], user_id)
+    line.resolution = "SETTLEMENT"
+    line.source_type = "settlement"
+    line.source_id = settlement.id
     return line
 
 
@@ -787,12 +1049,15 @@ def cancel_statement(db: Session, statement: BankStatement, user_id: str | None)
 
 
 def candidates(
-    db: Session, statement: BankStatement, line_id: str, search: str | None
+    db: Session, statement: BankStatement, line_id: str, search: str | None, kind: str | None = None
 ) -> list[FinancialTransaction]:
-    """Movimientos libres cerca del renglón, para ligar a mano."""
+    """Movimientos libres cerca del renglón, para ligar a mano. `kind="transfers"`
+    deja sólo traspasos (incluidas las liquidaciones de procesador)."""
     line = _line(db, statement, line_id)
     window = timedelta(days=CANDIDATE_WINDOW_DAYS)
     pool = unmatched_transactions(db, statement, line.date - window, line.date + window)
+    if kind == "transfers":
+        pool = [t for t in pool if t.transaction_type in ("TRANSFER_IN", "TRANSFER_OUT")]
     needle = _norm(search or "")
     if needle:
         pool = [
