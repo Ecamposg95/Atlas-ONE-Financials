@@ -777,6 +777,8 @@ export interface JournalEntry extends Dimensioned {
   reversed_by: { id: string; folio: string; date: string } | null
   /** Folio de la póliza que este reverso deshace, o null. */
   reversal_of_folio: string | null
+  /** R3-02: la póliza original que esta reemisión corrige, o null. */
+  correction_of_id?: string | null
   lines: JournalLine[]
 }
 
@@ -1457,4 +1459,36 @@ export type ReversalDateChoice = 'original' | 'today'
 
 export interface PayableDebt extends Debt {
   reference?: string | null
+}
+
+/** R3-02 (G5): lo que registraría corregir algo pagado o cobrado, sin guardar. */
+export interface CorrectionPreview {
+  operation: {
+    date: string
+    description: string
+    amount: string
+    subtotal: string
+    tax_rate: string
+    tax_amount: string
+    tax_treatment: TaxTreatment | null
+    financial_account_id: string | null
+  }
+  entries: {
+    /** Provisional: se asigna de verdad al guardar. */
+    folio: string
+    kind: 'INGRESO' | 'EGRESO' | 'DIARIO'
+    date: string
+    description: string
+    role: 'REVERSAL' | 'REISSUE' | 'RECLASSIFICATION'
+    lines: { account_code: string | null; account_name: string | null; debit: string; credit: string }[]
+  }[]
+  movements: {
+    financial_account_id: string
+    account_name: string | null
+    transaction_type: string
+    amount: string
+    date: string
+  }[]
+  /** Corregir el monto llega al umbral y quien corrige no tiene facultad. */
+  needs_authorization: boolean
 }

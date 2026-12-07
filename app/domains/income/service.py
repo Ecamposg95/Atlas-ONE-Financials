@@ -8,13 +8,18 @@ from sqlalchemy.orm import Session
 
 from app.core.events import event_bus
 from app.domains.fiscal_mx.service import OPERATION_FIELDS, check_operation
+from app.domains.income.corrections import assert_allowed_rate, has_stamped_cfdi, payment_date, rate_changes
 from app.models.category import Category
 from app.models.contact import Customer
 from app.models.financial_account import FinancialAccount
 from app.models.income import Income
 from app.models.project import Project
 from app.domains.periods.service import assert_month_open
-from app.services.accounting.rules import income_paid_entry, income_reclassification_entry
+from app.services.accounting.rules import (
+    income_paid_entry,
+    income_reclassification_entry,
+    income_vat_reclassification_entry,
+)
 from app.services.taxes import resolve_treatment, split_total, with_treatment
 from app.services.change_log import record_change, snapshot
 from app.services.operation_dates import assert_not_future, company_today
@@ -338,10 +343,12 @@ def validate_money_account(db: Session, org_id: str, account_id: str | None) -> 
 # tratamiento de IVA y categoría (ésta con póliza de reclasificación). Fecha,
 # monto, concepto y cuenta (R3-02) se corrigen revirtiendo el cobro con su
 # fecha original y reemitiéndolo con los datos nuevos, en una transacción. La
+# tasa de IVA sola (R3-03) se corrige con una póliza de reclasificación de IVA.
+# Con un CFDI timbrado vigente, monto e IVA no cambian: se cancela el CFDI. La
 # referencia del cobro vive en el movimiento, no en el ingreso. El proyecto y
 # los datos para el CFDI no tocan el libro y se editan en cualquier estado.
 PAID_REPOST = ("date", "amount", "financial_account_id", "description")
-PAID_CORRECTABLE = ("category_id", "customer_id", "notes", "tax_treatment", *PAID_REPOST)
+PAID_CORRECTABLE = ("category_id", "customer_id", "notes", "tax_treatment", "tax_rate", *PAID_REPOST)
 PENDING_EDITABLE = (
     "date",
     "description",
@@ -377,6 +384,47 @@ def _reclassify(db: Session, org_id: str, income: Income, old_category_id: str, 
     tag_entry(entry, income.business_unit_id, income.fiscal_entity_id)
 
 
+def _reclassify_vat(
+    db: Session, org_id: str, income: Income, old_tax: Decimal, category_id: str, user_id: str
+) -> None:
+    """R3-03: la tasa de IVA de un ingreso cobrado cambió sin mover dinero. La
+    diferencia de IVA pasa entre la cuenta del ingreso y el IVA trasladado, en
+    la fecha del cobro (donde se asentó el IVA). Ligada al ingreso."""
+    delta = Decimal(income.tax_amount) - Decimal(old_tax)
+    if delta == 0:
+        return
+    when = payment_date(db, org_id, "income", income, "INCOME")
+    assert_month_open(db, org_id, when, "corregir el IVA de este ingreso")
+    category = _validate_category(db, org_id, category_id, require_active=False)
+    entry = income_vat_reclassification_entry(
+        db,
+        org_id,
+        description=f"Reclasificación de IVA: {income.description} (IVA {(Decimal(income.tax_rate) * 100).normalize():f} %)",
+        tax_delta=delta,
+        date=when,
+        revenue_account_code=category.account_code,
+        source_id=income.id,
+        created_by=user_id,
+    )
+    tag_entry(entry, income.business_unit_id, income.fiscal_entity_id)
+
+
+def assert_paid_tax_correctable(db: Session, org_id: str, income: Income, changes: dict) -> None:
+    """Con un CFDI timbrado vigente, el monto y el IVA del ingreso son los de la
+    factura: para cambiarlos se cancela el CFDI primero (propuesta a Dirección)."""
+    if income.status != "PAID":
+        return
+    new_rate = rate_changes(income, changes)
+    if new_rate:
+        assert_allowed_rate(changes["tax_rate"])
+    new_amount = changes.get("amount") is not None and Decimal(changes["amount"]) != Decimal(income.amount)
+    if (new_rate or new_amount) and has_stamped_cfdi(db, org_id, income.id):
+        raise ValueError(
+            "Este ingreso tiene un CFDI timbrado: su monto y su IVA son los de la factura. "
+            "Cancela el CFDI para corregirlos."
+        )
+
+
 def update_income(
     db: Session, org_id: str, income: Income, changes: dict, user_id: str, reason: str | None = None
 ) -> Income:
@@ -403,10 +451,11 @@ def apply_income_update(
         if locked:
             raise ValueError(
                 "De un ingreso cobrado se corrigen fecha, monto, cuenta, concepto, categoría, cliente, "
-                "notas y tratamiento de IVA. La tasa de IVA de lo cobrado no se cambia aquí."
+                "notas e IVA."
             )
         if not reason or len(reason) < 3:
             raise ValueError("Explica el motivo de la corrección: queda en el historial.")
+        assert_paid_tax_correctable(db, org_id, income, changes)
     if income.status == "PAID" and repost_fields(income, changes, PAID_REPOST):
         _correct_paid(db, org_id, income, changes, user_id, reason)
         return income
@@ -417,6 +466,7 @@ def apply_income_update(
             assert_month_open(db, org_id, changes["date"], "mover el ingreso a esa fecha")
     before = snapshot(income)
     old_category_id = income.category_id
+    old_tax = Decimal(income.tax_amount)
     if "project_id" in changes:
         validate_project(db, org_id, changes["project_id"])
         income.project_id = changes["project_id"]
@@ -458,8 +508,12 @@ def apply_income_update(
         income.tax_treatment = resolve_treatment(
             income.tax_rate, changes.get("tax_treatment"), current=income.tax_treatment
         )
-    if income.status == "PAID" and income.category_id != old_category_id:
-        _reclassify(db, org_id, income, old_category_id, user_id)
+    if income.status == "PAID":
+        # Primero el IVA, en la cuenta de la categoría anterior; luego la
+        # categoría mueve la base ya corregida a la cuenta nueva.
+        _reclassify_vat(db, org_id, income, old_tax, old_category_id, user_id)
+        if income.category_id != old_category_id:
+            _reclassify(db, org_id, income, old_category_id, user_id)
     record_change(db, org_id, income, "UPDATE", user_id, before=before, after=snapshot(income), reason=reason)
     return income
 
@@ -542,13 +596,14 @@ def _correct_paid(
         income.description = changes["description"].strip()
     if changes.get("date"):
         income.date = changes["date"]
-    if changes.get("amount") is not None:
-        tax = split_total(changes["amount"], Decimal(income.tax_rate))
+    new_rate = Decimal(changes["tax_rate"]) if changes.get("tax_rate") is not None else Decimal(income.tax_rate)
+    if changes.get("amount") is not None or new_rate != Decimal(income.tax_rate):
+        tax = split_total(changes.get("amount") or Decimal(income.amount), new_rate)
         income.amount = tax.total
         income.subtotal = tax.subtotal
         income.tax_rate = tax.tax_rate
         income.tax_amount = tax.tax_amount
-    if "tax_treatment" in changes:
+    if "tax_treatment" in changes or changes.get("tax_rate") is not None:
         income.tax_treatment = resolve_treatment(
             income.tax_rate, changes.get("tax_treatment"), current=income.tax_treatment
         )
@@ -571,7 +626,7 @@ def _correct_paid(
 
 
 # R2·HU-04.b: lo que se corrige de varios ingresos a la vez. Nada que mueva dinero.
-BULK_FIELDS = ("category_id", "tax_treatment", "customer_id", "project_id")
+BULK_FIELDS = ("category_id", "tax_rate", "tax_treatment", "customer_id", "project_id")
 BULK_MAX = 500
 
 
@@ -593,7 +648,7 @@ def bulk_update_incomes(
     """
     unknown = [field for field in changes if field not in BULK_FIELDS]
     if unknown:
-        raise ValueError("En lote sólo se corrigen categoría, tratamiento de IVA, cliente y proyecto.")
+        raise ValueError("En lote sólo se corrigen categoría, IVA, cliente y proyecto.")
     if not changes:
         raise ValueError("Elige qué corregir.")
     reason = (reason or "").strip()

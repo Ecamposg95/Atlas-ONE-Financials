@@ -68,6 +68,9 @@ class ExpenseBulkChanges(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     category_id: str | None = None
+    # R3-03: tasa y tratamiento juntos; en lo pagado o cobrado registra la
+    # póliza de reclasificación de IVA.
+    tax_rate: Decimal | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
     tax_treatment: TaxTreatment | None = None
     vendor_id: str | None = None
     project_id: str | None = None

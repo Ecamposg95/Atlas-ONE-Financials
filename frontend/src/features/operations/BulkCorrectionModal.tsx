@@ -11,8 +11,7 @@ import { Button } from '@/components/ui/Button'
 import { SelectInput, TextInput } from '@/components/ui/Field'
 import { Modal } from '@/components/ui/Modal'
 import { formatDate, formatMoney } from '@/lib/format'
-import { TREATMENT_LABELS } from '@/lib/taxes'
-import type { TaxTreatment } from '@/types/api'
+import { TAX_OPTIONS } from '@/lib/taxes'
 
 interface Option {
   id: string
@@ -95,6 +94,13 @@ export function BulkCorrectionModal({
     const out: Record<string, string | null> = {}
     for (const [field, value] of Object.entries(form)) {
       if (value === KEEP) continue
+      if (field === 'tax_treatment') {
+        // R3-03: tasa y tratamiento juntos, "0.16|TAXED".
+        const [rate, treatment] = value.split('|')
+        out.tax_rate = rate
+        out.tax_treatment = treatment
+        continue
+      }
       out[field === 'contact_id' ? words.contactField : field] = value === CLEAR ? null : value
     }
     return out
@@ -162,7 +168,9 @@ export function BulkCorrectionModal({
         >
           <p className="text-sm text-muted">
             Sólo se cambia lo que elijas; lo demás se queda igual. Monto, fecha y cuenta no se corrigen en
-            lote. Cambiar la categoría de un {words.singular} {words.paid} registra su póliza de reclasificación.
+            lote. En un {words.singular} {words.paid}, cambiar la categoría o el IVA registra su póliza de
+            reclasificación (el total y el dinero no cambian); con retenciones o CFDI timbrado, el IVA no se
+            cambia aquí.
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <SelectInput
@@ -175,13 +183,8 @@ export function BulkCorrectionModal({
               }}
             />
             <SelectInput
-              label="Tratamiento de IVA"
-              options={[
-                { value: KEEP, label: 'No cambiar' },
-                ...(Object.keys(TREATMENT_LABELS) as TaxTreatment[])
-                  .filter((treatment) => treatment !== 'TAXED')
-                  .map((treatment) => ({ value: treatment, label: TREATMENT_LABELS[treatment] })),
-              ]}
+              label="IVA"
+              options={[{ value: KEEP, label: 'No cambiar' }, ...TAX_OPTIONS]}
               value={form.tax_treatment}
               onChange={(event) => {
                 setForm({ ...form, tax_treatment: event.target.value })

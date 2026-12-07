@@ -118,6 +118,8 @@ class JournalEntryRead(BaseModel):
     reversal_of: str | None = None
     reversed_by: ReversalRef | None = None
     reversal_of_folio: str | None = None
+    # R3-02: la póliza que esta reemisión corrige (la original, ya revertida).
+    correction_of_id: str | None = None
     lines: list[JournalLineRead] = []
 
 
