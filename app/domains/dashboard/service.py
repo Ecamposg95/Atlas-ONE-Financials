@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.company_date import organization_today
 from app.domains.dashboard.period import Period, resolve_period
+from app.domains.reports.service import excluded_revenue_total
 from app.models.category import Category
 from app.models.expense import Expense
 from app.models.financial_account import (
@@ -21,7 +22,7 @@ from app.models.payable import Payable
 from app.models.receivable import Receivable
 from app.models.transaction import INFLOW_TYPES, FinancialTransaction, not_opening_adjustment
 from app.services.accounting.engine import account_type_balance
-from app.services.dimensions import transaction_filters
+from app.services.dimensions import project_transaction_match, transaction_filters
 
 
 def _operation_filters(model, business_unit_id: str | None, fiscal_entity_id: str | None) -> list:
@@ -262,6 +263,7 @@ def summary(
     business_unit_id: str | None = None,
     fiscal_entity_id: str | None = None,
     period: Period | None = None,
+    exclude_project_ids: list[str] | None = None,
 ) -> dict:
     """El tablero de Inicio. Con unidad o contribuyente, cada cifra es sólo de
     esa dimensión; sin ellos, el negocio completo, como siempre.
@@ -293,6 +295,13 @@ def summary(
     )
     previous_expenses = account_type_balance(
         db, organization_id, "EXPENSE", start=period.previous_start, end=previous_end, **dims
+    )
+    # R3-12: lo de proyectos fuera de ingresos no es venta del negocio.
+    excluded = list(exclude_project_ids or [])
+    excluded_revenue = excluded_revenue_total(db, organization_id, excluded, period.start, period.end, **dims)
+    monthly_revenue -= excluded_revenue
+    previous_revenue -= excluded_revenue_total(
+        db, organization_id, excluded, period.previous_start, previous_end, **dims
     )
 
     # Series de 6 meses desde movimientos
@@ -334,6 +343,24 @@ def summary(
             operations[key]["revenue"] += amount
         elif transaction_type == "EXPENSE":
             operations[key]["expenses"] += amount
+    if excluded:
+        excluded_rows = (
+            db.query(FinancialTransaction.date, FinancialTransaction.amount)
+            .filter(
+                FinancialTransaction.organization_id == organization_id,
+                FinancialTransaction.status == "ACTIVE",
+                FinancialTransaction.transaction_type == "INCOME",
+                FinancialTransaction.date >= series_start,
+                not_opening_adjustment(),
+                project_transaction_match(excluded),
+                *transaction_filters(business_unit_id, fiscal_entity_id),
+            )
+            .all()
+        )
+        for row_date, amount in excluded_rows:
+            key = row_date.strftime("%Y-%m")
+            if key in operations:
+                operations[key]["revenue"] -= Decimal(amount or 0)
 
     # Distribución de gastos pagados del periodo por categoría, sin IVA como el estado de resultados.
     expense_categories = (
@@ -362,6 +389,8 @@ def summary(
         "monthly_revenue": monthly_revenue,
         "monthly_expenses": monthly_expenses,
         "monthly_profit": monthly_revenue - monthly_expenses,
+        "excluded_revenue": excluded_revenue,
+        "excluded_project_ids": excluded,
         "previous_revenue": previous_revenue,
         "previous_expenses": previous_expenses,
         "previous_profit": previous_revenue - previous_expenses,

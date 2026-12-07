@@ -32,7 +32,8 @@ from app.models.transaction import (
     FinancialTransaction,
     not_opening_adjustment,
 )
-from app.services.accounting.coa import CODE_OTHER_EXPENSES, CODE_SALES
+from app.models.accounting import Account
+from app.services.accounting.coa import CODE_OTHER_EXPENSES, CODE_OTHER_INCOME, CODE_SALES, seed_chart_of_accounts
 from app.services.accounting.engine import _quantize
 from app.services.categories import ensure_system_category
 
@@ -40,12 +41,40 @@ from app.services.categories import ensure_system_category
 # nombre porque para el empresario son lo mismo visto de dos lados.
 DIFFERENCE_CATEGORY = "Diferencias de caja"
 SHORTAGE_CATEGORY = (DIFFERENCE_CATEGORY, "EXPENSE", CODE_OTHER_EXPENSES)
-SURPLUS_CATEGORY = (DIFFERENCE_CATEGORY, "INCOME", CODE_SALES)
+# El sobrante no es venta: va a 4300 Otros ingresos (R3-13), no a 4100.
+SURPLUS_CATEGORY = (DIFFERENCE_CATEGORY, "INCOME", CODE_OTHER_INCOME)
 
 # Cortes que cuentan para "uno por caja y día" y para el resumen de hoy.
 LIVE_STATUSES = ("OPEN", "COUNTED", "DELIVERED")
 # Quien entrega no confirma su propia entrega, salvo que administre la empresa.
 SELF_CONFIRM_ROLES = (ROLE_OWNER, ROLE_ADMIN)
+
+
+def surplus_category(db: Session, organization_id: str) -> Category:
+    """Categoría del sobrante, apuntando a 4300 Otros ingresos.
+
+    Una empresa que aún no tiene el 4300 lo recibe aquí (idempotente). Si su
+    categoría quedó en 4100 Ventas (sembrada antes de R3-13), pasa a 4300 hacia
+    adelante; lo ya asentado no se toca. Si la empresa usa el 4300 para otra
+    cosa que no es ingreso, se respeta su cuenta y la categoría no cambia."""
+    other_income = (
+        db.query(Account)
+        .filter(Account.organization_id == organization_id, Account.code == CODE_OTHER_INCOME)
+        .first()
+    )
+    if other_income is None:
+        seed_chart_of_accounts(db, organization_id)
+        other_income = (
+            db.query(Account)
+            .filter(Account.organization_id == organization_id, Account.code == CODE_OTHER_INCOME)
+            .first()
+        )
+    usable = other_income is not None and other_income.type == "REVENUE" and other_income.active
+    name, kind, _code = SURPLUS_CATEGORY
+    category = ensure_system_category(db, organization_id, name, kind, CODE_OTHER_INCOME if usable else CODE_SALES)
+    if usable and category.account_code == CODE_SALES:
+        category.account_code = CODE_OTHER_INCOME
+    return category
 
 
 class CashCutConflictError(ValueError):
@@ -234,7 +263,7 @@ def _record_adjustment(
         )
         source_type = "expense"
     else:
-        category = ensure_system_category(db, organization_id, *SURPLUS_CATEGORY)
+        category = surplus_category(db, organization_id)
         operation = create_income(
             db,
             organization_id,
@@ -476,14 +505,19 @@ def central_cash_account(db: Session, organization_id: str) -> FinancialAccount 
     return candidates[0] if candidates else None
 
 
-def pending_overview(db: Session, organization_id: str) -> dict:
-    """Las cajas de sucursal y si ya entregaron hoy.
+def pending_overview(db: Session, organization_id: str, day: date_type | None = None) -> dict:
+    """Las cajas de sucursal y si ya entregaron ese día (hoy si no se indica).
 
-    Una caja está pendiente si tiene efectivo y hoy no entregó su corte. Para
-    cada una: lo que debería haber hoy, el corte de hoy (si hay), la fecha del
-    último corte entregado y cuántos días lleva sin entregar. Sólo lee.
+    Una caja está pendiente si tiene efectivo y ese día no entregó su corte.
+    Hoy se mide con el saldo actual; un día pasado, con lo que debía haber al
+    cierre de ese día (R3-08: «cajas sin entregar por fecha»). Para cada una: lo
+    que debería haber ese día, su corte (si hay), la fecha del último corte
+    entregado hasta ese día y cuántos días lleva sin entregar. Sólo lee.
     """
-    today = organization_today(db, organization_id)
+    current_day = organization_today(db, organization_id)
+    if day is not None and day > current_day:
+        raise ValueError("Los pendientes son de hoy o de un día que ya pasó.")
+    today = day or current_day
     branches = (
         _active_cash_accounts(db, organization_id)
         .filter(FinancialAccount.business_unit_id.isnot(None))
@@ -501,6 +535,7 @@ def pending_overview(db: Session, organization_id: str) -> dict:
                 CashCut.organization_id == organization_id,
                 CashCut.financial_account_id.in_(account_ids),
                 CashCut.status == "DELIVERED",
+                CashCut.date <= today,
             )
             .group_by(CashCut.financial_account_id)
             .all()
@@ -519,7 +554,9 @@ def pending_overview(db: Session, organization_id: str) -> dict:
 
     items = []
     for account in branches:
-        balance = Decimal(account.current_balance or 0)
+        expected = day_flows(db, organization_id, account, today)["expected_closing"]
+        # Hoy, lo que hay en la caja; un día pasado, lo que había al cerrar ese día.
+        balance = Decimal(account.current_balance or 0) if today == current_day else expected
         cut = today_cuts.get(account.id)
         delivered_on = last_delivered.get(account.id)
         items.append(
@@ -529,7 +566,7 @@ def pending_overview(db: Session, organization_id: str) -> dict:
                 "business_unit_id": account.business_unit_id,
                 "business_unit_name": account.business_unit_name,
                 "current_balance": balance,
-                "expected_today": day_flows(db, organization_id, account, today)["expected_closing"],
+                "expected_today": expected,
                 "today_cut_id": cut.id if cut else None,
                 "today_cut_status": cut.status if cut else None,
                 "last_delivered_on": delivered_on,

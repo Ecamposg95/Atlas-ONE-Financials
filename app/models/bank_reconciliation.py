@@ -11,13 +11,17 @@ BANK_STATEMENT_STATUSES = ("OPEN", "CLOSED", "CANCELLED")
 # IGNORED: no corresponde a ningún movimiento y alguien explicó por qué.
 BANK_LINE_STATUSES = ("PENDING", "MATCHED", "IGNORED")
 
+# Cómo se resolvió un renglón MATCHED: ligado a lo que ya existía, o el renglón
+# creó un traspaso o una liquidación de procesador (R3-14).
+BANK_LINE_RESOLUTIONS = ("MATCH", "TRANSFER", "SETTLEMENT")
+
 
 class BankStatement(Base, UUIDPKMixin, TenantMixin, AuditMixin):
     """Estado de cuenta importado de un banco o procesador.
 
-    Conciliar no mueve dinero ni escribe al libro: sólo liga renglones del
-    banco con movimientos que ya existen. Lo que falte se registra por los
-    módulos de siempre (ingresos, gastos, traspasos, liquidaciones).
+    Ligar un renglón no mueve dinero. Desde un renglón sí se puede crear un
+    traspaso o una liquidación de procesador (R3-14): eso escribe al libro por
+    los servicios de siempre y el renglón guarda qué creó para poder revertirlo.
     """
 
     __tablename__ = "bank_statements"
@@ -68,6 +72,10 @@ class BankStatementLine(Base, UUIDPKMixin, TenantMixin, AuditMixin):
     # diferencia a revisar (comisión no registrada, depósito incompleto).
     difference = Column(Numeric(14, 2), nullable=True)
     note = Column(String(500), nullable=True)
+    resolution = Column(String(20), nullable=True)  # BANK_LINE_RESOLUTIONS; nulo si no está MATCHED
+    # La operación que este renglón creó (`transfer` + grupo, `settlement` + id).
+    source_type = Column(String(30), nullable=True)
+    source_id = Column(String(36), nullable=True)
     resolved_by = Column(String(36), ForeignKey("users.id"), nullable=True)
     resolved_at = Column(DateTime(timezone=True), nullable=True)
 

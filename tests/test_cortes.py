@@ -182,7 +182,9 @@ def test_surplus_adjustment_is_income(client):
     assert response.json()["difference"] == "20.00"
     assert _account(client, headers, caja["id"])["current_balance"] == "1020.00"
     after = _balances(client, headers)
-    assert after["4100"] - before.get("4100", Decimal("0")) == Decimal("20")
+    # R3-13: el sobrante no es venta; va a 4300 Otros ingresos.
+    assert after["4300"] - before.get("4300", Decimal("0")) == Decimal("20")
+    assert after.get("4100", Decimal("0")) == before.get("4100", Decimal("0"))
 
 
 def test_recount_reverses_the_previous_adjustment(client):

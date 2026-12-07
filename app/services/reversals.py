@@ -271,6 +271,10 @@ def _release_bank_matches(db: Session, organization_id: str, movements: list[Fin
             line.difference = None
             line.resolved_by = None
             line.resolved_at = None
+            # R3-14: el renglón ya no apunta a lo que creó ni a cómo se resolvió.
+            line.resolution = None
+            line.source_type = None
+            line.source_id = None
     return len(matches)
 
 

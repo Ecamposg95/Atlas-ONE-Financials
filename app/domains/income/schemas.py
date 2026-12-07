@@ -61,6 +61,9 @@ class IncomeBulkChanges(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     category_id: str | None = None
+    # R3-03: tasa y tratamiento juntos; en lo pagado o cobrado registra la
+    # póliza de reclasificación de IVA.
+    tax_rate: Decimal | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
     tax_treatment: TaxTreatment | None = None
     customer_id: str | None = None
     project_id: str | None = None
@@ -116,3 +119,50 @@ class IncomeRead(BaseModel):
     cfdi_use: str | None = None
     cfdi_payment_form: str | None = None
     cfdi_payment_method: str | None = None
+
+
+class CorrectionPreviewLine(BaseModel):
+    account_code: str | None
+    account_name: str | None
+    debit: Decimal
+    credit: Decimal
+
+
+class CorrectionPreviewEntry(BaseModel):
+    folio: str
+    kind: str
+    date: date_type
+    description: str
+    # REVERSAL (espejo con la fecha original), REISSUE (el pago o cobro con los
+    # datos nuevos) o RECLASSIFICATION (categoría o IVA, sin mover dinero).
+    role: Literal["REVERSAL", "REISSUE", "RECLASSIFICATION"]
+    lines: list[CorrectionPreviewLine]
+
+
+class CorrectionPreviewMovement(BaseModel):
+    financial_account_id: str
+    account_name: str | None
+    transaction_type: str
+    amount: Decimal
+    date: date_type
+
+
+class CorrectionPreviewOperation(BaseModel):
+    date: date_type
+    description: str
+    amount: Decimal
+    subtotal: Decimal
+    tax_rate: Decimal
+    tax_amount: Decimal
+    tax_treatment: str | None
+    financial_account_id: str | None
+
+
+class CorrectionPreview(BaseModel):
+    """R3-02 (G5): lo que registraría una corrección de lo pagado o cobrado,
+    sin guardar nada. Los folios son provisionales."""
+
+    operation: CorrectionPreviewOperation
+    entries: list[CorrectionPreviewEntry]
+    movements: list[CorrectionPreviewMovement]
+    needs_authorization: bool = False

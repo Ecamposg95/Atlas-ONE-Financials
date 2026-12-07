@@ -55,6 +55,7 @@ def create_project(
         start_date=payload.start_date,
         end_date=payload.end_date,
         aliases=payload.aliases,
+        exclude_from_revenue=payload.exclude_from_revenue,
         user_id=user.id,
     )
 

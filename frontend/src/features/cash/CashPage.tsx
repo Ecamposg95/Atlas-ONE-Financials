@@ -25,6 +25,8 @@ interface HandOverTarget {
   account_name: string
   business_unit_name: string | null
   expected: string
+  /** Día del corte (AAAA-MM-DD); hoy si no se indica. */
+  date?: string
 }
 
 const STATUS_LABELS: Record<CashCutStatus, { label: string; className: string }> = {
@@ -65,9 +67,13 @@ export function CashPage() {
     queryKey: ['cash-cuts', 'today'],
     queryFn: async () => (await api.get<TodayCashRow[]>('/cash-cuts/today')).data,
   })
+  // R3-08: los pendientes de un día pasado ('' = hoy).
+  const [pendingDate, setPendingDate] = useState('')
+  const pastDay = pendingDate !== '' && pendingDate !== today()
   const { data: pending } = useQuery({
-    queryKey: ['cash-cuts', 'pending'],
-    queryFn: async () => (await api.get<PendingCashSummary>('/cash-cuts/pending')).data,
+    queryKey: ['cash-cuts', 'pending', pendingDate],
+    queryFn: async () =>
+      (await api.get<PendingCashSummary>('/cash-cuts/pending', { params: { date: pendingDate || undefined } })).data,
   })
   const pendingByAccount = new Map<string, PendingCashRow>((pending?.items ?? []).map((row) => [row.account_id, row]))
   const worst = pending ? mostOverdue(pending.items) : null
@@ -80,6 +86,7 @@ export function CashPage() {
       account_name: row.account_name,
       business_unit_name: row.business_unit_name,
       expected: branch?.expected_today ?? cut?.expected_closing ?? row.current_balance,
+      date: pastDay ? pendingDate : undefined,
     })
   }
   const { data: history } = useQuery({
@@ -153,13 +160,31 @@ export function CashPage() {
         />
       ) : (
         <>
+          <div className="mb-3 flex flex-wrap items-end gap-3">
+            <div className="w-44">
+              <TextInput
+                label="Pendientes del día"
+                type="date"
+                max={today()}
+                value={pendingDate || today()}
+                onChange={(event) => setPendingDate(event.target.value === today() ? '' : event.target.value)}
+              />
+            </div>
+            {pastDay ? (
+              <Button variant="ghost" className="!px-2.5 !py-1 text-xs" onClick={() => setPendingDate('')}>
+                Volver a hoy
+              </Button>
+            ) : null}
+          </div>
+          {pastDay && pending && pending.pending_count === 0 ? (
+            <p className="mb-6 text-sm text-muted">El {formatDate(pendingDate)} todas las cajas de sucursal entregaron su corte.</p>
+          ) : null}
           {pending && pending.pending_count > 0 ? (
-            <section className="panel mb-6 border-warn/40 p-4" aria-label="Cajas sin entregar hoy">
+            <section className="panel mb-6 border-warn/40 p-4" aria-label={pastDay ? 'Cajas sin entregar ese día' : 'Cajas sin entregar hoy'}>
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                 <h2 className="text-sm font-medium text-warn">
-                  {pending.pending_count === 1
-                    ? '1 caja de sucursal sin entregar hoy'
-                    : `${pending.pending_count} cajas de sucursal sin entregar hoy`}
+                  {pending.pending_count === 1 ? '1 caja de sucursal sin entregar' : `${pending.pending_count} cajas de sucursal sin entregar`}
+                  {pastDay ? ` el ${formatDate(pendingDate)}` : ' hoy'}
                 </h2>
                 <span className="text-xs text-muted">
                   Guardan <span className="figures text-ink">{formatMoney(pending.pending_amount)}</span>
@@ -420,7 +445,7 @@ function HandOverModal({
     mutationFn: async () => {
       const payload: Record<string, unknown> = {
         financial_account_id: target.account_id,
-        date: today(),
+        date: target.date ?? today(),
         counted_amount: counted,
         delivered_amount: toDeliver || '0',
       }

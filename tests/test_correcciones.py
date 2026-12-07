@@ -127,10 +127,11 @@ def test_paid_expense_corrects_notes_with_a_reason(client):
 
 def test_paid_expense_keeps_tax_fields_locked(client):
     # R3-02: fecha, monto, cuenta y concepto ya se corrigen con reverso y
-    # reemisión (tests/test_correccion_reverso.py); la tasa y las retenciones no.
+    # reemisión (tests/test_correccion_reverso.py) y la tasa de IVA con
+    # reclasificación (tests/test_correccion_iva.py); las retenciones no.
     headers, categories, account = _setup(client)
     expense = _expense(client, headers, categories["Renta"], account, status="PAID").json()
-    for change in ({"tax_rate": "0"}, {"retention_isr": "10"}, {"payment_method": "EFECTIVO"}):
+    for change in ({"retention_isr": "10"}, {"payment_method": "EFECTIVO"}):
         response = client.patch(
             f"/api/expenses/{expense['id']}", headers=headers, json={**change, "reason": "Me equivoqué"}
         )

@@ -1,0 +1,14 @@
+{
+  "fecha": "2026-12-06",
+  "titulo": "Corregir completo: fecha, monto, cuenta e IVA desde el detalle",
+  "modulo": "Gastos e ingresos",
+  "cambios": [
+    "Abre un gasto pagado o un ingreso cobrado y en «Corregir» cambia la fecha, el monto, la cuenta, el concepto, la categoría o el IVA. Solo explica el motivo.",
+    "Antes de guardar ves cómo queda: el registro anterior revertido en su fecha y el corregido con su número de póliza.",
+    "Ya puedes poner IVA 16 % u 8 % a lo que ya pagaste o cobraste, también a varios a la vez. El total no cambia y el dinero no se mueve: solo se separa distinto la base y el IVA.",
+    "Si hay algo pagado o cobrado con fecha futura, el aviso te lleva directo a corregir la fecha.",
+    "Al cancelar algo pagado eliges si el ajuste va en su fecha original o en la de hoy.",
+    "Si el gasto tiene retenciones o el ingreso ya tiene factura timbrada, el IVA no se cambia aquí: lo revisa contabilidad o se cancela la factura.",
+    "Si tu empresa usa autorización por monto, corregir un monto que llega al umbral lo hace quien autoriza."
+  ]
+}

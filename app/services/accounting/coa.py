@@ -31,6 +31,8 @@ CODE_RETAINED_EARNINGS = "3200"
 CODE_OPENING_BRIDGE = "3901"
 CODE_SALES = "4100"
 CODE_SERVICES = "4200"
+# Lo que entra sin ser venta: el sobrante de un corte de caja (R3-13).
+CODE_OTHER_INCOME = "4300"
 CODE_OPERATING_EXPENSES = "5100"
 CODE_OTHER_EXPENSES = "5700"
 # Patrimonio: lo que se compra para usar años, y lo que se debe a plazos.
@@ -70,6 +72,7 @@ DEFAULT_CHART = (
     ("4000", "Ingresos", "REVENUE", None),
     ("4100", "Ventas", "REVENUE", "4000"),
     ("4200", "Servicios", "REVENUE", "4000"),
+    ("4300", "Otros ingresos", "REVENUE", "4000"),
     ("5000", "Gastos", "EXPENSE", None),
     ("5100", "Gastos Operativos", "EXPENSE", "5000"),
     ("5200", "Nómina", "EXPENSE", "5000"),
@@ -85,21 +88,25 @@ DEFAULT_CHART = (
 
 def seed_chart_of_accounts(db: Session, organization_id: str) -> None:
     """Crea el catálogo §17. Idempotente por (org, code). No hace commit."""
-    existing_codes = {
-        code
-        for (code,) in db.query(Account.code).filter(Account.organization_id == organization_id).all()
+    existing = {
+        code: account_id
+        for code, account_id in db.query(Account.code, Account.id)
+        .filter(Account.organization_id == organization_id)
+        .all()
     }
     created: dict[str, Account] = {}
     for code, name, account_type, parent_code in DEFAULT_CHART:
-        if code in existing_codes:
+        if code in existing:
             continue
+        # Una cuenta nueva en una empresa vieja (4300) cuelga de su padre ya sembrado.
         parent = created.get(parent_code) if parent_code else None
+        parent_id = parent.id if parent else existing.get(parent_code) if parent_code else None
         account = Account(
             organization_id=organization_id,
             code=code,
             name=name,
             type=account_type,
-            parent_id=parent.id if parent else None,
+            parent_id=parent_id,
             system=True,
             sat_code=DEFAULT_SAT_CODES.get(code),
         )

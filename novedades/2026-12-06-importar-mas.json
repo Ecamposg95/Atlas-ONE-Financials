@@ -1,0 +1,13 @@
+{
+  "fecha": "2026-12-06",
+  "titulo": "Importar cuentas por pagar, préstamos y cortes de caja",
+  "modulo": "Importar",
+  "cambios": [
+    "Nuevo: importa tus cuentas por pagar desde Excel o CSV, con proveedor, factura, vencimiento, IVA, categoría y proyecto. Una factura que ya está registrada con el mismo proveedor y folio se marca como repetida.",
+    "Nuevo: importa tus préstamos con acreedor, monto, fecha, plazo, tasa y día de pago.",
+    "Lo que viene de antes de tu fecha de corte entra con la apertura: la deuda aparece en tu balance sin contar como gasto del mes. En un préstamo anterior al corte, captura en «Saldo al corte» lo que se debía ese día.",
+    "Nuevo: sube los cortes de caja de varios días o varias cajas en un solo archivo. Cada fila se cuenta y se entrega como en Caja, y si lo contado no cuadra la fila te pide la explicación.",
+    "Cada tipo de archivo te dice qué columnas lleva y tiene su plantilla para descargar.",
+    "En Caja puedes elegir un día pasado y ver qué cajas de sucursal no entregaron su corte ese día."
+  ]
+}

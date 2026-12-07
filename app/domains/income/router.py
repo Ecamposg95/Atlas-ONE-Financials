@@ -4,8 +4,10 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.domains.income import service
+from app.domains.income.corrections import PREVIEW_REASON, preview_correction
 from app.domains.income.listing import filter_incomes, income_export_rows
 from app.domains.income.schemas import (
+    CorrectionPreview,
     IncomeBulkUpdate,
     IncomeCancel,
     IncomeCreate,
@@ -158,6 +160,29 @@ def bulk_update_income(
         payload.reason,
         payload.dry_run,
     )
+
+
+@router.post("/{income_id}/correction-preview", response_model=CorrectionPreview)
+def preview_income_correction(
+    income_id: str,
+    payload: IncomeUpdate,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _membership=Depends(require_role(WRITE_ROLES)),
+):
+    """R3-02 (G5): las pólizas y movimientos que registraría la corrección de
+    un ingreso cobrado. Aplica la corrección y la deshace: nada se guarda."""
+    income = _get_income(db, org_id, income_id)
+    changes = payload.model_dump(exclude_unset=True)
+    reason = (changes.pop("reason", None) or "").strip() or PREVIEW_REASON
+    result = preview_correction(
+        db,
+        org_id,
+        income,
+        lambda: service.apply_income_update(db, org_id, income, changes, user.id, reason),
+    )
+    return CorrectionPreview(**result)
 
 
 @router.patch("/{income_id}", response_model=IncomeRead)

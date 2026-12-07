@@ -1,0 +1,11 @@
+{
+  "fecha": "2026-12-06",
+  "titulo": "Reportes más claros: el sobrante de caja ya no es venta y puedes sacar un proyecto de tus ingresos",
+  "modulo": "Reportes",
+  "cambios": [
+    "El sobrante de un corte de caja ahora se registra en la cuenta 4300 Otros ingresos, no en Ventas. Lo que ya estaba registrado no cambia.",
+    "En Proyectos puedes marcar «No cuenta como ingreso» para dinero de paso, como depósitos de nómina. Sus cobros dejan de sumar a las ventas del estado de resultados, de Inicio y de la gráfica de ventas.",
+    "El estado de resultados muestra cuánto se excluyó, para que cuadre con la balanza, y con «Ver con todo» lo ves completo.",
+    "El flujo de efectivo ya no suma los saldos iniciales en periodos anteriores a tu fecha de corte; si el corte cae dentro del periodo, aparecen ese día."
+  ]
+}

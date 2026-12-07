@@ -76,12 +76,14 @@ def test_regla_con_plazo_propone_cuenta_por_pagar_que_aparece_en_vencimientos(cl
     approved = client.post(f"/api/proposals/{draft['id']}/approve", headers=headers)
     assert approved.status_code == 200, approved.text
 
+    # Con anticipación configurada: sin ella, «por vencer» acaba el domingo y,
+    # si hoy es domingo, el vencimiento de mañana queda fuera.
+    assert _set_lead(client, headers, 3).status_code == 200
     payables = client.get("/api/payables", headers=headers, params={"status": "DUE_SOON"}).json()["items"]
     assert [(p["description"], p["due_date"]) for p in payables] == [
         ("Renta sucursal centro", (TODAY + timedelta(days=1)).isoformat())
     ]
-    # Y en Inicio, con la anticipación por defecto o la configurada.
-    assert _set_lead(client, headers, 3).status_code == 200
+    # Y en Inicio.
     week = _today(client, headers)["week"]
     assert [item["description"] for item in week["items"]] == ["Renta sucursal centro"]
 

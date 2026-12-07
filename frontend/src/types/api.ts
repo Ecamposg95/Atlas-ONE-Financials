@@ -777,6 +777,8 @@ export interface JournalEntry extends Dimensioned {
   reversed_by: { id: string; folio: string; date: string } | null
   /** Folio de la póliza que este reverso deshace, o null. */
   reversal_of_folio: string | null
+  /** R3-02: la póliza original que esta reemisión corrige, o null. */
+  correction_of_id?: string | null
   lines: JournalLine[]
 }
 
@@ -1027,7 +1029,7 @@ export interface AssistantUsage {
 
 // --- Importación -------------------------------------------------------------
 
-export type ImportKind = 'TORONJA' | 'INCOMES' | 'EXPENSES' | 'CASH'
+export type ImportKind = 'TORONJA' | 'INCOMES' | 'EXPENSES' | 'CASH' | 'PAYABLES' | 'LOANS' | 'CASH_CUTS'
 export type ImportBatchStatus = 'PREVIEW' | 'CONFIRMED' | 'DISCARDED'
 export type ImportRowStatus = 'OK' | 'ERROR' | 'DUPLICATE' | 'SKIPPED' | 'CREATED'
 
@@ -1297,6 +1299,9 @@ export interface BankLine {
   status: 'PENDING' | 'MATCHED' | 'IGNORED'
   difference: string | null
   note: string | null
+  resolution?: BankLineResolution | null
+  source_type?: string | null
+  source_id?: string | null
   matches: BankTransactionBrief[]
   suggestions: { kind: 'EXACT' | 'GROUP'; transactions: BankTransactionBrief[] }[]
 }
@@ -1437,4 +1442,130 @@ export interface ReleasesResponse {
   unseen_count: number
   latest: string | null
   last_seen: string | null
+}
+
+/** R3-04: corrección de una cuenta por pagar. Monto y fecha piden motivo y
+ *  reemiten el registro con reverso; lo demás sólo cambia el dato. */
+export interface PayableUpdate {
+  amount?: string
+  date?: string
+  due_date?: string
+  vendor_id?: string
+  description?: string
+  reference?: string | null
+  notes?: string | null
+  reason?: string
+}
+
+/** Cancelar una cuenta por pagar: el reverso en la fecha de cada póliza o hoy. */
+export type ReversalDateChoice = 'original' | 'today'
+
+export interface PayableDebt extends Debt {
+  reference?: string | null
+}
+
+/** R3-02 (G5): lo que registraría corregir algo pagado o cobrado, sin guardar. */
+export interface CorrectionPreview {
+  operation: {
+    date: string
+    description: string
+    amount: string
+    subtotal: string
+    tax_rate: string
+    tax_amount: string
+    tax_treatment: TaxTreatment | null
+    financial_account_id: string | null
+  }
+  entries: {
+    /** Provisional: se asigna de verdad al guardar. */
+    folio: string
+    kind: 'INGRESO' | 'EGRESO' | 'DIARIO'
+    date: string
+    description: string
+    role: 'REVERSAL' | 'REISSUE' | 'RECLASSIFICATION'
+    lines: { account_code: string | null; account_name: string | null; debit: string; credit: string }[]
+  }[]
+  movements: {
+    financial_account_id: string
+    account_name: string | null
+    transaction_type: string
+    amount: string
+    date: string
+  }[]
+  /** Corregir el monto llega al umbral y quien corrige no tiene facultad. */
+  needs_authorization: boolean
+}
+
+/** Cómo se resolvió un renglón conciliado (R3-14): ligado a lo que ya existía
+ *  o creado desde el renglón (traspaso o liquidación de procesador). */
+export type BankLineResolution = 'MATCH' | 'TRANSFER' | 'SETTLEMENT'
+
+export interface BankSettlementPreview {
+  processor_account_id: string
+  processor_name: string
+  bank_account_id: string
+  bank_name: string
+  date: string
+  reference: string | null
+  net_amount: string
+  fee_rate: string | null
+  suggested_fee: string
+  gross_amount: string
+  available: string
+  enough: boolean
+}
+
+// --- Ronda 3 · R2+R3: reportes ------------------------------------------------
+
+/** R3-12: lo que el estado de resultados quitó por proyectos fuera de ingresos.
+ *  `total_revenue + total_excluded` = ingresos de la balanza. */
+export interface ProfitLossExclusion {
+  excluded_project_ids: string[]
+  excluded_revenue: ReportLine[]
+  total_excluded: number
+}
+
+/** Los saldos iniciales existen desde la fecha de corte: un periodo que empieza
+ *  antes no los trae al inicio, y si el corte cae dentro entran ese día. */
+export interface CashFlowOpening {
+  opening_in_period: number
+  opening_date: string | null
+}
+
+/** R3-12: el proyecto no cuenta como ingreso en los reportes. */
+export interface ProjectRevenueFlag {
+  exclude_from_revenue: boolean
+}
+
+/** R3-12: Inicio sin los proyectos fuera de ingresos. */
+export interface DashboardSummaryExclusion {
+  excluded_revenue: number
+  excluded_project_ids: string[]
+}
+
+// --- Importación: tipos de archivo (R3-07, R3-08) ----------------------------------
+
+export interface ImportKindField {
+  key: string
+  label: string
+  hint: string | null
+  required: boolean
+}
+
+export interface ImportKindDefault {
+  key: string
+  label: string
+  hint: string | null
+}
+
+/** Un tipo de archivo que se puede importar (`GET /api/imports/kinds`). */
+export interface ImportKindInfo {
+  code: ImportKind
+  label: string
+  description: string
+  /** false: formato fijo, sin mapeo de columnas (Toronja). */
+  mappable: boolean
+  fields: ImportKindField[]
+  required: string[]
+  defaults: ImportKindDefault[]
 }

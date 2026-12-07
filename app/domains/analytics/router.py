@@ -12,6 +12,7 @@ from app.domains.analytics.loading import LOADERS, load_files
 from app.domains.analytics.points import HistoricalFormatError
 from app.domains.analytics.schemas import AnalyticsSeries, HistoricalLoadRead, HistoricalLoadReport
 from app.domains.analytics.series import series
+from app.domains.reports.router import project_exclusion
 from app.models.historical import HistoricalLoad
 from app.models.organization import ACCOUNTING_ROLES, ROLE_OWNER
 from app.models.user import User
@@ -85,6 +86,7 @@ def get_series(
     business_unit_id: str | None = Query(default=None),
     fiscal_entity_id: str | None = Query(default=None),
     compare: str | None = Query(default=None, pattern="^previous_year$"),
+    excluded: list[str] = Depends(project_exclusion),
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
     _membership=Depends(get_current_membership),  # todos los roles: Inicio es el mismo para todos
@@ -101,6 +103,7 @@ def get_series(
             business_unit_id=business_unit_id or None,
             fiscal_entity_id=fiscal_entity_id or None,
             compare=compare,
+            exclude_project_ids=excluded,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -14,7 +14,9 @@ from sqlalchemy.orm import Session
 
 from app.models.business_unit import BusinessUnit
 from app.models.category import Category
+from app.models.financial_account import FinancialAccount
 from app.models.import_batch import ImportRow
+from app.models.organization import Organization
 from app.services.accounting.engine import ClosedPeriodError, _assert_period_open
 from app.services.dimensions import normalize_alias
 from app.services.imports.values import clean_text
@@ -125,3 +127,35 @@ def normalize_payment_method(value) -> str | None:
     if not text:
         return None
     return PAYMENT_METHOD_ALIASES.get(text, text[:20])
+
+
+def opening_date(db: Session, org_id: str) -> date_type | None:
+    """La fecha de corte de la empresa (None si aún no la fija)."""
+    return db.query(Organization.opening_date).filter(Organization.id == org_id).scalar()
+
+
+def money_account(db: Session, org_id: str, account_id: str | None, *, types: tuple[str, ...] | None = None):
+    """Una cuenta de dinero activa de la empresa (opcionalmente de ciertos tipos)."""
+    if not account_id:
+        return None
+    query = db.query(FinancialAccount).filter(
+        FinancialAccount.id == account_id,
+        FinancialAccount.organization_id == org_id,
+        FinancialAccount.active.is_(True),
+        FinancialAccount.deleted_at.is_(None),
+    )
+    if types:
+        query = query.filter(FinancialAccount.type.in_(types))
+    return query.first()
+
+
+def account_index(db: Session, org_id: str, types: tuple[str, ...] | None = None) -> dict[str, FinancialAccount]:
+    """Nombre normalizado → cuenta de dinero activa de la empresa."""
+    query = db.query(FinancialAccount).filter(
+        FinancialAccount.organization_id == org_id,
+        FinancialAccount.active.is_(True),
+        FinancialAccount.deleted_at.is_(None),
+    )
+    if types:
+        query = query.filter(FinancialAccount.type.in_(types))
+    return {normalize_alias(account.name): account for account in query.all()}

@@ -15,29 +15,38 @@ from app.domains.bank_reconciliation.schemas import (
     IgnoreRequest,
     LineRead,
     MatchRequest,
+    ResetRequest,
+    SettlementFromLineRequest,
+    SettlementPreview,
     StatementDetail,
     StatementRead,
     Suggestion,
     Summary,
     TransactionBrief,
+    TransferFromLineRequest,
 )
+from app.domains.financial_accounts.settlements import SettlementConflictError
 from app.models.bank_reconciliation import BankStatement, BankStatementLine
 from app.models.financial_account import FinancialAccount
-from app.models.organization import ROLE_ADMIN, ROLE_OWNER, WRITE_ROLES
+from app.models.organization import ROLE_ADMIN, ROLE_OWNER, WRITE_ROLES, Organization
 from app.models.transaction import FinancialTransaction
 from app.models.user import User
 from app.security.deps import get_current_org_id, get_current_user, require_role
+from app.services import approvals
 
 router = APIRouter(prefix="/bank-statements", tags=["bank-statements"])
 
 # Reabrir una conciliación cerrada cambia lo que ya se dio por bueno.
 REOPEN_ROLES = (ROLE_OWNER, ROLE_ADMIN)
+# Registrar o deshacer una liquidación de procesador: los mismos que en la
+# pantalla de liquidaciones.
+SETTLEMENT_ROLES = (ROLE_OWNER, ROLE_ADMIN)
 
 
 def _fail(error: Exception) -> HTTPException:
     if isinstance(error, LookupError):
         return HTTPException(status_code=404, detail=str(error))
-    if isinstance(error, service.ReconciliationConflictError):
+    if isinstance(error, (service.ReconciliationConflictError, SettlementConflictError)):
         return HTTPException(status_code=409, detail=str(error))
     return HTTPException(status_code=400, detail=str(error))
 
@@ -155,6 +164,9 @@ def _detail(db: Session, org_id: str, statement: BankStatement) -> StatementDeta
                 status=line.status,
                 difference=line.difference,
                 note=line.note,
+                resolution=line.resolution,
+                source_type=line.source_type,
+                source_id=line.source_id,
                 matches=[_brief(t) for t in matches.get(line.id, [])],
                 suggestions=[
                     Suggestion(kind=s["kind"], transactions=[_brief(t) for t in s["transactions"]])
@@ -289,12 +301,13 @@ def candidates(
     statement_id: str,
     line_id: str,
     search: str | None = Query(default=None, max_length=100),
+    kind: str | None = Query(default=None, pattern="^transfers$"),
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
 ):
     statement = _statement(db, org_id, statement_id)
     try:
-        return [_brief(t) for t in service.candidates(db, statement, line_id, search)]
+        return [_brief(t) for t in service.candidates(db, statement, line_id, search, kind)]
     except LookupError as error:
         raise _fail(error) from error
 
@@ -349,12 +362,116 @@ def ignore(
 def reset(
     statement_id: str,
     line_id: str,
+    payload: ResetRequest | None = None,
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
-    _membership=Depends(require_role(WRITE_ROLES)),
+    user: User = Depends(get_current_user),
+    membership=Depends(require_role(WRITE_ROLES)),
+):
+    """Vuelve el renglón a pendiente. Si creó un traspaso o una liquidación, la
+    revierte con pólizas espejo (en su fecha original por omisión)."""
+    statement = _statement(db, org_id, statement_id)
+    line = db.query(BankStatementLine).filter(
+        BankStatementLine.id == line_id,
+        BankStatementLine.statement_id == statement.id,
+        BankStatementLine.organization_id == org_id,
+    ).first()
+    if line is not None and line.resolution == "SETTLEMENT" and membership.role not in SETTLEMENT_ROLES:
+        raise HTTPException(status_code=403, detail="Sólo el dueño o un administrador deshace una liquidación.")
+    original = (payload or ResetRequest()).reversal_date == "original"
+    return _act(
+        db, org_id, statement, lambda: service.reset_line(db, statement, line_id, user.id, on_original_date=original)
+    )
+
+
+def _check_capture(db: Session, org_id: str, membership, user: User, amount: Decimal, summary: str) -> None:
+    """Un traspaso creado desde la conciliación respeta el límite del auxiliar y
+    el umbral de autorización. No pasa por la bandeja: si necesita autorización,
+    que lo cree quien la tiene."""
+    organization = db.get(Organization, org_id)
+    try:
+        approvals.enforce_capture_limit(organization, membership, amount)
+    except approvals.CaptureLimitExceeded as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error
+    if approvals.reaches_threshold(organization, amount):
+        if not approvals.can_authorize(membership):
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    f"Un traspaso de {approvals.money(amount)} necesita autorización: "
+                    "pide a quien autoriza que lo cree desde la conciliación."
+                ),
+            )
+        approvals.audit_self_authorized(db, org_id, user.id, kind="TRANSFER", amount=amount, summary=summary)
+
+
+@router.post("/{statement_id}/lines/{line_id}/transfer", response_model=StatementDetail)
+def transfer_from_line(
+    statement_id: str,
+    line_id: str,
+    payload: TransferFromLineRequest,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    membership=Depends(require_role(WRITE_ROLES)),
+):
+    """Crea el traspaso que el banco muestra y lo liga al renglón, todo o nada."""
+    statement = _statement(db, org_id, statement_id)
+
+    def run():
+        line = service._line(db, statement, line_id)
+        amount = abs(Decimal(line.amount))
+        _check_capture(db, org_id, membership, user, amount, f"Traspaso desde conciliación: {line.description}")
+        service.transfer_from_line(
+            db, statement, line_id, payload.counterpart_account_id, payload.description, user.id
+        )
+
+    return _act(db, org_id, statement, run)
+
+
+@router.get("/{statement_id}/lines/{line_id}/settlement-preview", response_model=SettlementPreview)
+def settlement_preview(
+    statement_id: str,
+    line_id: str,
+    processor_account_id: str = Query(min_length=1, max_length=36),
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ):
     statement = _statement(db, org_id, statement_id)
-    return _act(db, org_id, statement, lambda: service.reset_line(db, statement, line_id))
+    try:
+        return service.settlement_preview(db, statement, line_id, processor_account_id)
+    except (LookupError, ValueError) as error:
+        raise _fail(error) from error
+
+
+@router.post("/{statement_id}/lines/{line_id}/settlement", response_model=StatementDetail)
+def settlement_from_line(
+    statement_id: str,
+    line_id: str,
+    payload: SettlementFromLineRequest,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _membership=Depends(require_role(SETTLEMENT_ROLES)),
+):
+    """Registra la liquidación del procesador (neto del banco + comisión
+    confirmada) y la liga al renglón, todo o nada."""
+    statement = _statement(db, org_id, statement_id)
+    return _act(
+        db,
+        org_id,
+        statement,
+        lambda: service.settlement_from_line(
+            db,
+            statement,
+            line_id,
+            payload.processor_account_id,
+            payload.fee_amount,
+            payload.reference,
+            payload.notes,
+            user.id,
+        ),
+    )
 
 
 @router.post("/{statement_id}/auto-match")
