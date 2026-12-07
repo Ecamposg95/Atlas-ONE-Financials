@@ -67,3 +67,5 @@ class AnalyticsSeries(BaseModel):
     opening_date: date | None
     historical_available: bool
     historical_note: str | None
+    # R3-12: proyectos que se quitaron de la venta (por omisión, los marcados).
+    excluded_project_ids: list[str] = []

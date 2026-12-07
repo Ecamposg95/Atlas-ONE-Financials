@@ -105,10 +105,12 @@ def create_project(
     start_date=None,
     end_date=None,
     aliases: list[str] | None = None,
+    exclude_from_revenue: bool = False,
     user_id: str | None = None,
 ) -> Project:
     project = Project(
         aliases=clean_aliases(aliases),
+        exclude_from_revenue=exclude_from_revenue,
         organization_id=organization_id,
         name=name,
         code=code,
@@ -165,7 +167,11 @@ def usage(db: Session, organization_id: str, project_id: str) -> dict:
 
 def _aliases_snapshot(project: Project) -> dict:
     """Los otros nombres en la bitácora, legibles."""
-    return {"aliases": ", ".join(project.aliases or []) or None}
+    # R3-12: la marca cambia los reportes, así que queda en la bitácora.
+    return {
+        "aliases": ", ".join(project.aliases or []) or None,
+        "exclude_from_revenue": bool(project.exclude_from_revenue),
+    }
 
 
 def update_project(
@@ -198,6 +204,8 @@ def update_project(
         project.cancelled_at = None
     if "aliases" in changes:
         changes["aliases"] = clean_aliases(changes["aliases"])
+    if "exclude_from_revenue" in changes and changes["exclude_from_revenue"] is None:
+        del changes["exclude_from_revenue"]
 
     before = {**snapshot(project), **_aliases_snapshot(project)}
     for field, value in changes.items():

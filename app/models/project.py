@@ -1,4 +1,4 @@
-from sqlalchemy import JSON, Column, Date, DateTime, ForeignKey, Numeric, String
+from sqlalchemy import JSON, Boolean, Column, Date, DateTime, ForeignKey, Numeric, String, false
 
 from app.database import Base
 from app.models.mixins import AuditMixin, TenantMixin, UUIDPKMixin
@@ -30,3 +30,7 @@ class Project(Base, UUIDPKMixin, TenantMixin, AuditMixin):
     # R3-06: otros nombres con que aparece en los archivos; el importador los
     # compara normalizados, igual que el nombre y la clave.
     aliases = Column(JSON, nullable=False, default=list, server_default="[]")
+    # R3-12: dinero que entra pero no es venta del negocio (depósitos de paso,
+    # un proyecto de terceros). Por omisión no cuenta en ingresos de los
+    # reportes; el libro y la balanza no cambian.
+    exclude_from_revenue = Column(Boolean, nullable=False, default=False, server_default=false())

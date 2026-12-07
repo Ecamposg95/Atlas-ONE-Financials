@@ -10,6 +10,7 @@ from app.domains.dashboard.service import snapshot_comparison, tracking_start
 from app.domains.reports import service
 from app.domains.reports.export import XLSX_MEDIA_TYPE, to_csv, to_xlsx
 from app.security.deps import get_current_org_id
+from app.services.dimensions import excluded_project_ids
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
@@ -27,16 +28,31 @@ def dimension_params(
     return {"business_unit_id": business_unit_id, "fiscal_entity_id": fiscal_entity_id}
 
 
+def project_exclusion(
+    exclude_project_ids: list[str] | None = Query(default=None),
+    include_excluded: bool = Query(default=False),
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+) -> list[str]:
+    """R3-12: proyectos fuera de los ingresos. Por omisión los marcados con
+    «No cuenta como ingreso»; `include_excluded` los devuelve y
+    `exclude_project_ids` agrega otros. Ids de otra empresa se ignoran."""
+    return excluded_project_ids(db, org_id, exclude_project_ids, include_flagged=not include_excluded)
+
+
 @router.get("/profit-loss")
 def profit_loss(
     start: date_type | None = Query(default=None),
     end: date_type | None = Query(default=None),
     dims: dict = Depends(dimension_params),
+    excluded: list[str] = Depends(project_exclusion),
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
 ):
     default_start, default_end = _default_month_range(db, org_id)
-    report = service.profit_loss(db, org_id, start or default_start, end or default_end, **dims)
+    report = service.profit_loss(
+        db, org_id, start or default_start, end or default_end, exclude_project_ids=excluded, **dims
+    )
     # Desde cuándo la empresa lleva sus números aquí: la UI no compara contra
     # un periodo anterior a esa fecha (sólo diría que antes no se registraba).
     return {**report, "tracking_start": tracking_start(db, org_id)}
@@ -111,16 +127,25 @@ def net_worth(
 
 
 def _export_table(
-    db: Session, org_id: str, report: str, start: date_type, end: date_type, dims: dict
+    db: Session,
+    org_id: str,
+    report: str,
+    start: date_type,
+    end: date_type,
+    dims: dict,
+    excluded: list[str] | None = None,
 ) -> tuple[list[str], list[list], str, str, set[int]]:
     """Arma la tabla exportable de un reporte: (encabezados, filas, nombre de
     archivo, título de hoja, columnas de dinero). La usan el CSV y el XLSX, así
     las dos descargas dicen exactamente lo mismo."""
     if report == "profit-loss":
-        data = service.profit_loss(db, org_id, start, end, **dims)
+        data = service.profit_loss(db, org_id, start, end, exclude_project_ids=excluded, **dims)
         rows = [["INGRESOS", "", ""]]
         rows += [[line["code"], line["name"], line["amount"]] for line in data["revenue"]]
         rows.append(["", "Total de ingresos", data["total_revenue"]])
+        if data["total_excluded"]:
+            # Para que el contador cuadre contra la balanza.
+            rows.append(["", "Excluido (proyectos fuera de ingresos)", data["total_excluded"]])
         rows.append(["GASTOS", "", ""])
         rows += [[line["code"], line["name"], line["amount"]] for line in data["expenses"]]
         rows.append(["", "Total de gastos", data["total_expenses"]])
@@ -229,6 +254,7 @@ def export_report(
     start: date_type | None = Query(default=None),
     end: date_type | None = Query(default=None),
     dims: dict = Depends(dimension_params),
+    excluded: list[str] = Depends(project_exclusion),
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
 ):
@@ -239,7 +265,7 @@ def export_report(
     default_start, default_end = _default_month_range(db, org_id)
     start = start or default_start
     end = end or default_end
-    headers, rows, name, sheet_title, money = _export_table(db, org_id, report, start, end, dims)
+    headers, rows, name, sheet_title, money = _export_table(db, org_id, report, start, end, dims, excluded)
 
     if file_format == "xlsx":
         return Response(
