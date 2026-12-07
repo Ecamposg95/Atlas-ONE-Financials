@@ -1297,6 +1297,9 @@ export interface BankLine {
   status: 'PENDING' | 'MATCHED' | 'IGNORED'
   difference: string | null
   note: string | null
+  resolution?: BankLineResolution | null
+  source_type?: string | null
+  source_id?: string | null
   matches: BankTransactionBrief[]
   suggestions: { kind: 'EXACT' | 'GROUP'; transactions: BankTransactionBrief[] }[]
 }
@@ -1437,4 +1440,23 @@ export interface ReleasesResponse {
   unseen_count: number
   latest: string | null
   last_seen: string | null
+}
+
+/** Cómo se resolvió un renglón conciliado (R3-14): ligado a lo que ya existía
+ *  o creado desde el renglón (traspaso o liquidación de procesador). */
+export type BankLineResolution = 'MATCH' | 'TRANSFER' | 'SETTLEMENT'
+
+export interface BankSettlementPreview {
+  processor_account_id: string
+  processor_name: string
+  bank_account_id: string
+  bank_name: string
+  date: string
+  reference: string | null
+  net_amount: string
+  fee_rate: string | null
+  suggested_fee: string
+  gross_amount: string
+  available: string
+  enough: boolean
 }
