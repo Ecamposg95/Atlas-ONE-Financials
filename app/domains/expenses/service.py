@@ -12,7 +12,12 @@ from app.models.contact import Vendor
 from app.models.expense import Expense
 from app.domains.income.service import repost_fields, resolve_tax, validate_money_account, validate_project
 from app.domains.periods.service import assert_month_open
-from app.services.accounting.rules import expense_paid_entry, expense_reclassification_entry
+from app.domains.income.corrections import assert_allowed_rate, payment_date, rate_changes
+from app.services.accounting.rules import (
+    expense_paid_entry,
+    expense_reclassification_entry,
+    expense_vat_reclassification_entry,
+)
 from app.services.change_log import record_change, snapshot
 from app.services.operation_dates import assert_not_future, company_today
 from app.services.taxes import resolve_treatment, retention_from_rate, split_total
@@ -268,9 +273,11 @@ def cancel_expense(
 # abierto y un motivo se corrige lo que no mueve dinero: proveedor, referencia,
 # notas y categoría (ésta con póliza de reclasificación). Fecha, monto, cuenta
 # y concepto (R3-02) se corrigen revirtiendo el pago con su fecha original y
-# reemitiéndolo con los datos nuevos, todo en una transacción.
+# reemitiéndolo con los datos nuevos, todo en una transacción. La tasa de IVA
+# (R3-03) sola se corrige con una póliza de reclasificación de IVA; junto con
+# fecha, monto, cuenta o concepto, entra en la reemisión.
 PAID_REPOST = ("date", "amount", "financial_account_id", "description")
-PAID_CORRECTABLE = ("category_id", "vendor_id", "reference", "notes", "tax_treatment", *PAID_REPOST)
+PAID_CORRECTABLE = ("category_id", "vendor_id", "reference", "notes", "tax_treatment", "tax_rate", *PAID_REPOST)
 RETENTION_FIELDS = ("retention_isr", "retention_iva", "retention_isr_rate", "retention_iva_rate")
 PENDING_EDITABLE = (
     "date",
@@ -310,6 +317,48 @@ def _reclassify(db: Session, org_id: str, expense: Expense, old_category_id: str
     tag_entry(entry, expense.business_unit_id, expense.fiscal_entity_id)
 
 
+def _reclassify_vat(
+    db: Session, org_id: str, expense: Expense, old_tax: Decimal, category_id: str, user_id: str
+) -> None:
+    """R3-03: la tasa de IVA de un gasto pagado cambió sin mover dinero. La
+    diferencia de IVA pasa entre la cuenta del gasto y el IVA acreditable, en
+    la fecha del pago (donde se asentó el IVA). Ligada al gasto."""
+    delta = Decimal(expense.tax_amount) - Decimal(old_tax)
+    if delta == 0:
+        return
+    when = payment_date(db, org_id, "expense", expense, "EXPENSE")
+    assert_month_open(db, org_id, when, "corregir el IVA de este gasto")
+    category = _validate_category(db, org_id, category_id, require_active=False)
+    entry = expense_vat_reclassification_entry(
+        db,
+        org_id,
+        description=f"Reclasificación de IVA: {expense.description} (IVA {_pct(expense.tax_rate)})",
+        tax_delta=delta,
+        date=when,
+        expense_account_code=category.account_code,
+        source_id=expense.id,
+        created_by=user_id,
+    )
+    tag_entry(entry, expense.business_unit_id, expense.fiscal_entity_id)
+
+
+def _pct(rate) -> str:
+    return f"{(Decimal(rate) * 100).normalize():f} %"
+
+
+def assert_paid_rate_correctable(expense: Expense, changes: dict) -> None:
+    """V1 de R3-03: con retenciones no se corrige la tasa de lo pagado, porque
+    cambiar la base cambia lo retenido y eso lo decide contabilidad."""
+    if expense.status != "PAID" or not rate_changes(expense, changes):
+        return
+    assert_allowed_rate(changes["tax_rate"])
+    if Decimal(expense.retention_isr) > 0 or Decimal(expense.retention_iva) > 0:
+        raise ValueError(
+            "Este gasto tiene retenciones: por ahora su tasa de IVA no se corrige aquí, porque cambiaría "
+            "lo retenido. Pide a contabilidad que lo revise."
+        )
+
+
 def update_expense(
     db: Session, org_id: str, expense: Expense, changes: dict, user_id: str, reason: str | None = None
 ) -> Expense:
@@ -336,11 +385,11 @@ def apply_expense_update(
         if locked:
             raise ValueError(
                 "De un gasto pagado se corrigen fecha, monto, cuenta, concepto, categoría, proveedor, "
-                "referencia, notas y tratamiento de IVA. La tasa de IVA y las retenciones de lo pagado "
-                "no se cambian aquí."
+                "referencia, notas e IVA. Las retenciones de lo pagado no se cambian aquí."
             )
         if not reason or len(reason) < 3:
             raise ValueError("Explica el motivo de la corrección: queda en el historial.")
+        assert_paid_rate_correctable(expense, changes)
     if expense.status == "PAID" and repost_fields(expense, changes, PAID_REPOST):
         _correct_paid(db, org_id, expense, changes, user_id, reason)
         return expense
@@ -351,6 +400,7 @@ def apply_expense_update(
             assert_month_open(db, org_id, changes["date"], "mover el gasto a esa fecha")
     before = snapshot(expense)
     old_category_id = expense.category_id
+    old_tax = Decimal(expense.tax_amount)
     if "project_id" in changes:
         validate_project(db, org_id, changes["project_id"])
         expense.project_id = changes["project_id"]
@@ -401,8 +451,12 @@ def apply_expense_update(
             setattr(expense, amount_field, retention_from_rate(expense.subtotal, rate, amount))
         if Decimal(expense.retention_isr) + Decimal(expense.retention_iva) >= Decimal(expense.amount):
             raise ValueError("Las retenciones no pueden ser iguales o mayores que el total.")
-    if expense.status == "PAID" and expense.category_id != old_category_id:
-        _reclassify(db, org_id, expense, old_category_id, user_id)
+    if expense.status == "PAID":
+        # Primero el IVA, en la cuenta de la categoría anterior; luego la
+        # categoría mueve la base ya corregida a la cuenta nueva.
+        _reclassify_vat(db, org_id, expense, old_tax, old_category_id, user_id)
+        if expense.category_id != old_category_id:
+            _reclassify(db, org_id, expense, old_category_id, user_id)
     record_change(db, org_id, expense, "UPDATE", user_id, before=before, after=snapshot(expense), reason=reason)
     return expense
 
@@ -460,8 +514,9 @@ def _correct_paid(
         expense.description = changes["description"].strip()
     if changes.get("date"):
         expense.date = changes["date"]
-    if changes.get("amount") is not None:
-        tax = split_total(changes["amount"], Decimal(expense.tax_rate))
+    new_rate = Decimal(changes["tax_rate"]) if changes.get("tax_rate") is not None else Decimal(expense.tax_rate)
+    if changes.get("amount") is not None or new_rate != Decimal(expense.tax_rate):
+        tax = split_total(changes.get("amount") or Decimal(expense.amount), new_rate)
         expense.amount = tax.total
         expense.subtotal = tax.subtotal
         expense.tax_rate = tax.tax_rate
@@ -474,7 +529,7 @@ def _correct_paid(
                 setattr(expense, f"retention_{kind}", retention_from_rate(expense.subtotal, rate, None))
         if Decimal(expense.retention_isr) + Decimal(expense.retention_iva) >= Decimal(expense.amount):
             raise ValueError("Las retenciones no pueden ser iguales o mayores que el total.")
-    if "tax_treatment" in changes:
+    if "tax_treatment" in changes or changes.get("tax_rate") is not None:
         expense.tax_treatment = resolve_treatment(
             expense.tax_rate, changes.get("tax_treatment"), current=expense.tax_treatment
         )
@@ -488,7 +543,7 @@ def _correct_paid(
 
 
 # R2·HU-04: lo que se corrige de varios gastos a la vez. Nada que mueva dinero.
-BULK_FIELDS = ("category_id", "tax_treatment", "vendor_id", "project_id")
+BULK_FIELDS = ("category_id", "tax_rate", "tax_treatment", "vendor_id", "project_id")
 BULK_MAX = 500
 
 
@@ -510,7 +565,7 @@ def bulk_update_expenses(
     """
     unknown = [field for field in changes if field not in BULK_FIELDS]
     if unknown:
-        raise ValueError("En lote sólo se corrigen categoría, tratamiento de IVA, proveedor y proyecto.")
+        raise ValueError("En lote sólo se corrigen categoría, IVA, proveedor y proyecto.")
     if not changes:
         raise ValueError("Elige qué corregir.")
     reason = (reason or "").strip()

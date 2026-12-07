@@ -1,10 +1,12 @@
-/** Detalle de un ingreso o gasto: corregirlo mientras está pendiente y ver su historial.
+/** Detalle de un ingreso o gasto: corregirlo y ver su historial.
  *
- *  Pendiente no tiene movimiento ni póliza, así que se puede corregir. De un gasto
- *  pagado (R2·HU-02) o un ingreso cobrado (R2·HU-02.d) se corrigen categoría,
- *  tratamiento de IVA, notas y, en ingresos, cliente, con motivo, mientras el mes
- *  esté abierto; monto, fecha y cuenta exigen cancelar (reverso) y volver a registrar.
- *  Cada cambio queda en el historial con su valor anterior (HU-09).
+ *  Pendiente no tiene movimiento ni póliza, así que se corrige directo. De un gasto
+ *  pagado o un ingreso cobrado (R3-02, G5) se corrigen fecha, monto, cuenta,
+ *  concepto, IVA 16/8 (R3-03, G8), categoría, notas y, en ingresos, cliente, siempre
+ *  con motivo y mientras los meses estén abiertos. Antes de guardar se ven las
+ *  pólizas que nacerían: el reverso con la fecha original y la reemisión, o la
+ *  reclasificación cuando el dinero no se mueve. Cada cambio queda en el historial
+ *  con su valor anterior (HU-09).
  */
 
 import { useEffect, useState } from 'react'
@@ -22,7 +24,7 @@ import { ProvenanceLine } from '@/features/imports/ProvenanceLine'
 import { formatDate, formatMoney } from '@/lib/format'
 import { TaxSelect } from '@/components/ui/TaxSelect'
 import { TREATMENT_LABELS, defaultTreatment } from '@/lib/taxes'
-import type { CfdiOperationFields, Contact, TaxTreatment } from '@/types/api'
+import type { CfdiOperationFields, Contact, CorrectionPreview, TaxTreatment } from '@/types/api'
 
 interface Operation extends CfdiOperationFields {
   id: string
@@ -41,11 +43,6 @@ interface Operation extends CfdiOperationFields {
   retention_isr?: string
   retention_iva?: string
 }
-
-const UNTAXED_OPTIONS = (['UNCLASSIFIED', 'ZERO_RATED', 'EXEMPT', 'NOT_OBJECT'] as TaxTreatment[]).map((value) => ({
-  value,
-  label: TREATMENT_LABELS[value],
-}))
 
 type Tab = 'detail' | 'history'
 
@@ -101,6 +98,8 @@ export function OperationDetailModal({
   })
   const [reason, setReason] = useState('')
   const [cfdi, setCfdi] = useState(EMPTY_CFDI)
+  // La vista previa vale para el payload con el que se pidió; cualquier cambio la invalida.
+  const [preview, setPreview] = useState<{ key: string; data: CorrectionPreview } | null>(null)
   const categoryOptions = categories
     .filter((category) => category.active !== false || category.id === operation?.category_id)
     .map((category) => ({
@@ -113,6 +112,7 @@ export function OperationDetailModal({
     setTab('detail')
     setError(null)
     setReason('')
+    setPreview(null)
   }, [operation?.id])
 
   useEffect(() => {
@@ -131,21 +131,42 @@ export function OperationDetailModal({
     setCfdi(cfdiFrom(operation))
   }, [operation])
 
+  /** Lo que cambió de lo pagado o cobrado: el historial registra justo eso. */
+  function correctionPayload(): Record<string, unknown> {
+    if (!operation) return {}
+    const payload: Record<string, unknown> = {}
+    if (form.date !== operation.date) payload.date = form.date
+    if (form.description.trim() !== operation.description) payload.description = form.description.trim()
+    if (Number(form.amount) !== Number(operation.amount)) payload.amount = form.amount
+    if (form.financial_account_id && form.financial_account_id !== (operation.financial_account_id ?? ''))
+      payload.financial_account_id = form.financial_account_id
+    const rateChanged = Number(form.tax_rate) !== Number(operation.tax_rate ?? 0)
+    if (rateChanged) payload.tax_rate = form.tax_rate
+    if (rateChanged || (operation.tax_treatment !== undefined && form.tax_treatment !== operation.tax_treatment))
+      payload.tax_treatment = form.tax_treatment
+    if (form.category_id !== operation.category_id) payload.category_id = form.category_id
+    if (form.notes !== (operation.notes ?? '')) payload.notes = form.notes || null
+    if (customers && form.customer_id !== (operation.customer_id ?? '')) payload.customer_id = form.customer_id || null
+    return payload
+  }
+
   const saveMutation = useMutation({
     mutationFn: async (target: 'edit' | 'correction' | 'cfdi') => {
       if (!operation) return
       const treatmentChanged = operation.tax_treatment !== undefined && form.tax_treatment !== operation.tax_treatment
       if (target === 'correction') {
-        // Lo pagado o cobrado: sólo lo que no mueve dinero, siempre con motivo.
-        const payload: Record<string, unknown> = {}
-        if (form.category_id !== operation.category_id) payload.category_id = form.category_id
-        if (treatmentChanged) payload.tax_treatment = form.tax_treatment
-        if (form.notes !== (operation.notes ?? '')) payload.notes = form.notes || null
-        if (customers && form.customer_id !== (operation.customer_id ?? ''))
-          payload.customer_id = form.customer_id || null
+        // Lo pagado o cobrado: primero la vista previa de las pólizas, luego se confirma.
+        const payload = correctionPayload()
         if (Object.keys(payload).length === 0) return
+        const key = JSON.stringify(payload)
+        if (preview?.key !== key) {
+          const response = await api.post<CorrectionPreview>(`${endpoint}/${operation.id}/correction-preview`, payload)
+          setPreview({ key, data: response.data })
+          return 'previewed'
+        }
         await api.patch(`${endpoint}/${operation.id}`, { ...payload, reason: reason.trim() })
         setReason('')
+        setPreview(null)
         return
       }
       // Sólo lo que cambió: el historial registra exactamente lo que se tocó.
@@ -167,8 +188,9 @@ export function OperationDetailModal({
       if (Object.keys(payload).length === 0) return
       await api.patch(`${endpoint}/${operation.id}`, payload)
     },
-    onSuccess: () => {
+    onSuccess: (outcome) => {
       setError(null)
+      if (outcome === 'previewed') return
       onSaved()
       setTab('history')
     },
@@ -179,6 +201,17 @@ export function OperationDetailModal({
   const editable = operation.status === 'PENDING' && canWrite
   const correctable = operation.status === 'PAID' && paidCorrections && canWrite
   const customer = customers?.find((item) => item.id === operation.customer_id)
+  const withheld = Number(operation.retention_isr ?? 0) + Number(operation.retention_iva ?? 0) > 0
+  const correctionKey = correctable ? JSON.stringify(correctionPayload()) : '{}'
+  const pendingChanges = correctionKey !== '{}'
+  const previewFresh = preview !== null && preview.key === correctionKey
+  const noun = customers ? 'ingreso' : 'gasto'
+  const paidWord = customers ? 'cobro' : 'pago'
+  /** Cualquier cambio del formulario de corrección invalida la vista previa. */
+  function setCorrection(next: typeof form) {
+    setForm(next)
+    setPreview(null)
+  }
 
   return (
     <Modal title={operation.description} open onClose={onClose}>
@@ -339,7 +372,7 @@ export function OperationDetailModal({
               : operation.status === 'CANCELLED'
                 ? 'Está cancelada: ya no se puede modificar.'
                 : correctable
-                  ? `Ya movió dinero: monto, fecha y cuenta sólo se corrigen cancelándolo (se registra un reverso) y registrándolo de nuevo. Categoría, IVA, notas${customers ? ' y cliente' : ''} se corrigen aquí.`
+                  ? `Ya movió dinero. Abajo la corriges: nada se borra, el ${paidWord} original queda revertido en su fecha y el corregido se registra con folio del mes que corresponde.`
                   : 'Ya movió dinero: para corregirla, cancélala con el botón Cancelar de la lista (se registra un reverso que deshace el movimiento de dinero) y regístrala de nuevo. Así la contabilidad conserva el rastro.'}
           </p>
           {correctable ? (
@@ -353,17 +386,67 @@ export function OperationDetailModal({
               <div>
                 <h3 className="text-sm font-semibold">Corregir</h3>
                 <p className="text-xs text-muted">
-                  Cambiar la categoría registra una póliza de reclasificación en la fecha{' '}
-                  {customers ? 'del ingreso' : 'del gasto'}; el
-                  dinero y el IVA no se mueven. Si el mes ya está cerrado, hay que reabrirlo.
+                  Fecha, monto, cuenta o concepto: se revierte el {paidWord} con su fecha original y se registra el
+                  corregido. Categoría o IVA solos: una póliza de reclasificación, sin mover dinero. Los meses
+                  involucrados deben estar abiertos.
                 </p>
               </div>
+              <TextInput
+                label="Concepto"
+                required
+                maxLength={500}
+                value={form.description}
+                onChange={(event) => setCorrection({ ...form, description: event.target.value })}
+              />
+              <div className="grid grid-cols-2 gap-3">
+                <TextInput
+                  label="Monto total"
+                  required
+                  inputMode="decimal"
+                  value={form.amount}
+                  onChange={(event) => setCorrection({ ...form, amount: event.target.value })}
+                />
+                <TextInput
+                  label={`Fecha del ${paidWord}`}
+                  type="date"
+                  required
+                  value={form.date}
+                  onChange={(event) => setCorrection({ ...form, date: event.target.value })}
+                />
+              </div>
+              <SelectInput
+                label={accountLabel}
+                required
+                options={accounts
+                  .filter((account) => account.active || account.id === form.financial_account_id)
+                  .map((account) => ({ value: account.id, label: account.name }))}
+                value={form.financial_account_id}
+                onChange={(event) => setCorrection({ ...form, financial_account_id: event.target.value })}
+              />
+              {operation.tax_rate !== undefined ? (
+                withheld ? (
+                  <p className="text-xs text-muted">
+                    IVA {formatRate(operation.tax_rate)}: este {noun} tiene retenciones, así que su tasa la corrige
+                    contabilidad.
+                  </p>
+                ) : (
+                  <TaxSelect
+                    total={form.amount}
+                    rate={form.tax_rate}
+                    treatment={form.tax_treatment}
+                    onRateChange={(rate) => setCorrection({ ...form, tax_rate: rate })}
+                    onTaxChange={(rate, treatment) =>
+                      setCorrection({ ...form, tax_rate: rate, tax_treatment: treatment })
+                    }
+                  />
+                )
+              ) : null}
               <SelectInput
                 label="Categoría"
                 required
                 options={categoryOptions}
                 value={form.category_id}
-                onChange={(event) => setForm({ ...form, category_id: event.target.value })}
+                onChange={(event) => setCorrection({ ...form, category_id: event.target.value })}
               />
               {customers ? (
                 <SelectInput
@@ -371,22 +454,13 @@ export function OperationDetailModal({
                   placeholder="Sin cliente"
                   options={customers.map((item) => ({ value: item.id, label: item.name }))}
                   value={form.customer_id}
-                  onChange={(event) => setForm({ ...form, customer_id: event.target.value })}
-                />
-              ) : null}
-              {Number(operation.tax_rate ?? 0) === 0 && operation.tax_treatment ? (
-                <SelectInput
-                  label="Tratamiento de IVA"
-                  hint="Sin IVA puede ser tasa 0, exento o no objeto; lo confirma contabilidad."
-                  options={UNTAXED_OPTIONS}
-                  value={form.tax_treatment}
-                  onChange={(event) => setForm({ ...form, tax_treatment: event.target.value as TaxTreatment })}
+                  onChange={(event) => setCorrection({ ...form, customer_id: event.target.value })}
                 />
               ) : null}
               <TextInput
                 label="Notas (opcional)"
                 value={form.notes}
-                onChange={(event) => setForm({ ...form, notes: event.target.value })}
+                onChange={(event) => setCorrection({ ...form, notes: event.target.value })}
               />
               <TextInput
                 label="Motivo de la corrección"
@@ -397,10 +471,27 @@ export function OperationDetailModal({
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
               />
+              {previewFresh && preview ? <PreviewPanel preview={preview.data} noun={noun} /> : null}
               {error ? <p className="text-sm text-neg">{error}</p> : null}
-              <div className="flex justify-end">
-                <Button type="submit" disabled={saveMutation.isPending}>
-                  {saveMutation.isPending ? 'Guardando…' : 'Guardar corrección'}
+              <div className="flex justify-end gap-2">
+                {previewFresh ? (
+                  <Button variant="ghost" onClick={() => setPreview(null)} disabled={saveMutation.isPending}>
+                    Seguir editando
+                  </Button>
+                ) : null}
+                <Button
+                  type="submit"
+                  disabled={
+                    saveMutation.isPending || !pendingChanges || (previewFresh && preview?.data.needs_authorization)
+                  }
+                >
+                  {saveMutation.isPending
+                    ? previewFresh
+                      ? 'Guardando…'
+                      : 'Revisando…'
+                    : previewFresh
+                      ? 'Confirmar corrección'
+                      : 'Ver cómo queda'}
                 </Button>
               </div>
             </form>
@@ -429,5 +520,80 @@ export function OperationDetailModal({
         </div>
       )}
     </Modal>
+  )
+}
+
+const ROLE_LABELS: Record<CorrectionPreview['entries'][number]['role'], string> = {
+  REVERSAL: 'Reverso',
+  REISSUE: 'Corregida',
+  RECLASSIFICATION: 'Reclasificación',
+}
+
+/** Vista previa de la corrección: pólizas y movimientos que nacerían. */
+function PreviewPanel({ preview, noun }: { preview: CorrectionPreview; noun: string }) {
+  const { operation } = preview
+  return (
+    <div className="space-y-3 rounded-lg border border-border bg-surface-2/40 p-3 text-sm">
+      <p className="font-medium">Así quedaría. Todavía no se guardó nada.</p>
+      <p className="figures text-xs text-muted">
+        {formatDate(operation.date)} · Total {formatMoney(operation.amount)} · Base {formatMoney(operation.subtotal)}
+        {Number(operation.tax_amount) > 0
+          ? ` · IVA ${formatRate(operation.tax_rate)} ${formatMoney(operation.tax_amount)}`
+          : ' · Sin IVA'}
+      </p>
+      {preview.needs_authorization ? (
+        <p className="text-xs text-neg">
+          Este monto llega al umbral de autorización: pide a quien autoriza que haga la corrección.
+        </p>
+      ) : null}
+      {preview.entries.length === 0 ? (
+        <p className="text-xs text-muted">No se registra ninguna póliza: sólo cambia el historial del {noun}.</p>
+      ) : (
+        <ul className="space-y-2">
+          {preview.entries.map((entry) => (
+            <li key={entry.folio} className="rounded border border-border bg-surface px-3 py-2">
+              <p className="text-xs">
+                <span className="font-medium text-ink">{ROLE_LABELS[entry.role]}</span>
+                <span className="text-muted">
+                  {' '}
+                  · <span className="figures">{entry.folio}</span> · {formatDate(entry.date)}
+                </span>
+              </p>
+              <table className="mt-1 w-full text-xs">
+                <tbody>
+                  {entry.lines.map((line, index) => (
+                    <tr key={index}>
+                      <td className="py-0.5 text-muted">
+                        <span className="figures">{line.account_code}</span> {line.account_name}
+                      </td>
+                      <td className="figures py-0.5 text-right">
+                        {Number(line.debit) > 0 ? formatMoney(line.debit) : ''}
+                      </td>
+                      <td className="figures py-0.5 text-right">
+                        {Number(line.credit) > 0 ? formatMoney(line.credit) : ''}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </li>
+          ))}
+        </ul>
+      )}
+      {preview.movements.length > 0 ? (
+        <ul className="space-y-0.5 text-xs text-muted">
+          {preview.movements.map((movement, index) => (
+            <li key={index}>
+              {movement.transaction_type.startsWith('REVERSAL') ? 'Revierte' : 'Registra'}{' '}
+              <span className="figures text-ink">{formatMoney(movement.amount)}</span> en{' '}
+              {movement.account_name ?? 'la cuenta'} el {formatDate(movement.date)}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-xs text-muted">El dinero no se mueve: los saldos quedan igual.</p>
+      )}
+      <p className="text-xs text-muted">Los folios son provisionales: se asignan al confirmar.</p>
+    </div>
   )
 }

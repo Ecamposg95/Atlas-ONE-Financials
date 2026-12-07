@@ -168,6 +168,8 @@ export function OperationsPage({ config }: { config: Config }) {
   const [detailFor, setDetailFor] = useState<Operation | null>(null)
   const [cancelFor, setCancelFor] = useState<Operation | null>(null)
   const [cancelReason, setCancelReason] = useState('')
+  // R3-02: el reverso de lo pagado va en la fecha original (mes de la operación) o hoy.
+  const [reversalDate, setReversalDate] = useState<'original' | 'today'>('original')
   const [error, setError] = useState<string | null>(null)
   // Datos para la factura: sólo en ingresos, opcionales.
   const [cfdi, setCfdi] = useState(EMPTY_CFDI)
@@ -314,9 +316,11 @@ export function OperationsPage({ config }: { config: Config }) {
         await api.get<Page<Operation>>(config.endpoint, {
           params: { status: 'PAID', start: futureFrom, limit: 1 },
         })
-      ).data.total,
+      ).data,
   })
-  const futureCount = futurePaid ?? 0
+  const futureCount = futurePaid?.total ?? 0
+  // Si es una sola, el aviso lleva directo a corregirla (R3-02).
+  const futureOnly = futureCount === 1 ? (futurePaid?.items[0] ?? null) : null
   const reviewingFuture = statusFilter === 'PAID' && filters.start === futureFrom && !filters.end
 
   const categoryName = useMemo(() => {
@@ -412,8 +416,8 @@ export function OperationsPage({ config }: { config: Config }) {
   })
 
   const cancelMutation = useMutation({
-    mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
-      await api.post(`${config.endpoint}/${id}/cancel`, { reason: reason.trim() })
+    mutationFn: async ({ id, reason, when }: { id: string; reason: string; when: 'original' | 'today' }) => {
+      await api.post(`${config.endpoint}/${id}/cancel`, { reason: reason.trim(), reversal_date: when })
     },
     onSuccess: () => {
       invalidate()
@@ -426,6 +430,7 @@ export function OperationsPage({ config }: { config: Config }) {
   function openCancel(item: Operation) {
     setError(null)
     setCancelReason('')
+    setReversalDate('original')
     setCancelFor(item)
   }
 
@@ -644,17 +649,28 @@ export function OperationsPage({ config }: { config: Config }) {
               ? `${config.noun.slice(0, -1)} ${config.paidLabel.toLowerCase()}`
               : `${config.noun} ${config.paidLabel.toLowerCase()}s`}{' '}
             con fecha futura: lo ya {config.kind === 'income' ? 'cobrado' : 'pagado'} debe llevar la fecha en que ocurrió.
+            {canWrite ? ' Corrígelo con la fecha real: el registro con fecha futura queda revertido.' : null}
           </span>
-          <button
-            type="button"
-            onClick={() => {
-              setStatusFilter('PAID')
-              setFilters({ start: futureFrom, end: '' })
-            }}
-            className="text-xs font-medium text-accent underline"
-          >
-            Revisar
-          </button>
+          {futureOnly && canWrite ? (
+            <button
+              type="button"
+              onClick={() => setDetailFor(futureOnly)}
+              className="text-xs font-medium text-accent underline"
+            >
+              Corregir fecha
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setStatusFilter('PAID')
+                setFilters({ start: futureFrom, end: '' })
+              }}
+              className="text-xs font-medium text-accent underline"
+            >
+              Revisar y corregir
+            </button>
+          )}
         </div>
       ) : null}
       <PageHeader
@@ -1145,13 +1161,16 @@ export function OperationsPage({ config }: { config: Config }) {
             onSubmit={(event) => {
               event.preventDefault()
               setError(null)
-              cancelMutation.mutate({ id: cancelFor.id, reason: cancelReason })
+              cancelMutation.mutate({ id: cancelFor.id, reason: cancelReason, when: reversalDate })
             }}
             className="space-y-3"
           >
             {cancelFor.status === 'PAID' ? (
               <div className="rounded-lg border border-warn/40 bg-warn/10 px-3 py-2.5 text-sm">
-                <p className="font-medium">Ya movió dinero: se registra un reverso con fecha de hoy.</p>
+                <p className="font-medium">
+                  Ya movió dinero: se registra un reverso{' '}
+                  {reversalDate === 'original' ? `con su fecha original (${formatDate(cancelFor.date)})` : 'con fecha de hoy'}.
+                </p>
                 <p className="mt-1 text-muted">
                   {config.kind === 'income' ? (
                     <>
@@ -1169,6 +1188,18 @@ export function OperationsPage({ config }: { config: Config }) {
                   Nada se borra: la operación original y su reverso quedan en el historial.
                 </p>
               </div>
+            ) : null}
+            {cancelFor.status === 'PAID' ? (
+              <SelectInput
+                label="¿En qué fecha va el reverso?"
+                hint="En la fecha original, el mes de la operación queda como si no hubiera ocurrido (ese mes debe estar abierto). Hoy, el reverso cae en este mes."
+                options={[
+                  { value: 'original', label: `En su fecha original (${formatDate(cancelFor.date)})` },
+                  { value: 'today', label: 'Hoy' },
+                ]}
+                value={reversalDate}
+                onChange={(event) => setReversalDate(event.target.value as 'original' | 'today')}
+              />
             ) : (
               <p className="text-sm text-muted">
                 Todavía no movió dinero: sólo deja de estar pendiente. Queda en el historial.

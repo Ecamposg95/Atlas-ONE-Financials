@@ -6,6 +6,13 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.domains.expenses import service
 from app.domains.expenses.listing import expense_export_rows, expense_filters, filter_expenses
+from app.domains.income.corrections import (
+    PREVIEW_REASON,
+    correction_needs_authorization,
+    gate_amount_correction,
+    preview_correction,
+)
+from app.domains.income.schemas import CorrectionPreview
 from app.domains.expenses.schemas import (
     ExpenseBulkUpdate,
     ExpenseCancel,
@@ -220,6 +227,41 @@ def bulk_update_expenses(
     )
 
 
+def _new_amount(expense: Expense, changes: dict):
+    """El monto nuevo de un gasto pagado, o None si la corrección no lo cambia."""
+    amount = changes.get("amount")
+    if expense.status != "PAID" or amount is None or amount == expense.amount:
+        return None
+    return amount
+
+
+@router.post("/{expense_id}/correction-preview", response_model=CorrectionPreview)
+def preview_expense_correction(
+    expense_id: str,
+    payload: ExpenseUpdate,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    membership=Depends(require_role(WRITE_ROLES)),
+):
+    """R3-02 (G5): las pólizas y movimientos que registraría la corrección de
+    un gasto pagado. Aplica la corrección y la deshace: nada se guarda."""
+    expense = _get_expense(db, org_id, expense_id)
+    changes = payload.model_dump(exclude_unset=True)
+    reason = (changes.pop("reason", None) or "").strip() or PREVIEW_REASON
+    new_amount = _new_amount(expense, changes)
+    needs_authorization = new_amount is not None and correction_needs_authorization(
+        db, membership, expense.amount, new_amount
+    )
+    result = preview_correction(
+        db,
+        org_id,
+        expense,
+        lambda: service.apply_expense_update(db, org_id, expense, changes, user.id, reason),
+    )
+    return CorrectionPreview(**result, needs_authorization=needs_authorization)
+
+
 @router.patch("/{expense_id}", response_model=ExpenseRead)
 def patch_expense(
     expense_id: str,
@@ -227,10 +269,22 @@ def patch_expense(
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
     user: User = Depends(get_current_user),
-    _membership=Depends(require_role(WRITE_ROLES)),
+    membership=Depends(require_role(WRITE_ROLES)),
 ):
     expense = _get_expense(db, org_id, expense_id)
     changes = payload.model_dump(exclude_unset=True)
     reason = changes.pop("reason", None)
+    new_amount = _new_amount(expense, changes)
+    if new_amount is not None:
+        # Corregir el monto de lo pagado pasa por la misma autorización que pagarlo.
+        gate_amount_correction(
+            db,
+            membership=membership,
+            user=user,
+            old_amount=expense.amount,
+            new_amount=new_amount,
+            summary=f"Corrección de monto de gasto: {approvals.money(expense.amount)} → "
+            f"{approvals.money(new_amount)} · {expense.description}",
+        )
     expense = service.update_expense(db, org_id, expense, changes, user.id, reason=reason)
     return ExpenseRead.model_validate(expense)

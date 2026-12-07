@@ -228,6 +228,101 @@ def income_reclassification_entry(
     )
 
 
+def expense_vat_reclassification_entry(
+    db: Session,
+    organization_id: str,
+    description: str,
+    tax_delta: Decimal,
+    date: date_type,
+    expense_account_code: str,
+    source_id: str,
+    created_by: str | None = None,
+) -> JournalEntry:
+    """Corrección de la tasa de IVA de un gasto ya pagado (R3-03, decisión B).
+
+    El total pagado no cambia: sólo se reparte distinto entre base e IVA. El
+    dinero no se mueve, así que banco, conciliación y CONTPAQi no ven ruido.
+
+    `tax_delta` = IVA nuevo − IVA anterior.
+    - Sube (p. ej. 0 → 16 %): Cargo IVA acreditable pagado / Abono cuenta del gasto.
+    - Baja (16 % → 8 %): Cargo cuenta del gasto / Abono IVA acreditable pagado.
+
+    Ligada al gasto: si después se cancela o se corrige, su reverso la deshace.
+    """
+    tax_delta = Decimal(tax_delta)
+    if tax_delta == 0:
+        raise AccountingError("La reclasificación de IVA necesita una diferencia distinta de cero.")
+    amount = abs(tax_delta)
+    if tax_delta > 0:
+        lines = [
+            LineSpec(CODE_VAT_CREDITABLE_PAID, debit=amount, description="IVA acreditable"),
+            LineSpec(expense_account_code, credit=amount),
+        ]
+    else:
+        lines = [
+            LineSpec(expense_account_code, debit=amount),
+            LineSpec(CODE_VAT_CREDITABLE_PAID, credit=amount, description="IVA acreditable"),
+        ]
+    return post_journal_entry(
+        db,
+        organization_id,
+        date=date,
+        description=description,
+        lines=lines,
+        source_type="expense",
+        source_id=source_id,
+        created_by=created_by,
+        kind="DIARIO",
+    )
+
+
+def income_vat_reclassification_entry(
+    db: Session,
+    organization_id: str,
+    description: str,
+    tax_delta: Decimal,
+    date: date_type,
+    revenue_account_code: str,
+    source_id: str,
+    created_by: str | None = None,
+) -> JournalEntry:
+    """Corrección de la tasa de IVA de un ingreso ya cobrado (R3-03, decisión B).
+
+    El total cobrado no cambia: sólo se reparte distinto entre base e IVA.
+
+    `tax_delta` = IVA nuevo − IVA anterior.
+    - Sube: Cargo cuenta del ingreso / Abono IVA trasladado cobrado.
+    - Baja: Cargo IVA trasladado cobrado / Abono cuenta del ingreso.
+
+    Ligada al ingreso: si después se cancela o se corrige, su reverso la deshace.
+    """
+    tax_delta = Decimal(tax_delta)
+    if tax_delta == 0:
+        raise AccountingError("La reclasificación de IVA necesita una diferencia distinta de cero.")
+    amount = abs(tax_delta)
+    if tax_delta > 0:
+        lines = [
+            LineSpec(revenue_account_code, debit=amount),
+            LineSpec(CODE_VAT_CHARGED_COLLECTED, credit=amount, description="IVA trasladado"),
+        ]
+    else:
+        lines = [
+            LineSpec(CODE_VAT_CHARGED_COLLECTED, debit=amount, description="IVA trasladado"),
+            LineSpec(revenue_account_code, credit=amount),
+        ]
+    return post_journal_entry(
+        db,
+        organization_id,
+        date=date,
+        description=description,
+        lines=lines,
+        source_type="income",
+        source_id=source_id,
+        created_by=created_by,
+        kind="DIARIO",
+    )
+
+
 def receivable_created_entry(
     db: Session,
     organization_id: str,
