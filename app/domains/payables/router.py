@@ -11,6 +11,7 @@ from app.domains.payables.schemas import (
     DebtCancel,
     PayableCreate,
     PayableRead,
+    PayableUpdate,
     PaymentCreate,
     PaymentReverse,
     SettlementRead,
@@ -179,7 +180,25 @@ def cancel_payable(
     _membership=Depends(require_role(WRITE_ROLES)),
 ):
     payable = _get_payable(db, org_id, payable_id)
-    payable = service.cancel_payable(db, org_id, payable, user.id, payload.reason)
+    payable = service.cancel_payable(
+        db, org_id, payable, user.id, payload.reason, on_original_date=payload.reversal_date == "original"
+    )
+    return PayableRead.model_validate(payable)
+
+
+@router.patch("/{payable_id}", response_model=PayableRead)
+def update_payable(
+    payable_id: str,
+    payload: PayableUpdate,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _membership=Depends(require_role(WRITE_ROLES)),
+):
+    """R3-04: monto y fecha reemiten el registro con reverso; lo demás sólo cambia el dato."""
+    _get_payable(db, org_id, payable_id)
+    changes = payload.model_dump(exclude_unset=True, exclude={"reason"})
+    payable = service.update_payable(db, org_id, payable_id, changes, user.id, payload.reason)
     return PayableRead.model_validate(payable)
 
 

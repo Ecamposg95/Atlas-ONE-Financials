@@ -1438,3 +1438,23 @@ export interface ReleasesResponse {
   latest: string | null
   last_seen: string | null
 }
+
+/** R3-04: corrección de una cuenta por pagar. Monto y fecha piden motivo y
+ *  reemiten el registro con reverso; lo demás sólo cambia el dato. */
+export interface PayableUpdate {
+  amount?: string
+  date?: string
+  due_date?: string
+  vendor_id?: string
+  description?: string
+  reference?: string | null
+  notes?: string | null
+  reason?: string
+}
+
+/** Cancelar una cuenta por pagar: el reverso en la fecha de cada póliza o hoy. */
+export type ReversalDateChoice = 'original' | 'today'
+
+export interface PayableDebt extends Debt {
+  reference?: string | null
+}
