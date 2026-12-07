@@ -100,7 +100,7 @@ def test_kinds_endpoint_lists_fields_with_spanish_labels(client):
     response = client.get("/api/imports/kinds", headers=ctx["headers"])
     assert response.status_code == 200, response.text
     kinds = {kind["code"]: kind for kind in response.json()}
-    assert set(kinds) == {"TORONJA", "INCOMES", "EXPENSES", "CASH"}
+    assert set(kinds) == {"TORONJA", "INCOMES", "EXPENSES", "CASH", "PAYABLES", "LOANS", "CASH_CUTS"}
     assert kinds["TORONJA"]["mappable"] is False
 
     expenses = {f["key"]: f for f in kinds["EXPENSES"]["fields"]}

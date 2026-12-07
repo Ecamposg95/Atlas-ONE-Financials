@@ -78,11 +78,15 @@ def today(
 
 @router.get("/pending", response_model=PendingCashSummary)
 def pending(
+    date: date_type | None = Query(default=None, description="Día a revisar; hoy si no se indica."),
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
 ):
-    """Cajas de sucursal con efectivo que hoy no han entregado su corte."""
-    return PendingCashSummary(**service.pending_overview(db, org_id))
+    """Cajas de sucursal con efectivo que ese día (hoy por omisión) no entregaron su corte."""
+    try:
+        return PendingCashSummary(**service.pending_overview(db, org_id, date))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/hand-over", response_model=CashCutRead)

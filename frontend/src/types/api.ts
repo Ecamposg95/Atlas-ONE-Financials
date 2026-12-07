@@ -1029,7 +1029,7 @@ export interface AssistantUsage {
 
 // --- Importación -------------------------------------------------------------
 
-export type ImportKind = 'TORONJA' | 'INCOMES' | 'EXPENSES' | 'CASH'
+export type ImportKind = 'TORONJA' | 'INCOMES' | 'EXPENSES' | 'CASH' | 'PAYABLES' | 'LOANS' | 'CASH_CUTS'
 export type ImportBatchStatus = 'PREVIEW' | 'CONFIRMED' | 'DISCARDED'
 export type ImportRowStatus = 'OK' | 'ERROR' | 'DUPLICATE' | 'SKIPPED' | 'CREATED'
 
@@ -1541,4 +1541,31 @@ export interface ProjectRevenueFlag {
 export interface DashboardSummaryExclusion {
   excluded_revenue: number
   excluded_project_ids: string[]
+}
+
+// --- Importación: tipos de archivo (R3-07, R3-08) ----------------------------------
+
+export interface ImportKindField {
+  key: string
+  label: string
+  hint: string | null
+  required: boolean
+}
+
+export interface ImportKindDefault {
+  key: string
+  label: string
+  hint: string | null
+}
+
+/** Un tipo de archivo que se puede importar (`GET /api/imports/kinds`). */
+export interface ImportKindInfo {
+  code: ImportKind
+  label: string
+  description: string
+  /** false: formato fijo, sin mapeo de columnas (Toronja). */
+  mappable: boolean
+  fields: ImportKindField[]
+  required: string[]
+  defaults: ImportKindDefault[]
 }

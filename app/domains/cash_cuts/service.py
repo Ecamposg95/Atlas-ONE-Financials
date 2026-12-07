@@ -505,14 +505,19 @@ def central_cash_account(db: Session, organization_id: str) -> FinancialAccount 
     return candidates[0] if candidates else None
 
 
-def pending_overview(db: Session, organization_id: str) -> dict:
-    """Las cajas de sucursal y si ya entregaron hoy.
+def pending_overview(db: Session, organization_id: str, day: date_type | None = None) -> dict:
+    """Las cajas de sucursal y si ya entregaron ese día (hoy si no se indica).
 
-    Una caja está pendiente si tiene efectivo y hoy no entregó su corte. Para
-    cada una: lo que debería haber hoy, el corte de hoy (si hay), la fecha del
-    último corte entregado y cuántos días lleva sin entregar. Sólo lee.
+    Una caja está pendiente si tiene efectivo y ese día no entregó su corte.
+    Hoy se mide con el saldo actual; un día pasado, con lo que debía haber al
+    cierre de ese día (R3-08: «cajas sin entregar por fecha»). Para cada una: lo
+    que debería haber ese día, su corte (si hay), la fecha del último corte
+    entregado hasta ese día y cuántos días lleva sin entregar. Sólo lee.
     """
-    today = organization_today(db, organization_id)
+    current_day = organization_today(db, organization_id)
+    if day is not None and day > current_day:
+        raise ValueError("Los pendientes son de hoy o de un día que ya pasó.")
+    today = day or current_day
     branches = (
         _active_cash_accounts(db, organization_id)
         .filter(FinancialAccount.business_unit_id.isnot(None))
@@ -530,6 +535,7 @@ def pending_overview(db: Session, organization_id: str) -> dict:
                 CashCut.organization_id == organization_id,
                 CashCut.financial_account_id.in_(account_ids),
                 CashCut.status == "DELIVERED",
+                CashCut.date <= today,
             )
             .group_by(CashCut.financial_account_id)
             .all()
@@ -548,7 +554,9 @@ def pending_overview(db: Session, organization_id: str) -> dict:
 
     items = []
     for account in branches:
-        balance = Decimal(account.current_balance or 0)
+        expected = day_flows(db, organization_id, account, today)["expected_closing"]
+        # Hoy, lo que hay en la caja; un día pasado, lo que había al cerrar ese día.
+        balance = Decimal(account.current_balance or 0) if today == current_day else expected
         cut = today_cuts.get(account.id)
         delivered_on = last_delivered.get(account.id)
         items.append(
@@ -558,7 +566,7 @@ def pending_overview(db: Session, organization_id: str) -> dict:
                 "business_unit_id": account.business_unit_id,
                 "business_unit_name": account.business_unit_name,
                 "current_balance": balance,
-                "expected_today": day_flows(db, organization_id, account, today)["expected_closing"],
+                "expected_today": expected,
                 "today_cut_id": cut.id if cut else None,
                 "today_cut_status": cut.status if cut else None,
                 "last_delivered_on": delivered_on,

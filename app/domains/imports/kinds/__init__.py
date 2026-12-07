@@ -54,10 +54,21 @@ class ImportKind:
 
     def check_mapping(self, mapping: dict[str, str]) -> None:
         """Valida que el mapeo traiga lo obligatorio. ValueError con el porqué."""
+        unknown = [key for key in mapping if key not in self.field_keys()]
+        if unknown:
+            raise ValueError(f"Campo de mapeo desconocido: {', '.join(unknown)}.")
         missing = [key for key in self.required if key not in mapping]
         if missing:
             labels = {f.key: f.label for f in self.fields}
             raise ValueError(f"Indica qué columna es {', '.join(labels.get(k, k) for k in missing)}.")
+
+    def resolve_defaults(self, db: Session, org_id: str, defaults: dict) -> dict:
+        """Valida los valores por defecto del lote; sólo se aceptan los que el kind declara."""
+        allowed = {f.key for f in self.defaults}
+        unknown = [key for key in defaults if key not in allowed]
+        if unknown:
+            raise ValueError(f"Valor por defecto desconocido: {', '.join(unknown)}.")
+        return dict(defaults)
 
     def prepare(self, db: Session, org_id: str, mapping: dict, defaults: dict) -> Any:
         """Contexto del lote (índices, cachés) que `classify` reutiliza fila por fila."""
@@ -114,4 +125,4 @@ def all_kinds() -> list[ImportKind]:
 
 
 # Registro de los kinds incluidos (al final: importan de este módulo).
-from app.domains.imports.kinds import generic, toronja  # noqa: E402, F401
+from app.domains.imports.kinds import cash_cuts, generic, loans, payables, toronja  # noqa: E402, F401

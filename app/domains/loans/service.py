@@ -17,7 +17,8 @@ from app.services.accounting.engine import _quantize, assert_period_open
 from app.services.accounting.rules import loan_payment_entry, loan_received_entry
 from app.services.change_log import record_change, snapshot
 from app.services.operation_dates import assert_not_future
-from app.services.reversals import live_source_entries, reverse_for_edit
+from app.services.accounting.coa import CODE_OPENING_BRIDGE
+from app.services.reversals import entry_line_total, live_source_entries, reverse_for_edit
 from app.services.transactions import account_ledger_code, get_locked_account, record_transaction
 
 # Datos que sólo describen el crédito: se corrigen siempre.
@@ -102,14 +103,62 @@ def create_loan(
     notes: str | None = None,
     user_id: str | None = None,
 ) -> Loan:
+    loan = build_loan(
+        db,
+        organization_id,
+        lender=lender,
+        description=description,
+        principal=principal,
+        annual_rate=annual_rate,
+        term_months=term_months,
+        start_date=start_date,
+        financial_account_id=financial_account_id,
+        payment_day=payment_day,
+        notes=notes,
+        user_id=user_id,
+    )
+    db.commit()
+    db.refresh(loan)
+    return loan
+
+
+def build_loan(
+    db: Session,
+    organization_id: str,
+    *,
+    lender: str,
+    description: str,
+    principal: Decimal,
+    annual_rate: Decimal,
+    term_months: int,
+    start_date: date_type,
+    financial_account_id: str | None = None,
+    payment_day: int = 1,
+    notes: str | None = None,
+    user_id: str | None = None,
+    outstanding: Decimal | None = None,
+    opening_date: date_type | None = None,
+) -> Loan:
+    """Da de alta el préstamo y su póliza sin commit (lo usa también el importador).
+
+    `opening_date`: el crédito se recibió antes de la fecha de corte (R3-07). Ese
+    dinero ya está en el saldo de apertura de la cuenta, así que no se registra
+    otra entrada: la deuda vigente al corte (`outstanding`, o el monto si no se
+    da) entra fechada en el corte contra la cuenta puente de apertura (3901).
+    """
     principal = _quantize(Decimal(principal))
+    owed = principal if outstanding is None else _quantize(Decimal(outstanding))
+    if owed <= 0 or owed > principal:
+        raise ValueError("Lo que se debe tiene que ser mayor a cero y no más que el monto del préstamo.")
+    if outstanding is not None and opening_date is None and owed != principal:
+        raise ValueError("Un préstamo nuevo debe exactamente lo prestado.")
 
     loan = Loan(
         organization_id=organization_id,
         lender=lender,
         description=description,
         principal=principal,
-        outstanding=principal,
+        outstanding=owed,
         annual_rate=Decimal(annual_rate),
         term_months=term_months,
         start_date=start_date,
@@ -120,12 +169,30 @@ def create_loan(
     )
     db.add(loan)
     db.flush()
-    _post_receipt(db, organization_id, loan, user_id)
+    if opening_date is not None:
+        loan_received_entry(
+            db,
+            organization_id,
+            description=f"Préstamo vigente al corte: {loan.lender}",
+            amount=owed,
+            date=opening_date,
+            source_id=loan.id,
+            created_by=user_id,
+            cash_account_code=CODE_OPENING_BRIDGE,
+        )
+    else:
+        _post_receipt(db, organization_id, loan, user_id)
     record_change(db, organization_id, loan, "CREATE", user_id)
-
-    db.commit()
-    db.refresh(loan)
+    db.flush()
     return loan
+
+
+def registered_at_opening(db: Session, organization_id: str, loan: Loan) -> bool:
+    """Entró con la apertura: su póliza vigente carga la cuenta puente 3901."""
+    return any(
+        entry_line_total(db, entry, CODE_OPENING_BRIDGE, "debit") > 0
+        for entry in live_source_entries(db, organization_id, "loan", loan.id)
+    )
 
 
 def _post_receipt(db: Session, organization_id: str, loan: Loan, user_id: str | None) -> None:
@@ -174,6 +241,12 @@ def financial_lock_reason(db: Session, organization_id: str, loan: Loan) -> str 
         return (
             "Este préstamo ya no está vigente: sólo se pueden corregir el acreedor, "
             "el concepto, el día de pago y las notas."
+        )
+    if registered_at_opening(db, organization_id, loan):
+        return (
+            "Este préstamo entró con la apertura (lo que se debía al corte): su monto, "
+            "tasa, plazo, fecha y cuenta ya no se cambian; sólo el acreedor, el concepto, "
+            "el día de pago y las notas."
         )
     if has_payments(db, organization_id, loan):
         return (

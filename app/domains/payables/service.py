@@ -21,7 +21,7 @@ from app.services.accounting.rules import (
 )
 from app.services.change_log import record_change, snapshot
 from app.models.transaction import FinancialTransaction
-from app.services.accounting.coa import CODE_ACCOUNTS_PAYABLE, CODE_VAT_CREDITABLE_PAID
+from app.services.accounting.coa import CODE_ACCOUNTS_PAYABLE, CODE_OPENING_BRIDGE, CODE_VAT_CREDITABLE_PAID
 from app.services.reversals import (
     assert_correctable,
     assert_original_months_open,
@@ -72,6 +72,28 @@ def _validate_vendor(db: Session, org_id: str, vendor_id: str) -> None:
 
 
 def create_payable(db: Session, org_id: str, payload, created_by: str) -> Payable:
+    payable = build_payable(db, org_id, payload, created_by)
+    db.commit()
+    db.refresh(payable)
+    return payable
+
+
+def build_payable(
+    db: Session,
+    org_id: str,
+    payload,
+    created_by: str,
+    *,
+    reference: str | None = None,
+    opening_date: date_type | None = None,
+) -> Payable:
+    """Registra la cuenta y su devengo sin commit (lo usa también el importador).
+
+    `opening_date`: la deuda nació antes de la fecha de corte (R3-07). El gasto
+    ya quedó en los meses previos al sistema, así que la póliza va fechada en el
+    corte y carga la cuenta puente de apertura (3901) en lugar del gasto: la
+    deuda entra al balance sin pasar por resultados.
+    """
     category = _validate_category(db, org_id, payload.category_id)
     _validate_vendor(db, org_id, payload.vendor_id)
     validate_dimensions(db, org_id, payload.business_unit_id, payload.fiscal_entity_id)
@@ -95,19 +117,21 @@ def create_payable(db: Session, org_id: str, payload, created_by: str) -> Payabl
         business_unit_id=payload.business_unit_id,
         fiscal_entity_id=payload.fiscal_entity_id,
         notes=payload.notes,
+        reference=reference,
         created_by=created_by,
     )
     db.add(payable)
     db.flush()
 
-    # Devengo: el gasto se reconoce al registrar el compromiso (task pack §18)
+    # Devengo: el gasto se reconoce al registrar el compromiso (task pack §18).
+    # Anterior al corte: contra la cuenta puente de apertura, en la fecha de corte.
     entry = payable_created_entry(
         db,
         org_id,
         description=payable.description,
         amount=Decimal(payable.amount),
-        date=issue_date,
-        expense_account_code=category.account_code,
+        date=opening_date or issue_date,
+        expense_account_code=CODE_OPENING_BRIDGE if opening_date else category.account_code,
         source_id=payable.id,
         created_by=created_by,
         tax_amount=Decimal(payable.tax_amount),
@@ -115,8 +139,7 @@ def create_payable(db: Session, org_id: str, payload, created_by: str) -> Payabl
     tag_entry(entry, payable.business_unit_id, payable.fiscal_entity_id)
     event_bus.publish("payable.created", {"payable_id": payable.id, "organization_id": org_id})
     record_change(db, org_id, payable, "CREATE", created_by)
-    db.commit()
-    db.refresh(payable)
+    db.flush()
     return payable
 
 

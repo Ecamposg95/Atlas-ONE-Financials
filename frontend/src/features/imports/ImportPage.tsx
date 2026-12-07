@@ -1,11 +1,12 @@
-/** Importar: el reporte de ventas de Toronja o un Excel/CSV de ingresos, gastos
- *  o efectivo. Antes de registrar nada se ve qué entra, qué está mal y qué ya
- *  estaba; confirmar crea todas las operaciones o ninguna. */
+/** Importar: el reporte de ventas de Toronja o un Excel/CSV de ingresos, gastos,
+ *  efectivo, cuentas por pagar, préstamos o cortes de caja. Los tipos de archivo
+ *  y sus campos vienen de `GET /api/imports/kinds`. Antes de registrar nada se ve
+ *  qué entra, qué está mal y qué ya estaba; confirmar crea todo o nada. */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileSpreadsheet, Receipt, TrendingDown, TrendingUp, Upload, Wallet } from 'lucide-react'
+import { Banknote, Download, FileSpreadsheet, FileText, HandCoins, Receipt, TrendingDown, TrendingUp, Upload, Wallet } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { api, errorMessage } from '@/api/client'
 import { Button } from '@/components/ui/Button'
@@ -17,46 +18,85 @@ import { Segmented } from '@/components/ui/Segmented'
 import { Card, Table } from '@/components/ui/Table'
 import { formatDate, formatMoney } from '@/lib/format'
 import { useAccounts, useCategories, useDimensions } from '@/lib/hooks'
-import type { ImportBatch, ImportBatchDetail, ImportKind, ImportRow, ImportRowStatus, Page } from '@/types/api'
+import type { ImportBatch, ImportBatchDetail, ImportKind, ImportKindInfo, ImportRow, ImportRowStatus, Page } from '@/types/api'
 import { NO_PERMISSION, usePermissions } from '@/lib/permissions'
 import { confirmDialog } from '@/stores/dialogStore'
 
 const PAGE_SIZE = 50
 
-const KINDS: { key: ImportKind; label: string; description: string; icon: LucideIcon; accept: string }[] = [
-  {
-    key: 'TORONJA',
+/** Lo visual de cada tipo; nombre, descripción y campos llegan de la API. */
+const KIND_UI: Record<ImportKind, { label: string; description: string; icon: LucideIcon; accept: string }> = {
+  TORONJA: {
     label: 'Ventas de Toronja',
     description: 'El reporte de ventas que exporta Toronja (.xls). Cada ticket cae en su unidad y su forma de pago.',
     icon: Receipt,
     accept: '.xls,.html,.htm',
   },
-  {
-    key: 'INCOMES',
+  INCOMES: {
     label: 'Ingresos',
     description: 'Un Excel o CSV con lo que cobraste: fecha, concepto, monto y, si quieres, categoría y cuenta.',
     icon: TrendingUp,
     accept: '.csv,.xlsx,.txt',
   },
-  {
-    key: 'EXPENSES',
+  EXPENSES: {
     label: 'Gastos',
     description: 'Un Excel o CSV con lo que pagaste: fecha, concepto, monto y, si quieres, categoría y cuenta.',
     icon: TrendingDown,
     accept: '.csv,.xlsx,.txt',
   },
-  {
-    key: 'CASH',
+  CASH: {
     label: 'Efectivo',
     description: 'El control de caja en Excel: entradas y salidas, o una sola columna con signo.',
     icon: Wallet,
     accept: '.csv,.xlsx,.txt',
   },
-]
-const KIND_LABELS: Record<ImportKind, string> = Object.fromEntries(KINDS.map((k) => [k.key, k.label])) as Record<
-  ImportKind,
-  string
->
+  PAYABLES: {
+    label: 'Por pagar',
+    description: 'Facturas por pagar con su proveedor. Lo anterior al corte entra con la apertura.',
+    icon: FileText,
+    accept: '.csv,.xlsx,.txt',
+  },
+  LOANS: {
+    label: 'Préstamos',
+    description: 'Créditos con acreedor, monto, fecha, plazo y tasa.',
+    icon: HandCoins,
+    accept: '.csv,.xlsx,.txt',
+  },
+  CASH_CUTS: {
+    label: 'Cortes de caja',
+    description: 'Los cortes del día en lote: caja, fecha, contado y lo entregado.',
+    icon: Banknote,
+    accept: '.csv,.xlsx,.txt',
+  },
+}
+const KIND_ORDER = Object.keys(KIND_UI) as ImportKind[]
+
+function kindLabel(kind: ImportKind, kinds?: ImportKindInfo[]): string {
+  return kinds?.find((k) => k.code === kind)?.label ?? KIND_UI[kind]?.label ?? kind
+}
+
+/** Los tipos de archivo que entiende el servidor, con sus campos y etiquetas. */
+function useImportKinds() {
+  return useQuery({
+    queryKey: ['imports', 'kinds'],
+    queryFn: async () => (await api.get<ImportKindInfo[]>('/imports/kinds')).data,
+    staleTime: 60 * 60 * 1000,
+  })
+}
+
+/** Plantilla CSV del tipo: una columna por campo, con su nombre en español. */
+function downloadTemplate(kind: ImportKindInfo) {
+  const escape = (value: string) => (/[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value)
+  const header = kind.fields.map((field) => escape(field.label)).join(',')
+  // BOM para que Excel abra bien los acentos.
+  const blob = new Blob(['\ufeff' + header + '\n'], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `plantilla-${kind.label.toLowerCase().replace(/\s+/g, '-')}.csv`
+  link.click()
+  URL.revokeObjectURL(url)
+}
 
 const ROW_STATUS: Record<ImportRowStatus, { label: string; className: string }> = {
   OK: { label: 'Se creará', className: 'bg-pos/10 text-pos' },
@@ -95,6 +135,7 @@ export function ImportPage() {
   const [offset, setOffset] = useState(0)
   const [error, setError] = useState<string | null>(null)
 
+  const kinds = useImportKinds()
   const history = useQuery({
     queryKey: ['imports', 'list'],
     queryFn: async () => (await api.get<Page<ImportBatch>>('/imports?limit=20')).data,
@@ -146,6 +187,9 @@ export function ImportPage() {
       void queryClient.invalidateQueries({ queryKey: ['receivables'] })
       void queryClient.invalidateQueries({ queryKey: ['accounts'] })
       void queryClient.invalidateQueries({ queryKey: ['customers'] })
+      void queryClient.invalidateQueries({ queryKey: ['payables'] })
+      void queryClient.invalidateQueries({ queryKey: ['loans'] })
+      void queryClient.invalidateQueries({ queryKey: ['cash-cuts'] })
     },
     onError: (err) => setError(errorMessage(err)),
   })
@@ -176,7 +220,10 @@ export function ImportPage() {
   }
 
   const batch = detail.data
-  const selectedKind = KINDS.find((k) => k.key === kind) ?? KINDS[0]
+  const kindOptions = KIND_ORDER.filter((code) => !kinds.data || kinds.data.some((k) => k.code === code))
+  const selectedUi = KIND_UI[kind]
+  const selectedInfo = kinds.data?.find((k) => k.code === kind)
+  const selectedLabel = selectedInfo?.label ?? selectedUi.label
   const hasHistory = (history.data?.total ?? 0) > 0
 
   return (
@@ -196,27 +243,31 @@ export function ImportPage() {
       {batchId === null ? (
         <div className="space-y-6">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {KINDS.map((option) => {
-              const Icon = option.icon
-              const active = option.key === kind
+            {kindOptions.map((code) => {
+              const ui = KIND_UI[code]
+              const info = kinds.data?.find((k) => k.code === code)
+              const Icon = ui.icon
+              const active = code === kind
               return (
                 <Card
-                  key={option.key}
-                  onClick={() => setKind(option.key)}
+                  key={code}
+                  onClick={() => setKind(code)}
                   className={`cursor-pointer transition-colors ${active ? 'border-accent ring-1 ring-accent' : 'hover:bg-surface-2'}`}
                 >
                   <Icon className={`h-5 w-5 ${active ? 'text-accent' : 'text-muted'}`} />
-                  <h3 className="mt-3 font-display text-base font-semibold">{option.label}</h3>
-                  <p className="mt-1 text-xs text-muted">{option.description}</p>
+                  <h3 className="mt-3 font-display text-base font-semibold">{info?.label ?? ui.label}</h3>
+                  <p className="mt-1 text-xs text-muted">{info?.description ?? ui.description}</p>
                 </Card>
               )
             })}
           </div>
 
+          {selectedInfo ? <KindColumns kind={selectedInfo} /> : null}
+
           <input
             ref={fileInput}
             type="file"
-            accept={selectedKind.accept}
+            accept={selectedUi.accept}
             className="hidden"
             onChange={(event) => {
               chooseFile(event.target.files?.[0] ?? null)
@@ -237,7 +288,7 @@ export function ImportPage() {
               </div>
             ) : (
               <EmptyState
-                title={hasHistory ? `Suelta aquí ${selectedKind.label.toLowerCase()}` : 'Tu primera importación'}
+                title={hasHistory ? `Suelta aquí ${selectedLabel.toLowerCase()}` : 'Tu primera importación'}
                 message="Sube el reporte de ventas de Toronja o un Excel de gastos; antes de registrar nada vas a ver qué entra."
                 action={
                   canWrite ? (
@@ -254,7 +305,7 @@ export function ImportPage() {
           {error ? <p className="text-sm text-neg">{error}</p> : null}
 
           {hasHistory ? (
-            <HistoryTable page={history.data!} onOpen={(id) => { setBatchId(id); setOffset(0); setStatusFilter('') }} />
+            <HistoryTable page={history.data!} kinds={kinds.data} onOpen={(id) => { setBatchId(id); setOffset(0); setStatusFilter('') }} />
           ) : null}
         </div>
       ) : detail.isLoading || !batch ? (
@@ -262,6 +313,8 @@ export function ImportPage() {
       ) : (
         <BatchView
           batch={batch}
+          kindInfo={kinds.data?.find((k) => k.code === batch.kind)}
+          kinds={kinds.data}
           statusFilter={statusFilter}
           onFilter={(next) => {
             setStatusFilter(next)
@@ -289,9 +342,52 @@ export function ImportPage() {
   )
 }
 
+/** Qué columnas lleva el archivo de ese tipo y su plantilla. */
+function KindColumns({ kind }: { kind: ImportKindInfo }) {
+  const required = kind.fields.filter((field) => field.required)
+  const optional = kind.fields.filter((field) => !field.required)
+  return (
+    <Card>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <h3 className="font-display text-base font-semibold">Columnas de {kind.label.toLowerCase()}</h3>
+          <p className="mt-1 text-sm text-muted">
+            {kind.mappable
+              ? 'Los nombres de tus columnas no importan: después de subirlo eliges cuál es cuál.'
+              : 'El archivo tal como sale del sistema, sin abrirlo ni guardarlo en Excel.'}
+          </p>
+          <p className="mt-2 text-sm">
+            <span className="text-muted">Obligatorias: </span>
+            {required.map((field) => field.label).join(', ')}
+          </p>
+          {optional.length ? (
+            <p className="mt-1 text-sm">
+              <span className="text-muted">Opcionales: </span>
+              {optional.map((field) => field.label).join(', ')}
+            </p>
+          ) : null}
+        </div>
+        {kind.mappable ? (
+          <Button variant="secondary" onClick={() => downloadTemplate(kind)}>
+            <Download className="h-4 w-4" /> Descargar plantilla
+          </Button>
+        ) : null}
+      </div>
+    </Card>
+  )
+}
+
 // --- Historial ------------------------------------------------------------------
 
-function HistoryTable({ page, onOpen }: { page: Page<ImportBatch>; onOpen: (id: string) => void }) {
+function HistoryTable({
+  page,
+  kinds,
+  onOpen,
+}: {
+  page: Page<ImportBatch>
+  kinds?: ImportKindInfo[]
+  onOpen: (id: string) => void
+}) {
   return (
     <div>
       <h2 className="mb-2 font-display text-base font-semibold">Importaciones anteriores</h2>
@@ -299,7 +395,7 @@ function HistoryTable({ page, onOpen }: { page: Page<ImportBatch>; onOpen: (id: 
         {page.items.map((item) => (
           <tr key={item.id} className="cursor-pointer hover:bg-surface-2" onClick={() => onOpen(item.id)}>
             <td className="px-4 py-2.5 font-medium">{item.filename}</td>
-            <td className="px-4 py-2.5 text-muted">{KIND_LABELS[item.kind]}</td>
+            <td className="px-4 py-2.5 text-muted">{kindLabel(item.kind, kinds)}</td>
             <td className="px-4 py-2.5 text-muted">{formatDate(item.created_at)}</td>
             <td className="figures px-4 py-2.5">
               {item.status === 'CONFIRMED' ? item.summary.created ?? 0 : `${item.summary.ok ?? 0} por crear`}
@@ -316,6 +412,8 @@ function HistoryTable({ page, onOpen }: { page: Page<ImportBatch>; onOpen: (id: 
 
 function BatchView({
   batch,
+  kindInfo,
+  kinds,
   statusFilter,
   onFilter,
   onOffset,
@@ -328,6 +426,8 @@ function BatchView({
   canResheet,
 }: {
   batch: ImportBatchDetail
+  kindInfo?: ImportKindInfo
+  kinds?: ImportKindInfo[]
   statusFilter: '' | ImportRowStatus
   onFilter: (status: '' | ImportRowStatus) => void
   onOffset: (offset: number) => void
@@ -341,7 +441,7 @@ function BatchView({
 }) {
   const summary = batch.summary
   const isGeneric = batch.kind !== 'TORONJA'
-  const needsMapping = isGeneric && !batch.mapping.fecha
+  const needsMapping = isGeneric && Object.keys(batch.mapping).length === 0
   const preview = batch.status === 'PREVIEW'
   const operations = summary.operations ?? summary.ok ?? 0
   const sheets = batch.options.sheets ?? []
@@ -364,7 +464,7 @@ function BatchView({
             <div className="flex items-center gap-2">
               <FileSpreadsheet className="h-4 w-4 text-muted" />
               <h2 className="font-display text-lg font-semibold">{batch.filename}</h2>
-              <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted">{KIND_LABELS[batch.kind]}</span>
+              <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted">{kindLabel(batch.kind, kinds)}</span>
               {batch.status !== 'PREVIEW' ? (
                 <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted">{BATCH_STATUS[batch.status]}</span>
               ) : null}
@@ -411,7 +511,7 @@ function BatchView({
         {error ? <p className="mt-4 text-sm text-neg">{error}</p> : null}
       </Card>
 
-      {isGeneric && preview ? <MappingPanel batch={batch} onError={onError} /> : null}
+      {isGeneric && preview && kindInfo ? <MappingPanel batch={batch} kind={kindInfo} onError={onError} /> : null}
 
       <div className="space-y-3">
         <Segmented options={filterOptions} value={statusFilter} onChange={onFilter} size="sm" />
@@ -438,6 +538,9 @@ function ResultLinks({ batch }: { batch: ImportBatchDetail }) {
   if (batch.kind === 'TORONJA' || batch.kind === 'INCOMES' || batch.kind === 'CASH') links.push({ to: `/ingresos${range}`, label: 'Ver ingresos' })
   if (batch.kind === 'EXPENSES' || batch.kind === 'CASH') links.push({ to: `/gastos${range}`, label: 'Ver gastos' })
   if (batch.kind === 'TORONJA') links.push({ to: '/por-cobrar?q=Adeudos%20Toronja', label: 'Ver adeudos por cobrar' })
+  if (batch.kind === 'PAYABLES') links.push({ to: '/por-pagar', label: 'Ver cuentas por pagar' })
+  if (batch.kind === 'LOANS') links.push({ to: '/patrimonio', label: 'Ver préstamos' })
+  if (batch.kind === 'CASH_CUTS') links.push({ to: '/caja', label: 'Ver cortes' })
   return (
     <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
       <span className="text-muted">
@@ -456,38 +559,79 @@ function ResultLinks({ batch }: { batch: ImportBatchDetail }) {
 // --- Mapeo de columnas (genérico) -----------------------------------------------------
 
 const GUESSES: Record<string, string[]> = {
-  fecha: ['fecha', 'date', 'dia', 'día'],
+  fecha: ['fecha', 'date', 'dia', 'día', 'inicio', 'fecha de inicio'],
   concepto: ['concepto', 'descripcion', 'descripción', 'detalle', 'description'],
   monto: ['monto', 'importe', 'total', 'amount', 'cantidad'],
   ingreso: ['ingreso', 'entrada', 'entradas', 'ingresos', 'abono'],
   egreso: ['egreso', 'salida', 'salidas', 'egresos', 'cargo', 'gasto'],
   categoria: ['categoria', 'categoría', 'rubro', 'tipo'],
-  cuenta: ['cuenta', 'caja', 'banco'],
+  cuenta: ['cuenta', 'banco'],
   unidad: ['unidad', 'sucursal', 'vendedor'],
-  contribuyente: ['contribuyente', 'rfc', 'razon social', 'razón social'],
-  referencia: ['referencia', 'folio', 'ref'],
+  contribuyente: ['contribuyente', 'razon social', 'razón social'],
+  referencia: ['referencia', 'folio', 'ref', 'factura', 'contrato'],
   forma_pago: ['forma de pago', 'forma_pago', 'metodo', 'método', 'pago'],
+  subtotal: ['subtotal', 'base'],
+  iva: ['iva', 'impuesto'],
+  tasa_iva: ['tasa iva', 'tasa de iva', '% iva'],
+  notas: ['notas', 'nota', 'observaciones', 'comentarios'],
+  proyecto: ['proyecto'],
+  proveedor: ['proveedor', 'rfc proveedor'],
+  cliente: ['cliente', 'paciente'],
+  vence: ['vence', 'vencimiento', 'fecha de vencimiento'],
+  acreedor: ['acreedor', 'banco acreedor', 'prestamista'],
+  plazo: ['plazo', 'meses', 'plazo (meses)'],
+  tasa: ['tasa', 'tasa anual', 'interes', 'interés'],
+  dia_pago: ['dia de pago', 'día de pago', 'dia pago'],
+  saldo: ['saldo', 'saldo al corte', 'adeudo'],
+  caja: ['caja'],
+  contado: ['contado', 'conteo', 'arqueo'],
+  entregado: ['entregado', 'entrega'],
+  destino: ['destino', 'entregado a', 'recibe'],
+  explicacion: ['explicacion', 'explicación', 'motivo'],
 }
 
-function guessMapping(columns: string[]): Record<string, string> {
+function normalizeHeader(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+}
+
+/** Columna → campo: por el nombre de la plantilla (la etiqueta del campo) o por sinónimos. */
+function guessMapping(columns: string[], fields: { key: string; label: string }[]): Record<string, string> {
   const result: Record<string, string> = {}
-  for (const [field, names] of Object.entries(GUESSES)) {
-    const hit = columns.find((column) => names.includes(column.trim().toLowerCase()))
-    if (hit && !Object.values(result).includes(hit)) result[field] = hit
+  const taken = new Set<string>()
+  for (const field of fields) {
+    const names = [field.label, field.key, ...(GUESSES[field.key] ?? [])].map(normalizeHeader)
+    const hit = columns.find((column) => !taken.has(column) && names.includes(normalizeHeader(column)))
+    if (hit) {
+      result[field.key] = hit
+      taken.add(hit)
+    }
   }
   return result
 }
 
-function MappingPanel({ batch, onError }: { batch: ImportBatchDetail; onError: (message: string | null) => void }) {
+function MappingPanel({
+  batch,
+  kind,
+  onError,
+}: {
+  batch: ImportBatchDetail
+  kind: ImportKindInfo
+  onError: (message: string | null) => void
+}) {
   const queryClient = useQueryClient()
   const columns = batch.options.columns ?? []
   const { data: accounts } = useAccounts()
   const { data: incomeCategories } = useCategories('INCOME')
   const { data: expenseCategories } = useCategories('EXPENSE')
   const { activeUnits, hasUnits } = useDimensions()
+  const isCash = batch.kind === 'CASH'
   const [twoColumns, setTwoColumns] = useState(Boolean(batch.mapping.ingreso))
   const [mapping, setMapping] = useState<Record<string, string>>(() =>
-    Object.keys(batch.mapping).length ? batch.mapping : guessMapping(columns),
+    Object.keys(batch.mapping).length ? batch.mapping : guessMapping(columns, kind.fields),
   )
   const [defaults, setDefaults] = useState<Record<string, string>>(batch.options.defaults ?? {})
 
@@ -498,8 +642,8 @@ function MappingPanel({ batch, onError }: { batch: ImportBatchDetail; onError: (
 
   const mapMutation = useMutation({
     mutationFn: async () => {
-      const cleanMapping = { ...mapping }
-      if (batch.kind === 'CASH' && twoColumns) delete cleanMapping.monto
+      const cleanMapping = Object.fromEntries(Object.entries(mapping).filter(([, column]) => column))
+      if (isCash && twoColumns) delete cleanMapping.monto
       else {
         delete cleanMapping.ingreso
         delete cleanMapping.egreso
@@ -514,28 +658,45 @@ function MappingPanel({ batch, onError }: { batch: ImportBatchDetail; onError: (
   })
 
   const columnOptions = columns.map((column) => ({ value: column, label: column }))
-  const accountOptions = (accounts ?? [])
-    .filter((account) => account.active && (batch.kind !== 'CASH' || account.type === 'CASH'))
-    .map((account) => ({ value: account.id, label: account.name }))
   const toOptions = (items: { id: string; name: string }[] | undefined) =>
     (items ?? []).map((item) => ({ value: item.id, label: item.name }))
+  const activeAccounts = (accounts ?? []).filter((account) => account.active)
 
-  const fields: { key: string; label: string; required?: boolean }[] = [
-    { key: 'fecha', label: 'Fecha', required: true },
-    { key: 'concepto', label: 'Concepto', required: true },
-    ...(batch.kind === 'CASH' && twoColumns
-      ? [
-          { key: 'ingreso', label: 'Entradas', required: true },
-          { key: 'egreso', label: 'Salidas', required: true },
-        ]
-      : [{ key: 'monto', label: batch.kind === 'CASH' ? 'Monto (con signo)' : 'Monto', required: true }]),
-    { key: 'categoria', label: 'Categoría (opcional)' },
-    { key: 'cuenta', label: 'Cuenta de dinero (opcional)' },
-    ...(hasUnits ? [{ key: 'unidad', label: 'Unidad (opcional)' }] : []),
-    { key: 'contribuyente', label: 'Contribuyente (opcional)' },
-    { key: 'referencia', label: 'Referencia (opcional)' },
-    { key: 'forma_pago', label: 'Forma de pago (opcional)' },
-  ]
+  // Efectivo: una columna con signo o dos (entradas y salidas).
+  const fields = kind.fields.filter((field) => {
+    if (field.key === 'unidad' && !hasUnits) return false
+    if (!isCash) return true
+    if (field.key === 'monto') return !twoColumns
+    if (field.key === 'ingreso' || field.key === 'egreso') return twoColumns
+    return true
+  })
+  const requiredKeys = new Set(kind.required)
+  if (isCash && twoColumns) {
+    requiredKeys.delete('monto')
+    requiredKeys.add('ingreso')
+    requiredKeys.add('egreso')
+  }
+
+  /** Las opciones de cada valor por defecto que declara el tipo. */
+  function defaultOptions(key: string) {
+    switch (key) {
+      case 'category_id':
+        return toOptions(batch.kind === 'INCOMES' ? incomeCategories : expenseCategories)
+      case 'income_category_id':
+        return toOptions(incomeCategories)
+      case 'expense_category_id':
+        return toOptions(expenseCategories)
+      case 'financial_account_id':
+        return toOptions(activeAccounts.filter((account) => !isCash || account.type === 'CASH'))
+      case 'to_account_id':
+        return toOptions(activeAccounts.filter((account) => account.type === 'CASH' || account.type === 'BANK'))
+      case 'business_unit_id':
+        return activeUnits.map((unit) => ({ value: unit.id, label: unit.name }))
+      default:
+        return []
+    }
+  }
+  const defaultFields = kind.defaults.filter((field) => field.key !== 'business_unit_id' || hasUnits)
 
   return (
     <Card>
@@ -546,7 +707,7 @@ function MappingPanel({ batch, onError }: { batch: ImportBatchDetail; onError: (
             Columnas detectadas: <span className="figures">{columns.length}</span>. Lo que no mapees se ignora.
           </p>
         </div>
-        {batch.kind === 'CASH' ? (
+        {isCash ? (
           <Segmented
             size="sm"
             options={[
@@ -566,65 +727,40 @@ function MappingPanel({ batch, onError }: { batch: ImportBatchDetail; onError: (
         }}
       >
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {fields.map((field) => (
-            <SelectInput
-              key={field.key}
-              label={field.label}
-              required={field.required}
-              placeholder="—"
-              options={columnOptions}
-              value={mapping[field.key] ?? ''}
-              onChange={(event) => setMapping({ ...mapping, [field.key]: event.target.value })}
-            />
-          ))}
+          {fields.map((field) => {
+            const required = requiredKeys.has(field.key)
+            return (
+              <SelectInput
+                key={field.key}
+                label={required ? field.label : `${field.label} (opcional)`}
+                hint={field.hint ?? undefined}
+                required={required}
+                placeholder="—"
+                options={columnOptions}
+                value={mapping[field.key] ?? ''}
+                onChange={(event) => setMapping({ ...mapping, [field.key]: event.target.value })}
+              />
+            )
+          })}
         </div>
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Para todo el lote, si el archivo no lo trae</p>
-          <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {batch.kind === 'CASH' ? (
-              <>
+        {defaultFields.length ? (
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Para todo el lote, si el archivo no lo trae</p>
+            <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {defaultFields.map((field) => (
                 <SelectInput
-                  label="Categoría de las entradas"
+                  key={field.key}
+                  label={field.label}
+                  hint={field.hint ?? undefined}
                   placeholder="—"
-                  options={toOptions(incomeCategories)}
-                  value={defaults.income_category_id ?? ''}
-                  onChange={(event) => setDefaults({ ...defaults, income_category_id: event.target.value })}
+                  options={defaultOptions(field.key)}
+                  value={defaults[field.key] ?? ''}
+                  onChange={(event) => setDefaults({ ...defaults, [field.key]: event.target.value })}
                 />
-                <SelectInput
-                  label="Categoría de las salidas"
-                  placeholder="—"
-                  options={toOptions(expenseCategories)}
-                  value={defaults.expense_category_id ?? ''}
-                  onChange={(event) => setDefaults({ ...defaults, expense_category_id: event.target.value })}
-                />
-              </>
-            ) : (
-              <SelectInput
-                label="Categoría"
-                placeholder="—"
-                options={toOptions(batch.kind === 'INCOMES' ? incomeCategories : expenseCategories)}
-                value={defaults.category_id ?? ''}
-                onChange={(event) => setDefaults({ ...defaults, category_id: event.target.value })}
-              />
-            )}
-            <SelectInput
-              label={batch.kind === 'CASH' ? 'Caja' : 'Cuenta de dinero'}
-              placeholder="—"
-              options={accountOptions}
-              value={defaults.financial_account_id ?? ''}
-              onChange={(event) => setDefaults({ ...defaults, financial_account_id: event.target.value })}
-            />
-            {hasUnits ? (
-              <SelectInput
-                label="Unidad"
-                placeholder="—"
-                options={activeUnits.map((unit) => ({ value: unit.id, label: unit.name }))}
-                value={defaults.business_unit_id ?? ''}
-                onChange={(event) => setDefaults({ ...defaults, business_unit_id: event.target.value })}
-              />
-            ) : null}
+              ))}
+            </div>
           </div>
-        </div>
+        ) : null}
         <Button type="submit" variant="secondary" disabled={mapMutation.isPending}>
           {mapMutation.isPending ? 'Clasificando…' : 'Aplicar y revisar'}
         </Button>
@@ -638,7 +774,7 @@ function MappingPanel({ batch, onError }: { batch: ImportBatchDetail; onError: (
 function RowsTable({ batch, onOffset }: { batch: ImportBatchDetail; onOffset: (offset: number) => void }) {
   const rows = batch.rows
   const isToronja = batch.kind === 'TORONJA'
-  const mapped = !isToronja && Boolean(batch.mapping.fecha)
+  const mapped = !isToronja && Object.keys(batch.mapping).length > 0
   const rawColumns = useMemo(() => (batch.options.columns ?? []).slice(0, 5), [batch.options.columns])
 
   if (rows.total === 0) {
@@ -690,6 +826,21 @@ function ToronjaRow({ row }: { row: ImportRow }) {
   )
 }
 
+/** Lo que identifica la fila según su tipo: concepto, acreedor o caja. */
+function rowTitle(p: Record<string, unknown>): string {
+  return text(p.description) || text(p.lender) || text(p.account_name)
+}
+
+/** El detalle secundario: proveedor, categoría, cuenta, destino o unidad. */
+function rowContext(p: Record<string, unknown>): string {
+  return (
+    [p.vendor_name, p.category_name, p.account_name && p.description ? p.account_name : null, p.to_account_name ? `→ ${text(p.to_account_name)}` : null, p.unit_name]
+      .map(text)
+      .filter(Boolean)
+      .join(' · ') || '—'
+  )
+}
+
 function MappedRow({ row }: { row: ImportRow }) {
   const p = row.payload
   const sign = p.direction === 'EXPENSE' ? '-' : ''
@@ -697,11 +848,16 @@ function MappedRow({ row }: { row: ImportRow }) {
     <tr className={row.status === 'ERROR' ? 'bg-neg/5' : undefined}>
       <td className="figures px-4 py-2.5 text-muted">{row.row_number}</td>
       <td className="px-4 py-2.5 text-muted">{p.date ? formatDate(String(p.date)) : '—'}</td>
-      <td className="max-w-xs truncate px-4 py-2.5">{text(p.description)}</td>
-      <td className="figures px-4 py-2.5 text-right">{p.amount ? `${sign}${formatMoney(String(p.amount))}` : '—'}</td>
-      <td className="px-4 py-2.5 text-xs text-muted">
-        {[text(p.category_name), text(p.account_name), text(p.unit_name)].filter(Boolean).join(' · ') || '—'}
+      <td className="max-w-xs truncate px-4 py-2.5">
+        {rowTitle(p)}
+        {p.opening_date ? (
+          <span className="ml-2 rounded-full bg-surface-2 px-2 py-0.5 text-[11px] text-muted" title="Anterior a la fecha de corte">
+            Con la apertura
+          </span>
+        ) : null}
       </td>
+      <td className="figures px-4 py-2.5 text-right">{p.amount ? `${sign}${formatMoney(String(p.amount))}` : '—'}</td>
+      <td className="px-4 py-2.5 text-xs text-muted">{rowContext(p)}</td>
       <td className="px-4 py-2.5">
         <RowStatus status={row.status} />
       </td>
