@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.common import Page
 
-ImportKind = Literal["TORONJA", "INCOMES", "EXPENSES", "CASH"]
+ImportKind = Literal["TORONJA", "INCOMES", "EXPENSES", "CASH", "PAYABLES", "LOANS", "CASH_CUTS"]
 
 # Campos a los que se puede mapear una columna del archivo genérico (la unión
 # de todos los kinds). Cada kind declara los suyos en `app/domains/imports/kinds/`;
@@ -32,6 +32,18 @@ MAPPING_FIELDS = (
     "proyecto",
     "proveedor",
     "cliente",
+    # R3-07 / R3-08: por pagar, préstamos y cortes.
+    "vence",
+    "acreedor",
+    "plazo",
+    "tasa",
+    "dia_pago",
+    "saldo",
+    "caja",
+    "contado",
+    "entregado",
+    "destino",
+    "explicacion",
 )
 DEFAULT_FIELDS = (
     "category_id",
@@ -39,6 +51,8 @@ DEFAULT_FIELDS = (
     "expense_category_id",
     "financial_account_id",
     "business_unit_id",
+    # Cortes: a dónde se entrega el efectivo si el archivo no lo dice.
+    "to_account_id",
 )
 
 
