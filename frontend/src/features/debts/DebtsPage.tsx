@@ -55,8 +55,8 @@ import { useAccounts, useCategories, useContacts, useDimensions } from '@/lib/ho
 import { usePermissions } from '@/lib/permissions'
 import { useAuthStore } from '@/stores/authStore'
 import { toast } from '@/stores/toastStore'
-import type { Debt, Page } from '@/types/api'
-import { promptDialog } from '@/stores/dialogStore'
+import type { Debt, Page, ReversalDateChoice } from '@/types/api'
+import { confirmDialog, promptDialog } from '@/stores/dialogStore'
 
 interface Config {
   kind: 'receivables' | 'payables'
@@ -291,8 +291,11 @@ export function DebtsPage({ config }: { config: Config }) {
   })
 
   const cancelMutation = useMutation({
-    mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
-      await api.post(`${config.endpoint}/${id}/cancel`, { reason: reason.trim() })
+    mutationFn: async ({ id, reason, reversalDate }: { id: string; reason: string; reversalDate?: ReversalDateChoice }) => {
+      await api.post(`${config.endpoint}/${id}/cancel`, {
+        reason: reason.trim(),
+        ...(reversalDate ? { reversal_date: reversalDate } : {}),
+      })
     },
     onSuccess: () => {
       invalidate()
@@ -313,7 +316,26 @@ export function DebtsPage({ config }: { config: Config }) {
       danger: true,
     })
     if (reason === null) return
-    cancelMutation.mutate({ id: debt.id, reason })
+    // R3-04: por pagar puede revertir en el mes de cada póliza (si sigue abierto).
+    let reversalDate: ReversalDateChoice | undefined
+    if (config.kind === 'payables') {
+      const original = await confirmDialog({
+        title: '¿En qué fecha va el reverso?',
+        message: `En su fecha original, el reverso cae en el mes del registro (${formatDate(debt.date)}) y de cada pago; esos meses deben estar abiertos. Con fecha de hoy, cae en el mes en curso.`,
+        confirmLabel: 'En su fecha original',
+        cancelLabel: 'Con fecha de hoy',
+      })
+      reversalDate = original ? 'original' : 'today'
+    }
+    cancelMutation.mutate({ id: debt.id, reason, reversalDate })
+  }
+
+  /** Tras editar desde el detalle: la lista y el detalle abierto, frescos. */
+  async function afterDetailSaved() {
+    invalidate()
+    if (!detailFor) return
+    const fresh = await api.get<Debt>(`${config.endpoint}/${detailFor.id}`).catch(() => null)
+    if (fresh) setDetailFor(fresh.data)
   }
 
   /** Acciones de una cuenta: las mismas en la tabla y en la tarjeta de teléfono. */
@@ -735,7 +757,8 @@ export function DebtsPage({ config }: { config: Config }) {
           kind={config.kind}
           contactName={contactName(currentDetail)}
           customer={(contacts ?? []).find((contact) => contact.id === currentDetail.customer_id)}
-          onSaved={invalidate}
+          onSaved={() => void afterDetailSaved()}
+          vendors={config.kind === 'payables' ? contacts : undefined}
           payLabel={config.payAction}
           canWrite={canWrite}
           canAccounting={canAccounting}

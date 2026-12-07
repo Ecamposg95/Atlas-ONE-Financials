@@ -14,18 +14,22 @@ from app.models.contact import Vendor
 from app.models.payable import Payable
 from app.domains.income.service import resolve_tax, validate_project
 from app.services.accounting.engine import _quantize
-from app.services.taxes import proportional_tax
+from app.services.taxes import proportional_tax, split_total
 from app.services.accounting.rules import (
     payable_created_entry,
     payable_payment_entry,
-    reversal_of,
 )
 from app.services.change_log import record_change, snapshot
 from app.models.transaction import FinancialTransaction
 from app.services.accounting.coa import CODE_ACCOUNTS_PAYABLE, CODE_VAT_CREDITABLE_PAID
 from app.services.reversals import (
+    assert_correctable,
+    assert_original_months_open,
     entry_is_reversed,
     entry_line_total,
+    live_source_entries,
+    record_reissue,
+    reverse_for_edit,
     reverse_operation,
     reverse_settlement,
     reversed_movement_ids,
@@ -250,51 +254,39 @@ def pay_payable(
     return payable
 
 
-def cancel_payable(db: Session, org_id: str, payable: Payable, user_id: str, reason: str | None) -> Payable:
+def cancel_payable(
+    db: Session,
+    org_id: str,
+    payable: Payable,
+    user_id: str,
+    reason: str | None,
+    on_original_date: bool = False,
+) -> Payable:
+    """Revierte lo vivo de la cuenta (registro y pagos no revertidos) y la cancela.
+
+    `on_original_date` (R3-04): cada póliza y movimiento se revierte en su
+    propia fecha, en el mes donde ocurrió; esos meses deben estar abiertos. Si
+    no, el reverso va con la fecha de hoy de la empresa. Tras una corrección
+    sólo se revierte el registro reemitido, nunca el ya revertido."""
+    payable = lock_payable(db, org_id, payable.id)
     if payable.status == "CANCELLED":
         raise ValueError("Esta cuenta ya está cancelada.")
+    if on_original_date:
+        assert_original_months_open(db, org_id, "payable", payable.id)
     before = snapshot(payable)
-    # Con pagos registrados no basta cancelar: hay que revertir la póliza del
-    # registro Y la de cada pago, y devolver el dinero a su cuenta.
-    if Decimal(payable.amount_paid) > 0:
+    # Con pagos hay que revertir también cada pago y devolver el dinero a su cuenta.
+    paid = Decimal(payable.amount_paid) > 0
+    word = "Reverso" if paid else "Cancelación"
+    if live_source_entries(db, org_id, "payable", payable.id) or paid:
         reverse_operation(
             db,
             org_id,
             source_type="payable",
             source_id=payable.id,
-            description=f"Reverso: {payable.description}",
-            date=date.today(),
+            description=f"{word}: {payable.description}",
+            date=None if on_original_date else company_today(db, org_id),
             user_id=user_id,
         )
-        payable.status = "CANCELLED"
-        payable.cancelled_at = datetime.now(timezone.utc)
-        payable.cancelled_by = user_id
-        payable.cancellation_reason = reason
-        record_change(db, org_id, payable, "CANCEL", user_id, before=before, after=snapshot(payable), reason=reason)
-        db.commit()
-        db.refresh(payable)
-        return payable
-
-    original = (
-        db.query(JournalEntry)
-        .filter(
-            JournalEntry.organization_id == org_id,
-            JournalEntry.source_type == "payable",
-            JournalEntry.source_id == payable.id,
-        )
-        .order_by(JournalEntry.created_at)
-        .first()
-    )
-    if original is not None:
-        mirror = reversal_of(
-            db,
-            org_id,
-            original,
-            description=f"Cancelación: {payable.description}",
-            date=date.today(),
-            created_by=user_id,
-        )
-        tag_entry(mirror, original.business_unit_id, original.fiscal_entity_id)
     payable.status = "CANCELLED"
     payable.cancelled_at = datetime.now(timezone.utc)
     payable.cancelled_by = user_id
@@ -303,6 +295,135 @@ def cancel_payable(db: Session, org_id: str, payable: Payable, user_id: str, rea
     db.commit()
     db.refresh(payable)
     return payable
+
+
+# R3-04 (G4): lo que reemite el registro (devengo) y lo que sólo cambia datos.
+REPOST_FIELDS = ("amount", "date")
+PLAIN_FIELDS = ("due_date", "vendor_id", "description", "reference", "notes")
+
+
+def _is_accrual(entry: JournalEntry) -> bool:
+    """La póliza del registro: Diario. Los pagos son Egreso."""
+    return entry.kind == "DIARIO"
+
+
+def update_payable(
+    db: Session, org_id: str, payable_id: str, changes: dict, user_id: str, reason: str | None
+) -> Payable:
+    """Corrige una cuenta por pagar (R3-04).
+
+    Monto o fecha: con motivo, revierte el registro vivo con su fecha original
+    y lo reemite con los datos nuevos (folio del mes de la fecha nueva). Los
+    pagos y su dinero no se tocan; el saldo se recalcula. Lo demás sólo cambia
+    el dato. Todo queda en la bitácora. Una sola transacción."""
+    payable = lock_payable(db, org_id, payable_id)
+    if payable.status == "CANCELLED":
+        raise ValueError("Una cuenta cancelada no se edita.")
+    reason = (reason or "").strip() or None
+    changes = {key: value for key, value in changes.items() if key in REPOST_FIELDS + PLAIN_FIELDS}
+    if changes.get("description") is not None:
+        changes["description"] = changes["description"].strip()
+        if not changes["description"]:
+            raise ValueError("El concepto no puede quedar vacío.")
+    for field in ("amount", "date", "due_date", "vendor_id", "description"):
+        if field in changes and changes[field] is None:
+            raise ValueError("Ese dato no se puede dejar vacío.")
+    if "amount" in changes:
+        changes["amount"] = _quantize(changes["amount"])
+    reposting = any(field in changes and changes[field] != getattr(payable, field) for field in REPOST_FIELDS)
+    if reposting and (not reason or len(reason) < 3):
+        raise ValueError("Explica el motivo de la corrección: queda en el historial.")
+    if changes.get("vendor_id") and changes["vendor_id"] != payable.vendor_id:
+        _validate_vendor(db, org_id, changes["vendor_id"])
+
+    before = snapshot(payable)
+    if reposting:
+        _repost_accrual(db, org_id, payable, changes, user_id, reason)
+    for field in PLAIN_FIELDS:
+        if field in changes:
+            setattr(payable, field, changes[field])
+    record_change(db, org_id, payable, "UPDATE", user_id, before=before, after=snapshot(payable), reason=reason)
+    db.commit()
+    db.refresh(payable)
+    return payable
+
+
+def _repost_accrual(
+    db: Session, org_id: str, payable: Payable, changes: dict, user_id: str, reason: str | None
+) -> None:
+    """Reverso del registro en su fecha y registro nuevo. No hace commit."""
+    if Decimal(payable.retention_isr) > 0 or Decimal(payable.retention_iva) > 0:
+        raise ValueError("Esta cuenta tiene retenciones: su monto y fecha todavía no se corrigen aquí.")
+    amount_paid = Decimal(payable.amount_paid)
+    new_amount = changes.get("amount", Decimal(payable.amount))
+    new_date = changes.get("date", payable.date)
+    if new_amount < amount_paid:
+        raise ValueError(
+            f"El monto no puede ser menor a lo ya pagado (${amount_paid:,.2f}). "
+            "Si sobra un pago, reviértelo primero."
+        )
+    reserved = reserved_for_approval(db, org_id, payable.id)
+    if reserved > 0 and new_amount < amount_paid + reserved:
+        raise ValueError(
+            f"Hay ${reserved:,.2f} de esta cuenta esperando autorización: "
+            f"el monto no puede bajar de ${amount_paid + reserved:,.2f}."
+        )
+
+    tax = split_total(new_amount, Decimal(payable.tax_rate))
+    subtotal, tax_amount = tax.subtotal, tax.tax_amount
+    tax_paid = Decimal(payable.tax_paid)
+    if new_amount == amount_paid:
+        # Saldada: el IVA es el que ya se acreditó con los pagos; nada queda pendiente.
+        tax_amount = tax_paid
+        subtotal = new_amount - tax_paid
+    elif tax_amount < tax_paid:
+        raise ValueError("Con ese monto el IVA quedaría debajo del ya acreditado en los pagos.")
+
+    category = db.get(Category, payable.category_id)
+    if category is None or category.organization_id != org_id:
+        raise ValueError("La categoría de la cuenta no existe.")
+    live = [entry for entry in live_source_entries(db, org_id, "payable", payable.id) if _is_accrual(entry)]
+    assert_correctable(
+        db,
+        org_id,
+        source_type="payable",
+        source_id=payable.id,
+        new_date=new_date,
+        entries=_is_accrual,
+        movements=lambda _movement: False,
+        future_hint="Registra la cuenta el día que la recibas.",
+    )
+    reverse_for_edit(
+        db,
+        org_id,
+        source_type="payable",
+        source_id=payable.id,
+        description=f"Corrección: {payable.description}",
+        user_id=user_id,
+        entries=_is_accrual,
+        movements=lambda _movement: False,
+        reason=reason,
+    )
+    payable.amount = new_amount
+    payable.subtotal = subtotal
+    payable.tax_amount = tax_amount
+    payable.date = new_date
+    payable.status = "PAID" if amount_paid >= new_amount else ("PARTIAL" if amount_paid > 0 else "OPEN")
+    description = (changes.get("description") or payable.description)
+    db.flush()
+    entry = payable_created_entry(
+        db,
+        org_id,
+        description=description,
+        amount=new_amount,
+        date=new_date,
+        expense_account_code=category.account_code,
+        source_id=payable.id,
+        created_by=user_id,
+        tax_amount=tax_amount,
+    )
+    tag_entry(entry, payable.business_unit_id, payable.fiscal_entity_id)
+    record_reissue(db, org_id, entry, live[0] if live else None, user_id, reason)
 
 
 def list_payments(db: Session, org_id: str, payable: Payable) -> list[dict]:

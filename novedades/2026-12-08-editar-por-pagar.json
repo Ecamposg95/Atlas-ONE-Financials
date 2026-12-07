@@ -1,0 +1,11 @@
+{
+  "fecha": "2026-12-08",
+  "titulo": "Edita una cuenta por pagar sin cancelarla",
+  "modulo": "Por pagar",
+  "cambios": [
+    "En el detalle de una cuenta por pagar aparece el botón Editar: corrige el concepto, el proveedor, el folio de la factura, el vencimiento y las notas.",
+    "También puedes corregir el monto y la fecha de registro, explicando el motivo. El IVA se recalcula con la misma tasa y tus pagos no se tocan.",
+    "El monto nunca puede quedar debajo de lo que ya pagaste; si sobra un pago, primero revierte ese pago.",
+    "Al cancelar una cuenta por pagar eliges si el reverso va en su fecha original (en el mes en que se registró) o con la fecha de hoy."
+  ]
+}

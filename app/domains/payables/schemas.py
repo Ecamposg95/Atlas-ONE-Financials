@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date as date_type
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
@@ -35,6 +36,30 @@ class PaymentCreate(BaseModel):
 class DebtCancel(BaseModel):
     # R2·HU-02: cancelar siempre explica por qué; el motivo queda en el historial.
     reason: str = Field(min_length=3, max_length=500)
+    # R3-04: "original" fecha cada reverso con la fecha de su póliza (el
+    # registro y cada pago; sus meses deben estar abiertos); "today", hoy.
+    reversal_date: Literal["original", "today"] = "today"
+
+
+class PayableUpdate(BaseModel):
+    """R3-04 (G4): corregir una cuenta por pagar viva.
+
+    Monto y fecha reemiten sólo el registro (devengo) con reverso en su fecha
+    original; los pagos no se tocan. El monto nunca queda debajo de lo pagado y
+    el IVA se recalcula con la tasa que ya tiene. Proveedor, concepto,
+    referencia, vencimiento y notas no mueven la contabilidad."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    amount: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+    date: date_type | None = None
+    due_date: date_type | None = None
+    vendor_id: str | None = None
+    description: str | None = Field(default=None, min_length=1, max_length=500)
+    reference: str | None = Field(default=None, max_length=100)
+    notes: str | None = Field(default=None, max_length=1000)
+    # Obligatorio si cambia monto o fecha; queda en el historial.
+    reason: str | None = Field(default=None, max_length=500)
 
 
 class PaymentReverse(BaseModel):
@@ -77,6 +102,7 @@ class PayableRead(BaseModel):
     fiscal_entity_name: str | None = None
     status: str
     notes: str | None
+    reference: str | None = None
     created_at: datetime
 
     @computed_field

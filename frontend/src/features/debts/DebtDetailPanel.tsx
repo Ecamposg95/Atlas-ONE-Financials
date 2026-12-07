@@ -16,8 +16,9 @@ import { CfdiFields, cfdiChanges, cfdiFrom } from '@/features/fiscal/CfdiOperati
 import { ProvenanceLine } from '@/features/imports/ProvenanceLine'
 import { formatDate, formatMoney } from '@/lib/format'
 import { useAccounts } from '@/lib/hooks'
-import type { Contact, Debt, JournalEntry, LedgerAccount, Page, Settlement } from '@/types/api'
+import type { Contact, Debt, JournalEntry, LedgerAccount, Page, PayableDebt, Settlement } from '@/types/api'
 import { promptDialog } from '@/stores/dialogStore'
+import { PayableEditModal } from '@/features/debts/PayableEditModal'
 
 function daysBetween(iso: string): number {
   const due = new Date(`${iso}T00:00:00`)
@@ -37,6 +38,7 @@ export function DebtDetailPanel({
   onSaved,
   canWrite,
   canAccounting,
+  vendors,
 }: {
   debt: Debt
   kind: 'receivables' | 'payables'
@@ -51,6 +53,8 @@ export function DebtDetailPanel({
   canWrite: boolean
   /** Las pólizas son de Contabilidad: dueño, administrador y contador. */
   canAccounting: boolean
+  /** Cuentas por pagar: proveedores para el formulario de Editar (R3-04). */
+  vendors?: Contact[]
 }) {
   const sourceType = kind === 'receivables' ? 'receivable' : 'payable'
   const settlementPath = kind === 'receivables' ? 'collections' : 'payments'
@@ -138,6 +142,10 @@ export function DebtDetailPanel({
     if (reason === null) return
     reverseSettlement.mutate({ id: settlement.id, reason })
   }
+
+  // R3-04: editar una cuenta por pagar viva (monto y fecha con reverso).
+  const [editing, setEditing] = useState(false)
+  const canEdit = kind === 'payables' && canWrite && debt.status !== 'CANCELLED'
 
   const days = daysBetween(debt.due_date)
   const open = ['OPEN', 'PARTIAL', 'OVERDUE'].includes(debt.display_status)
@@ -329,14 +337,34 @@ export function DebtDetailPanel({
           </section>
         </div>
 
-        {open && canWrite ? (
-          <div className="border-t border-border px-5 py-3">
-            <Button className="w-full" onClick={onPay}>
-              {payLabel}
-            </Button>
+        {(open && canWrite) || canEdit ? (
+          <div className="flex gap-2 border-t border-border px-5 py-3">
+            {canEdit ? (
+              <Button variant="secondary" className={open && canWrite ? '' : 'w-full'} onClick={() => setEditing(true)}>
+                Editar
+              </Button>
+            ) : null}
+            {open && canWrite ? (
+              <Button className="flex-1" onClick={onPay}>
+                {payLabel}
+              </Button>
+            ) : null}
           </div>
         ) : null}
       </aside>
+      {canEdit ? (
+        <PayableEditModal
+          debt={debt as PayableDebt}
+          vendors={vendors ?? []}
+          open={editing}
+          onClose={() => setEditing(false)}
+          onSaved={() => {
+            void queryClient.invalidateQueries({ queryKey: ['journal-entry', sourceType, debt.id] })
+            void queryClient.invalidateQueries({ queryKey: [kind, debt.id, settlementPath] })
+            onSaved?.()
+          }}
+        />
+      ) : null}
     </div>
   )
 }
