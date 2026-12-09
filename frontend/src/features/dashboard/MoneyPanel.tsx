@@ -102,6 +102,29 @@ export function MoneyPanel({ money }: { money: DashboardMoney }) {
         ))}
       </ul>
 
+      {money.control && money.control.accounts.length > 0 ? (
+        <div className="mt-2 rounded-lg border border-border bg-surface-2/60 px-3 py-2 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-ink-soft">Cuentas de control · fuera del total</span>
+            <span className={`figures whitespace-nowrap ${Number(money.control.total) !== 0 ? 'text-warn' : 'text-muted'}`}>
+              {formatMoney(money.control.total)}
+            </span>
+          </div>
+          {Number(money.control.total) !== 0 ? (
+            <p className="mt-1 text-muted">
+              {money.control.accounts
+                .filter((account) => Number(account.amount) !== 0)
+                .map((account) => account.name)
+                .join(', ')}{' '}
+              tiene saldo por depurar. No suma al Disponible.{' '}
+              <Link to="/cuentas" className="font-medium text-accent hover:underline">
+                Ver cuentas →
+              </Link>
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
       {money.needs_opening ? (
         <div className="mt-auto rounded-lg border border-dashed border-border bg-surface-2/60 px-3 py-2.5 text-xs">
           <p className="text-ink-soft">Los bancos siguen en cero provisional: el total aún no es el real.</p>

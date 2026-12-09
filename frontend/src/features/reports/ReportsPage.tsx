@@ -29,6 +29,7 @@ import type {
 } from '@/types/api'
 import { toast } from '@/stores/toastStore'
 import { DateInput } from '@/components/ui/DateInput'
+import { previousPeriod, rangeLabel } from '@/features/dashboard/period'
 
 type Tab = 'pl' | 'balance' | 'flow' | 'iva' | 'cartera' | 'patrimonio'
 
@@ -247,18 +248,10 @@ export function ReportsPage() {
       ? customRange
       : rangeForPeriod(period)
 
-  // El periodo anterior de la misma duración, pegado al inicio del actual:
-  // comparar contra un tramo de otro tamaño diría mentiras con porcentajes.
-  const previousRange = (() => {
-    const startDate = new Date(`${start}T00:00:00`)
-    const endDate = new Date(`${end}T00:00:00`)
-    const days = Math.max(Math.round((endDate.getTime() - startDate.getTime()) / 86400000), 0)
-    const prevEnd = new Date(startDate.getTime() - 86400000)
-    const prevStart = new Date(prevEnd.getTime() - days * 86400000)
-    const iso = (d: Date) =>
-      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-    return { start: iso(prevStart), end: iso(prevEnd) }
-  })()
+  // L3-8: el periodo anterior con la misma regla que Inicio. «Este mes» (1–8 dic)
+  // contra los mismos días del mes anterior (1–8 nov), no contra los 8 días
+  // pegados; un rango libre, contra los días pegados de la misma duración.
+  const previousRange = previousPeriod(start, end)
 
   // Unidad y contribuyente viven en la URL junto con la pestaña: "el estado de
   // resultados de Morelos" se manda al contador como enlace.
@@ -436,6 +429,11 @@ export function ReportsPage() {
                 <option value="year">Este año</option>
                 <option value="custom">Rango personalizado</option>
               </select>
+              {period !== 'custom' ? (
+                <span className="figures text-xs text-muted" aria-label="Rango del periodo">
+                  {rangeLabel(start, end)}
+                </span>
+              ) : null}
               {period === 'custom' ? (
                 <div className="flex items-center gap-1.5 text-xs text-muted">
                   <span>Del</span>
@@ -470,8 +468,8 @@ export function ReportsPage() {
         <Card className="max-w-2xl space-y-6">
           {comparable ? (
             <p className="text-xs text-muted">
-              Comparado contra el periodo anterior de la misma duración (
-              {formatDate(previousRange.start)} – {formatDate(previousRange.end)}).
+              <span className="figures">{rangeLabel(start, end)}</span> comparado con{' '}
+              <span className="figures">{rangeLabel(previousRange.start, previousRange.end)}</span>.
             </p>
           ) : (
             <p className="rounded-md bg-surface-2 px-2 py-1 text-xs text-ink-soft">

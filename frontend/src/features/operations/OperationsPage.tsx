@@ -612,6 +612,16 @@ export function OperationsPage({ config }: { config: Config }) {
           >
             {config.payAction}
           </Button>
+        ) : canWrite && item.status === 'PAID' ? (
+          // L3-7: corregir lo pagado o cobrado no exige cancelar; la acción se ve en la fila.
+          <Button
+            variant="ghost"
+            className="!px-2 !py-1 text-xs"
+            title="Corregir fecha, monto, cuenta, concepto o IVA sin cancelar"
+            onClick={() => setDetailFor(item)}
+          >
+            Corregir
+          </Button>
         ) : (
           <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => setDetailFor(item)}>
             Detalle

@@ -26,6 +26,8 @@ class FinancialAccountCreate(BaseModel):
     fee_rate: Decimal | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
     settlement_days: int | None = Field(default=None, ge=0, le=365)
     settlement_account_id: str | None = None
+    # L3-4: false = cuenta de control, fuera del Disponible.
+    counts_as_available: bool = True
 
 
 class FinancialAccountUpdate(BaseModel):
@@ -37,6 +39,7 @@ class FinancialAccountUpdate(BaseModel):
     fee_rate: Decimal | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
     settlement_days: int | None = Field(default=None, ge=0, le=365)
     settlement_account_id: str | None = None
+    counts_as_available: bool | None = None
 
 
 class FinancialAccountRead(BaseModel):
@@ -60,6 +63,7 @@ class FinancialAccountRead(BaseModel):
     # Apertura ajustable: PROVISIONAL / CONFIRMED (null = nunca revisada) y la fuente de la cifra.
     opening_status: str | None = None
     opening_note: str | None = None
+    counts_as_available: bool = True
     created_at: datetime
 
     @computed_field
@@ -71,8 +75,9 @@ class FinancialAccountRead(BaseModel):
     @computed_field
     @property
     def available(self) -> bool:
-        """Si el saldo cuenta como disponible. Un procesador no: está en tránsito al banco."""
-        return self.type in AVAILABLE_ACCOUNT_TYPES
+        """Si el saldo cuenta como disponible. Un procesador no (está en tránsito
+        al banco) ni una cuenta de control (puente, por identificar)."""
+        return self.type in AVAILABLE_ACCOUNT_TYPES and self.counts_as_available
 
     @computed_field
     @property

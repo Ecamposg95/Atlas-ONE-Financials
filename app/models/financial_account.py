@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, ForeignKey, Integer, Numeric, String
+from sqlalchemy import Boolean, Column, ForeignKey, Integer, Numeric, String, and_, true
 
 from app.database import Base
 from app.models.dimensions import BusinessUnitDimension
@@ -22,8 +22,13 @@ def is_liability(account_type: str) -> bool:
     return account_type in LIABILITY_ACCOUNT_TYPES
 
 
-def is_available(account_type: str) -> bool:
-    return account_type in AVAILABLE_ACCOUNT_TYPES
+def is_available(account_type: str, counts_as_available: bool = True) -> bool:
+    return account_type in AVAILABLE_ACCOUNT_TYPES and counts_as_available is not False
+
+
+def is_control(account) -> bool:
+    """Cuenta de control (puente, por identificar): activo en los libros, no dinero gastable (L3-4)."""
+    return account.type in AVAILABLE_ACCOUNT_TYPES and account.counts_as_available is False
 
 
 class FinancialAccount(Base, UUIDPKMixin, TenantMixin, AuditMixin, SoftDeleteMixin, BusinessUnitDimension):
@@ -60,3 +65,23 @@ class FinancialAccount(Base, UUIDPKMixin, TenantMixin, AuditMixin, SoftDeleteMix
     # junto con un movimiento de ajuste fechado en el corte (domains/opening).
     opening_status = Column(String(20), nullable=True)
     opening_note = Column(String(255), nullable=True)
+    # L3-4 · Cuenta de control: una cuenta puente («Diferencias de efectivo por
+    # identificar») sigue en la balanza y el balance, pero no es dinero que se
+    # pueda gastar. En false sale del Disponible y se muestra aparte.
+    counts_as_available = Column(Boolean, nullable=False, default=True, server_default=true())
+
+
+def available_condition():
+    """Filtro SQL de lo que suma al Disponible: efectivo, bancos y otros, sin cuentas de control."""
+    return and_(
+        FinancialAccount.type.in_(AVAILABLE_ACCOUNT_TYPES),
+        FinancialAccount.counts_as_available.is_(True),
+    )
+
+
+def control_condition():
+    """Filtro SQL de las cuentas de control (fuera del Disponible)."""
+    return and_(
+        FinancialAccount.type.in_(AVAILABLE_ACCOUNT_TYPES),
+        FinancialAccount.counts_as_available.is_(False),
+    )

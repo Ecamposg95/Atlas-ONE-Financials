@@ -132,6 +132,8 @@ export interface FinancialAccount {
   /** Apertura ajustable: null = nunca revisada. */
   opening_status?: OpeningStatus | null
   opening_note?: string | null
+  /** L3-4 · false = cuenta de control: en los libros, fuera del Disponible. */
+  counts_as_available?: boolean
   created_at: string
 }
 
@@ -542,6 +544,8 @@ export interface DashboardSummary {
   cash: number
   /** Por recibir de procesadores de pago: cobrado con tarjeta, aún no depositado. */
   in_transit_total: number
+  /** L3-4 · Saldo de las cuentas de control, que no suma a `cash`. */
+  control_total?: number
   card_debt: number
   monthly_revenue: number
   monthly_expenses: number
@@ -1172,6 +1176,8 @@ export interface DashboardMoney {
   rows: DashboardMoneyRow[]
   next_settlement: { account: string; amount: string; expected_on: string } | null
   needs_opening: boolean
+  /** L3-4 · Cuentas de control, fuera del total y del Disponible. */
+  control?: { total: string; accounts: { id: string; name: string; amount: string }[] } | null
 }
 
 export interface DashboardWeekDay {

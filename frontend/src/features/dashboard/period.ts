@@ -77,3 +77,36 @@ export function rangeLabel(start: string, end: string): string {
   if (a.getMonth() !== b.getMonth()) return `${day(a)} ${month(a)} – ${day(b)} ${month(b)} ${b.getFullYear()}`
   return `${day(a)} – ${day(b)} ${month(b)} ${b.getFullYear()}`
 }
+
+function isoOf(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** L3-8 · El periodo contra el que se compara, con la MISMA regla que el backend
+ *  (`app/domains/dashboard/period.py::previous_period`): un periodo que empieza
+ *  el día 1 se compara contra los mismos días de los meses anteriores (1–8 dic
+ *  contra 1–8 nov); el trimestre y el año a la fecha, contra el trimestre y el
+ *  año anteriores; un rango libre, contra los días pegados de la misma duración. */
+export function previousPeriod(start: string, end: string): { start: string; end: string } {
+  const a = parse(start)
+  const b = parse(end)
+  if (a.getDate() === 1) {
+    let months = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth() + 1
+    const quarterStart = [0, 3, 6, 9].includes(a.getMonth())
+    const sameQuarter =
+      quarterStart && Math.floor(b.getMonth() / 3) === Math.floor(a.getMonth() / 3) && b.getFullYear() === a.getFullYear()
+    if (a.getMonth() === 0 && b.getFullYear() === a.getFullYear() && months > 3) months = 12
+    else if (sameQuarter && months > 1) months = 3
+    const previousStart = new Date(a.getFullYear(), a.getMonth() - months, 1)
+    const lengthDays = Math.round((b.getTime() - a.getTime()) / 86_400_000)
+    const candidate = new Date(previousStart.getFullYear(), previousStart.getMonth(), previousStart.getDate() + lengthDays)
+    // Fin del mes que corresponde al último mes del periodo, recorrido `months` atrás.
+    const lastMonthEnd = new Date(b.getFullYear(), b.getMonth() - months + 1, 0)
+    const previousEnd = candidate < lastMonthEnd ? candidate : lastMonthEnd
+    return { start: isoOf(previousStart), end: isoOf(previousEnd) }
+  }
+  const lengthDays = Math.round((b.getTime() - a.getTime()) / 86_400_000)
+  const previousEnd = new Date(a.getFullYear(), a.getMonth(), a.getDate() - 1)
+  const previousStart = new Date(previousEnd.getFullYear(), previousEnd.getMonth(), previousEnd.getDate() - lengthDays)
+  return { start: isoOf(previousStart), end: isoOf(previousEnd) }
+}

@@ -20,7 +20,7 @@ from app.domains.opening.schemas import (
     OpeningFromBalanceApply,
     OpeningFromBalancePreview,
 )
-from app.models.financial_account import FinancialAccount
+from app.models.financial_account import AVAILABLE_ACCOUNT_TYPES, FinancialAccount
 from app.models.organization import ACCOUNTING_ROLES, ROLE_ADMIN, ROLE_OWNER, WRITE_ROLES
 from app.models.user import User
 from app.schemas.common import paginate
@@ -89,6 +89,7 @@ def create_account(
         fee_rate=payload.fee_rate,
         settlement_days=payload.settlement_days,
         settlement_account_id=payload.settlement_account_id,
+        counts_as_available=payload.counts_as_available,
     )
     record_change(db, org_id, account, "CREATE", user.id)
     db.commit()
@@ -124,6 +125,9 @@ def update_account(
         # Tasa, días y banco destino sólo tienen sentido en un procesador.
         for field in ("fee_rate", "settlement_days", "settlement_account_id"):
             changes.pop(field, None)
+    if changes.get("counts_as_available") is None or account.type not in AVAILABLE_ACCOUNT_TYPES:
+        # Sólo efectivo, bancos y otros pueden ser cuenta de control (L3-4).
+        changes.pop("counts_as_available", None)
     for field, value in changes.items():
         setattr(account, field, value)
     record_change(db, org_id, account, "UPDATE", user.id, before=before, after=snapshot(account))

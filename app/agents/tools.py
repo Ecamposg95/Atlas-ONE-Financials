@@ -170,7 +170,8 @@ def _list_accounts(db: Session, org_id: str, _params: EmptyParams):
         .filter(FinancialAccount.organization_id == org_id, FinancialAccount.deleted_at.is_(None))
         .all()
     )
-    return _rows(rows, ["id", "name", "type", "currency", "current_balance", "active"])
+    # counts_as_available=false: cuenta de control (puente), no es dinero disponible.
+    return _rows(rows, ["id", "name", "type", "currency", "current_balance", "active", "counts_as_available"])
 
 
 def _list_categories(db: Session, org_id: str, params: KindParams):
@@ -292,7 +293,7 @@ TOOLS: dict[str, ToolSpec] = {
         ToolSpec("aging_report", "Antigüedad de cartera por contraparte con tramos y días promedio (DSO).", AgingParams, "READ", _aging),
         ToolSpec("cash_projection", "Proyección de liquidez a N días con compromisos ya registrados; avisa el día del faltante.", ProjectionParams, "READ", _cash_projection),
         ToolSpec("net_worth", "Patrimonio neto: activos menos deudas, con evolución mensual.", NetWorthParams, "READ", _net_worth),
-        ToolSpec("list_accounts", "Cuentas de dinero (caja, bancos) con saldos actuales.", EmptyParams, "READ", _list_accounts),
+        ToolSpec("list_accounts", "Cuentas de dinero (caja, bancos) con saldos actuales. Las de counts_as_available=false son cuentas de control (puente): no sumes su saldo al disponible.", EmptyParams, "READ", _list_accounts),
         ToolSpec("list_categories", "Categorías de ingreso/gasto con su cuenta contable.", KindParams, "READ", _list_categories),
         ToolSpec("list_customers", "Clientes de la organización (búsqueda por nombre).", SearchParams, "READ", _contact_lister(Customer)),
         ToolSpec("list_vendors", "Proveedores de la organización (búsqueda por nombre).", SearchParams, "READ", _contact_lister(Vendor)),
