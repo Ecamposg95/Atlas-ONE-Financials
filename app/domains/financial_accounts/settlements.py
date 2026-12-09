@@ -20,14 +20,14 @@ from app.domains.transactions.service import create_transfer, reverse_transfer
 from app.models.expense import Expense
 from app.models.financial_account import FinancialAccount
 from app.models.settlement import ProcessorSettlement
-from app.services.accounting.coa import CODE_OTHER_EXPENSES
+from app.services.accounting.coa import CODE_BANK_FEES
 from app.services.accounting.engine import _quantize
 from app.services.categories import ensure_system_category
 
-# La categoría del gasto de comisión. No hay cuenta de comisiones bancarias
-# en el catálogo sembrado, así que cae en Otros Gastos; el contador puede
-# reapuntar la categoría a su cuenta de gastos financieros.
-FEE_CATEGORY = ("Comisiones de terminal", "EXPENSE", CODE_OTHER_EXPENSES)
+# La categoría del gasto de comisión, en 5910 Comisiones bancarias (L3-6).
+# Antes caía en 5700 Otros gastos; lo ya asentado ahí se queda (invariante 17)
+# y el contador puede reapuntar la categoría desde Configuración.
+FEE_CATEGORY = ("Comisiones de terminal", "EXPENSE", CODE_BANK_FEES)
 
 
 class SettlementConflictError(ValueError):
