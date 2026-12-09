@@ -1,6 +1,6 @@
 # LaFe — Ronda 3: plan de trabajo
 
-_Fuente: «Lista 2: áreas de oportunidad» de La Fe (16 puntos, 3-dic-2026) con tres capturas (gasto pagado que quieren cambiar de fecha y monto, aviso de ingreso cobrado con fecha futura, modal Corregir sin fecha). Cotejado el 4-dic-2026 contra `main` (`b79998d`) por cinco revisiones de diseño en paralelo (correcciones, IVA y captura, apertura y reportes, importación y caja, conciliación y préstamos) más lo aprendido en las correcciones manuales en producción del 3-dic. Sigue a [`BACKLOG_RONDA2.md`](BACKLOG_RONDA2.md), cuyos lotes A–F están en producción._
+_Actualizado el 8-dic-2026 con la «Lista 3» de La Fe (ver Ola 3). Fuente original: «Lista 2: áreas de oportunidad» de La Fe (16 puntos, 3-dic-2026) con tres capturas (gasto pagado que quieren cambiar de fecha y monto, aviso de ingreso cobrado con fecha futura, modal Corregir sin fecha). Cotejado el 4-dic-2026 contra `main` (`b79998d`) por cinco revisiones de diseño en paralelo (correcciones, IVA y captura, apertura y reportes, importación y caja, conciliación y préstamos) más lo aprendido en las correcciones manuales en producción del 3-dic. Sigue a [`BACKLOG_RONDA2.md`](BACKLOG_RONDA2.md), cuyos lotes A–F están en producción._
 
 **Objetivo:** que La Fe corrija cualquier error sin cancelar y recapturar, cargue por archivo lo que hoy teclea, y que cada cifra tenga explicación, sin romper los invariantes de [`AGENTS.md`](../../AGENTS.md).
 
@@ -117,7 +117,8 @@ La sesión principal integra, corre la suite completa y despliega en la ventana 
 Ola 0 (ya, sin código) ─ respuestas §2 · pedir archivos · decisiones §7 · ventana de despliegue en vigor
 Ola 1 ─ G-núcleo │ B │ A1 │ I-base │ N │ R1
 Ola 2 ─ G-UI+IVA │ G4 │ I-kinds │ C │ R2+R3
-Ola 3 ─ G6 │ P │ E1 │ E2* │ I6*            (* bloqueado por decisión o archivo)
+Ola 3 ─ G6 │ NP │ D │ E1                (Lista 3 del 8-dic)
+Ola 4 ─ P* │ NP4* │ E2* │ I6*         (* bloqueado por decisión o archivo)
 ```
 
 ### Ola 1 · Núcleo (6 forks en paralelo)
@@ -141,23 +142,64 @@ Ola 3 ─ G6 │ P │ E1 │ E2* │ I6*            (* bloqueado por decisión 
 | **C** · Conciliación que resuelve | Desde el renglón: crear traspaso (`create_transfer` + `match_line` en una transacción) o liquidación de NetPay (bruto = neto + comisión sugerida, confirmada por una persona); filtro «traspasos» en candidatos; `reset` revierte lo que el renglón creó; se documenta que la conciliación ya puede escribir al libro | M | `bank_reconciliation/*`, `models/bank_reconciliation.py`, `features/reconciliation/*` | R3-14 |
 | **R2+R3** · Reportes | R2: cuenta 4300 Otros ingresos para el sobrante de caja. R3: `projects.exclude_from_revenue` y filtro `exclude_project_ids` en estado de resultados, Inicio y ventas (NOT EXISTS por origen, incluidos los reversos), con un renglón «Excluido: $X» para que cuadre con la balanza | M | `coa.py`, `cash_cuts/service.py:43`, `models/project.py`, `services/dimensions.py`, `reports/*`, `dashboard/*`, `analytics/series.py`, pantallas de reportes | R3-12, R3-13 |
 
-### Ola 3 · Contabilidad avanzada y lo bloqueado
+### Ola 3 · Reestructurada con la «Lista 3» de La Fe (8-dic)
+
+La ola 1 y la ola 2 ya están en producción (2026.12.06, `c23c550`). El 8-dic La Fe mandó ocho puntos (L3-1 a L3-8). La ola 3 se reordena para atenderlos primero. Lo que sigue bloqueado pasa a la ola 4.
+
+#### Lista 3 cotejada contra `main`
+
+| # | Punto | Estado en `main` | Evidencia | Lote |
+|---|---|---|---|---|
+| L3-1 | Póliza JATCO Dr-2026-12-0003 al 30-nov | ❌ Es una **cuenta por cobrar** con devengo (1200 contra ventas). Corregir de la ola 2 solo cubre lo pagado o cobrado. El PATCH de por cobrar solo edita datos fiscales | `receivables/service.py:77,275`, `receivables/router.py:117` | **G6** |
+| L3-2 | NetPay: liquidar sin crear depósito, ligar al estado de cuenta, comisión por procesador | 🟡 La liquidación siempre es un traspaso procesador → banco. Desde el renglón ya se crea (lote C). `fee_rate` se captura al dar de alta, pero no se edita en la pantalla | `financial_accounts/settlements.py:58`, `AccountsPage.tsx:90` | **NP** |
+| L3-3 | NetPay ago-oct: dejar el procesador en $0 a la fecha de corte | ❌ $1,006,555.93 de ventas con tarjeta anteriores al corte siguen en 1110 aunque ese dinero ya está en la apertura de los bancos (doble conteo de activo) | `dashboard/today.py:98` | **NP** |
+| L3-4 | El Disponible suma la cuenta puente «Diferencias de efectivo por identificar» (−$271,356.00) | ❌ El Disponible suma todo CASH/BANK/OTHER activo. No hay marca de cuenta de control | `models/financial_account.py:17`, `dashboard/service.py:77`, `today.py:133` | **D** |
+| L3-5 | Subcategorías de gastos | ❌ Categorías planas | `models/category.py` | **E1** (se desbloquea: ver abajo) |
+| L3-6 | Categoría de comisiones bancarias | ❌ La comisión de terminal cae en 5700 Otros gastos. No hay cuenta de comisiones | `settlements.py:28` | **NP** |
+| L3-7 | Editar fecha, monto y cuenta de lo pagado sin cancelar | ✅ En producción desde el 6-dic: «Corregir» en el detalle de la operación (reverso y reemisión con vista previa). Faltan por cobrar y por pagar ya devengados | `income/service.py:539`, `OperationsPage.tsx:660` | Respuesta + **G6** |
+| L3-7b | (sigue de L3-7) Que se encuentre | 🟡 La acción está dentro del detalle, no en la fila | `OperationsPage.tsx` | **D** (S) |
+| L3-8 | ¿Qué rango toma «este mes»? | ✅ Es el mes a la fecha (1 al 8-dic) y se compara contra los **mismos días del mes anterior** (1 al 8-nov), no contra los 8 días previos. La pantalla no lo dice | `dashboard/period.py:76,97` | Respuesta + **D** (S) |
+
+#### Respuestas que ya se pueden dar (borrador para La Fe)
+
+- **L3-7.** Desde el 6-dic, en un gasto o ingreso pagado: abrir la operación → «Corregir» → fecha, monto, cuenta, concepto o IVA. Antes de guardar muestra las pólizas que se generan. No hace falta cancelar. Lo que todavía no se puede corregir así son las **cuentas por cobrar** (el caso de JATCO), que entran en esta ola.
+- **L3-8.** «Este mes» va del día 1 a hoy y se compara contra los mismos días del mes anterior (hoy: 1–8 dic contra 1–8 nov). Para ver el mes completo anterior usen «Mes pasado». Vamos a poner los dos rangos a la vista.
+- **L3-1.** La póliza no se movió porque es una cuenta por cobrar y Corregir todavía no las cubre. Se mueve con G6. Si no puede esperar, la movemos nosotros con la misma lógica (reverso y póliza nueva con folio de noviembre), mostrando primero una prueba que no guarda nada.
+
+#### Lotes de la ola 3 (4 forks en paralelo)
+
+| Lote | Tareas | Tam. | Territorio | Cierra |
+|---|---|---|---|---|
+| **G6** · Refechar y corregir lo devengado | G6a: `correct_receivable` (fecha, monto, cliente, concepto, IVA) y lo mismo para lo cobrado parcial, con reverso de la póliza de devengo en su fecha original y reemisión con folio del mes destino (`correction_of_id`, `reverse_for_edit`). Mismo guardián que G-núcleo (meses abiertos, sin fecha futura, CFDI timbrado bloquea monto). G6b: `POST /api/journal-entries/{id}/redate` para dueño, administrador y contador: solo pólizas de devengo o manuales sin movimiento de dinero conciliado; mueve el documento ligado. G6c: «Corregir» en el detalle de la cuenta por cobrar y «Cambiar fecha» en el diario, con vista previa | L | `receivables/*`, `services/reversals.py`, `accounting/router.py` (solo `redate`), `features/receivables/*`, `features/accounting/JournalEntry*` | L3-1, L3-7 |
+| **NP** · NetPay al corte y comisiones | NP1: «Cerrar procesador al corte»: vista previa del saldo del procesador a la fecha de corte (movimientos ≤ corte) y póliza Dr 3901 / Cr 1110 en la fecha de corte, una sola vez por procesador, solo dueño, administrador y contador, reversible con su espejo. NP2: comisión pactada editable por procesador (`fee_rate`, días y banco) en Cuentas. NP3: cuenta **5910 Comisiones bancarias** y categoría «Comisiones bancarias». La comisión de terminal pasa a ella desde hoy, sin tocar lo ya asentado. NP4 (si Liza confirma): liquidar contra un depósito ya capturado en el banco, de modo que el renglón del estado de cuenta liga ese movimiento existente en vez de crear otro | M | `financial_accounts/settlements.py`, `financial_accounts/{router,schemas}.py` (edición), `opening/*` (solo NP1), `coa.py` (5910), `rules.py` (solo `processor_cutoff_close_entry`), `services/categories.py`, `AccountsPage.tsx`, `features/opening/*` | L3-2, L3-3, L3-6 |
+| **D** · Disponible y lo que se ve | D1: `financial_accounts.counts_as_available` (default true) con la etiqueta «Cuenta de control»; las de control salen del Disponible de Inicio, Hoy, la cartera y el asistente, y se muestran aparte con aviso si tienen saldo. D2: los rangos exactos a la vista («1–8 dic contra 1–8 nov») en Inicio y Reportes. D3: «Corregir» como acción visible en la fila de lo pagado o cobrado | S–M | `models/financial_account.py`, `dashboard/{service,today}.py`, `portfolio/service.py`, `assistant` (solo la herramienta de saldos), `AccountsPage.tsx` (casilla), `features/dashboard/*`, `ReportsPage.tsx` (etiqueta), fila de `OperationsPage.tsx` | L3-4, L3-8 |
+| **E1** · Subcategorías | `categories.parent_id` de un nivel; la hija hereda la cuenta del padre salvo que se elija otra; el filtro y los reportes por el padre incluyen a las hijas; selector agrupado en captura, importación y Corregir; CONTPAQi exporta la cuenta. La lista la captura La Fe en la app | M | `models/category.py`, `categories/*`, `services/categories.py` (consulta de hijas), `reports/*` (agrupado), `features/categories/*`, selector de categoría | L3-5 |
+
+**Por qué E1 se desbloquea:** lo que la bloqueaba era la lista de Dirección. La función no depende de esa lista: La Fe da de alta sus subcategorías (como «Laboratorios de referencia») y heredan la cuenta del padre. Si Jessica pide una subcuenta por subcategoría, se elige en la misma pantalla.
+
+**Archivos calientes en esta ola:** `rules.py` solo NP (una función nueva). `services/reversals.py` solo G6. `AccountsPage.tsx`: NP edita la sección de procesador y D agrega una casilla; se integra primero NP. `OperationsPage.tsx` solo D (fila).
+
+**Decisiones contables que esta ola toma por defecto** (se confirman con Jessica antes del merge, ver §7):
+- NP1: el saldo del procesador anterior al corte se cancela contra 3901 (apertura), no contra ventas. Las ventas de ago-oct se quedan como están.
+- NP3: comisión sin IVA desglosado hasta que Jessica diga lo contrario.
+- D1: la cuenta de control sigue en la balanza y en el balance. Solo sale del Disponible.
+
+### Ola 4 · Lo bloqueado
 
 | Lote | Tareas | Tam. | Bloqueo |
 |---|---|---|---|
-| **G6** · Refechar póliza | `POST /journal-entries/{id}/redate` para dueño, administrador y contador: reverso con la fecha original + reemisión con folio del mes destino (`reissue_of`, `journal_entries.correction_of_id`); mueve el movimiento ligado. Sustituye a los scripts | L | — (JATCO espera esto o su equivalente) |
-| **P** · Préstamos completos | Folio del contrato, acreedor, IVA de intereses (1190), seguro, número de cuota, tabla con `payment_day`, cuotas próximas en Por pagar (solo lectura), revertir un pago y cancelar con póliza espejo | L | Jessica: IVA sobre interés y seguro (decisión 4) |
-| **E1** · Subcategorías | `categories.parent_id` de un nivel; hereda la cuenta del padre o elige otra; el filtro por el padre incluye a sus hijas | M | Dirección: lista de subcategorías (decisión 11) |
-| **E2** · Renglones y XML recibido | `expense_lines`, lectura del CFDI recibido (UUID, RFC, conceptos, IVA), póliza con varias bases | L | Decisión 11 (renglón o factura). Va después de G-UI+IVA |
+| **P** · Préstamos completos | Folio del contrato, acreedor, IVA de intereses (1190), seguro, número de cuota, tabla con `payment_day`, cuotas próximas en Por pagar (solo lectura), revertir un pago y cancelar con póliza espejo | L | Jessica: IVA sobre interés y seguro |
+| **NP4** · Liquidar contra depósito existente | Ver NP | M | Liza: ¿los depósitos de NetPay de nov-dic ya se capturaron en el banco? |
+| **E2** · Renglones y XML recibido | `expense_lines`, lectura del CFDI recibido (UUID, RFC, conceptos, IVA), póliza con varias bases | L | Decisión 11 (renglón o factura). Va después de E1 |
 | **I6** · Cierre de caja de Toronja | Kind propio | M | Archivo real del mismo día que el de ventas, y saber cuál manda |
 
 ### Calendario indicativo
 
 | Semana | Ola | Entrega visible para La Fe |
 |---|---|---|
-| 7–11 dic | 0 y 1 | Búsqueda por monto y en notas; «Cuadrar con el saldo de hoy»; Novedades; corregir fecha, monto y cuenta por API (con pantalla mínima si alcanza) |
-| 14–18 dic | 2 | Corregir completo con IVA 16/8; editar Por pagar; importar por pagar, préstamos y cortes; conciliación con traspasos y NetPay |
-| 4–15 ene | 3 | Refechar póliza; préstamos completos; subcategorías (si hay decisión) |
+| 1–6 dic | 1 y 2 | ✅ En producción (2026.12.06) |
+| 9–18 dic | 3 | Corregir cuentas por cobrar y refechar pólizas (JATCO); procesador en $0 al corte; comisión editable y «Comisiones bancarias»; Disponible sin cuentas de control; subcategorías |
+| 4–15 ene | 4 | Préstamos completos; liquidar contra depósito existente; renglones y XML (según decisiones) |
 
 Del 21-dic al 1-ene no se despliegan funciones nuevas, porque es el cierre de año: solo hotfix con motivo.
 
@@ -165,7 +207,7 @@ Del 21-dic al 1-ene no se despliegan funciones nuevas, porque es el cierre de a�
 
 ## 6. Migraciones (un solo head)
 
-El head actual es `20261130_03`. Se reserva el orden para que los forks no compitan. Si un lote se adelanta, al integrar se ajusta su `down_revision` y nunca se renumera lo ya desplegado.
+El head actual es `20261214_03` (ola 2 en producción). Se reserva el orden para que los forks no compitan. Si un lote se adelanta, al integrar se ajusta su `down_revision` y nunca se renumera lo ya desplegado.
 
 | Revisión | Lote | Qué |
 |---|---|---|
@@ -175,8 +217,10 @@ El head actual es `20261130_03`. Se reserva el orden para que los forks no compi
 | `20261214_01` | C | `bank_statement_lines.resolution` (MATCH/TRANSFER/SETTLEMENT), `source_type`, `source_id` |
 | `20261214_02` | R2+R3 | `projects.exclude_from_revenue` |
 | `20261214_03` | R2+R3 | Cuenta 4300 por empresa; «Diferencias de caja» (ingreso) pasa a 4300 hacia adelante |
+| `20261215_01` | D | `financial_accounts.counts_as_available` (default true) |
+| `20261215_02` | NP | Cuenta 5910 Comisiones bancarias por empresa; `processor_cutoff_closes` (procesador, fecha, monto, póliza) |
+| `20261215_03` | E1 | `categories.parent_id` |
 | `20270105_01` | P | Columnas de préstamo y de pago (dinero con default 0) |
-| `20270105_02` | E1 | `categories.parent_id` |
 | `20270112_01` | E2 | `expense_lines`; UUID y RFC del emisor en el gasto |
 
 ---
@@ -190,6 +234,9 @@ El head actual es `20261130_03`. Se reserva el orden para que los forks no compi
 - Comisión de NetPay: ¿con IVA desglosado? ¿Abrimos una cuenta 5910 Comisiones bancarias?
 - IVA de intereses: ¿sobre el interés nominal o el real? El seguro del préstamo: ¿gasto del mes o pago anticipado?
 - Subcategorías: ¿llevan subcuenta propia (5300-01) o la cuenta del padre?
+- **(L3-3)** Las ventas con tarjeta de ago-oct ya están en la apertura de los bancos. ¿Cancelamos el saldo del procesador al corte contra 3901 (apertura) y dejamos las ventas como están?
+- **(L3-4)** «Diferencias de efectivo por identificar» (−$271,356.00): ¿qué la originó y contra qué se va a depurar? Mientras tanto la sacamos del Disponible.
+- **(L3-6)** ¿Abrimos la cuenta 5910 Comisiones bancarias? ¿La comisión de NetPay trae IVA desglosado?
 
 ### Liza
 - ¿Por qué quieren el corte al 1-dic? ¿Qué caja da negativo y por cuánto? (R3-01)
@@ -197,6 +244,8 @@ El head actual es `20261130_03`. Se reserva el orden para que los forks no compi
 - ¿Las cuentas por pagar y los préstamos a importar ya existían antes del corte o son nuevos?
 - ¿Las ventas con tarjeta se capturan en NetPay o directo en el banco?
 - «Depósitos de nómina»: ¿es ingreso real o dinero de paso?
+- **(L3-2)** ¿Los depósitos de NetPay de nov-dic ya se capturaron en el banco (como ingreso o depósito), o solo están en el estado de cuenta?
+- **(L3-5)** La lista de subcategorías que quieren. La función ya no espera la lista: ustedes las dan de alta.
 
 ### Dirección (Liza y Abraham)
 - ¿Quién puede corregir monto y fecha de lo pagado: cualquier capturista o solo dueño, administrador y contador? (decisión 2)
