@@ -296,7 +296,7 @@ export function AccountsPage() {
                       <div className="mt-3 flex items-center justify-between border-t border-border pt-2.5">
                         <span className="flex items-center gap-3 text-xs text-muted">
                           Ver movimientos →
-                          {canWrite && CONTROL_CAPABLE.has(account.type) ? (
+                          {canAccounting && CONTROL_CAPABLE.has(account.type) ? (
                             <button
                               type="button"
                               className="text-xs text-muted underline-offset-2 hover:text-ink hover:underline"
@@ -513,7 +513,7 @@ export function AccountsPage() {
               />
             </>
           ) : null}
-          {CONTROL_CAPABLE.has(form.type) ? (
+          {canAccounting && CONTROL_CAPABLE.has(form.type) ? (
             <label className="flex items-start gap-2 text-sm">
               <input
                 type="checkbox"

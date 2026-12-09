@@ -72,6 +72,15 @@ def list_accounts(
     return [FinancialAccountRead.model_validate(account) for account in accounts]
 
 
+CONTROL_DENIED = "Sólo dueño, administrador o contador marcan una cuenta como de control."
+
+
+def _assert_can_mark_control(membership) -> None:
+    """Sacar una cuenta del Disponible cambia la cifra que ve la empresa (L3-4)."""
+    if membership.role not in ACCOUNTING_ROLES:
+        raise HTTPException(status_code=403, detail=CONTROL_DENIED)
+
+
 @router.post("", response_model=FinancialAccountRead, status_code=201)
 def create_account(
     payload: FinancialAccountCreate,
@@ -80,6 +89,8 @@ def create_account(
     user: User = Depends(get_current_user),
     _membership=Depends(require_role(WRITE_ROLES)),
 ):
+    if payload.counts_as_available is False and payload.type in AVAILABLE_ACCOUNT_TYPES:
+        _assert_can_mark_control(_membership)
     account = create_financial_account(
         db,
         organization_id=org_id,
@@ -133,6 +144,8 @@ def update_account(
     if changes.get("counts_as_available") is None or account.type not in AVAILABLE_ACCOUNT_TYPES:
         # Sólo efectivo, bancos y otros pueden ser cuenta de control (L3-4).
         changes.pop("counts_as_available", None)
+    if "counts_as_available" in changes and changes["counts_as_available"] != account.counts_as_available:
+        _assert_can_mark_control(_membership)
     for field, value in changes.items():
         setattr(account, field, value)
     record_change(db, org_id, account, "UPDATE", user.id, before=before, after=snapshot(account))

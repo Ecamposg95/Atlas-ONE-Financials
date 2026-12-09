@@ -166,3 +166,22 @@ def test_el_asistente_ve_la_marca(client, db):
     rows = {row["name"]: row for row in _list_accounts(db, org_id, None)}
     assert rows[PUENTE]["counts_as_available"] is False
     assert rows["BBVA"]["counts_as_available"] is True
+
+
+def test_solo_roles_contables_marcan_cuenta_de_control(client):
+    from tests.test_liquidaciones import _member_headers
+
+    headers, _bank, bridge = _setup(client)
+    member = _member_headers(client, headers)
+    denied = client.patch(f"/api/accounts/{bridge['id']}", headers=member, json={"counts_as_available": False})
+    assert denied.status_code == 403
+    assert "contador" in denied.json()["detail"]
+    created = client.post(
+        "/api/accounts", headers=member, json={"name": "Otra puente", "type": "CASH", "counts_as_available": False}
+    )
+    assert created.status_code == 403
+    # El mismo PATCH sin tocar la marca sigue abierto al rol de escritura.
+    renamed = client.patch(f"/api/accounts/{bridge['id']}", headers=member, json={"name": "Puente", "counts_as_available": True})
+    assert renamed.status_code == 200, renamed.text
+    accountant = _member_headers(client, headers, email="contadora@example.com", role="ACCOUNTANT")
+    assert _mark_control(client, accountant, bridge["id"])["counts_as_available"] is False
