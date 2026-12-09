@@ -296,8 +296,11 @@ def cash_series(
 @router.get("/category-series")
 def category_series(
     months: int = Query(default=6, ge=2, le=24),
+    parent_id: str | None = Query(default=None, max_length=36),
     dims: dict = Depends(dimension_params),
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
 ):
-    return service.category_series(db, org_id, months, **dims)
+    """Gasto por categoría; las subcategorías suman en su padre. Con
+    `parent_id`, el desglose de ese padre en sus subcategorías."""
+    return service.category_series(db, org_id, months, parent_id=parent_id, **dims)

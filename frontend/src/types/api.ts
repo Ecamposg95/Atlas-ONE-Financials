@@ -312,6 +312,8 @@ export interface Category {
   account_code: string
   active: boolean
   system?: boolean
+  /** Subcategoría (L3-5): id de su categoría padre; null si es de primer nivel. */
+  parent_id?: string | null
   /** Sólo en la lista completa (Configuración): ya tiene operaciones, su cuenta no se cambia. */
   in_use?: boolean | null
   /** La usa un módulo (comisiones, cortes): no se renombra ni se desactiva. */

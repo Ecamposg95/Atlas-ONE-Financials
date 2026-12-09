@@ -24,6 +24,7 @@ from app.models.fiscal_entity import FiscalEntity
 from app.models.income import Income
 from app.models.transaction import INFLOW_TYPES, FinancialTransaction
 from app.models.user import User
+from app.services.categories import category_family_ids
 from app.services.dimensions import transaction_filters
 from app.services.listing import EXPORT_HEADERS, name_map, payment_label
 from app.services.taxes import treatment_label
@@ -163,9 +164,9 @@ def filter_transactions(db: Session, org_id: str, filters: TransactionFilters):
     if filters.max_amount is not None:
         query = query.filter(FinancialTransaction.amount <= filters.max_amount)
     if filters.category_id:
-        query = query.filter(
-            _from_operation(org_id, Expense.category_id == filters.category_id, Income.category_id == filters.category_id)
-        )
+        # El padre incluye a sus subcategorías (L3-5).
+        family = category_family_ids(db, org_id, filters.category_id)
+        query = query.filter(_from_operation(org_id, Expense.category_id.in_(family), Income.category_id.in_(family)))
     if filters.contact:
         query = query.filter(
             _from_operation(org_id, Expense.vendor_id == filters.contact, Income.customer_id == filters.contact)

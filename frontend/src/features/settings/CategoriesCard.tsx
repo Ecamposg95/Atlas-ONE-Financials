@@ -1,6 +1,9 @@
 /** Categorías de ingreso y gasto (HU-15.a): alta, renombrar, cuenta contable y
  *  desactivar. Nada se borra: una categoría desactivada deja de ofrecerse al
- *  capturar, pero lo ya registrado la conserva y sigue en filtros e historial. */
+ *  capturar, pero lo ya registrado la conserva y sigue en filtros e historial.
+ *
+ *  Subcategorías de un nivel (L3-5): van bajo su categoría, heredan su cuenta si
+ *  no se elige otra, y filtrar o ver el reporte por la categoría las incluye. */
 
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -11,6 +14,7 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { SelectInput, TextInput } from '@/components/ui/Field'
 import { Segmented } from '@/components/ui/Segmented'
 import { Card } from '@/components/ui/Table'
+import { orderCategories } from '@/lib/categories'
 import { useCategories } from '@/lib/hooks'
 import { toast } from '@/stores/toastStore'
 import type { Category, CategoryAccount } from '@/types/api'
@@ -22,7 +26,7 @@ const KIND_OPTIONS: { key: Kind; label: string }[] = [
   { key: 'INCOME', label: 'Ingresos' },
 ]
 
-const EMPTY_FORM = { name: '', account_code: '' }
+const EMPTY_FORM = { name: '', account_code: '', parent_id: '' }
 
 export function CategoriesCard() {
   const queryClient = useQueryClient()
@@ -54,18 +58,26 @@ export function CategoriesCard() {
     setForm(EMPTY_FORM)
   }
 
-  function startCreate() {
+  function startCreate(parent?: Category) {
     setEditing(null)
     setError(null)
-    setForm({ name: '', account_code: defaultCode })
+    // Una subcategoría nace con la cuenta de su padre.
+    setForm({ name: '', account_code: parent?.account_code ?? defaultCode, parent_id: parent?.id ?? '' })
     setOpen(true)
   }
 
   function startEdit(category: Category) {
     setEditing(category)
     setError(null)
-    setForm({ name: category.name, account_code: category.account_code })
+    setForm({ name: category.name, account_code: category.account_code, parent_id: category.parent_id ?? '' })
     setOpen(true)
+  }
+
+  function chooseParent(parentId: string) {
+    const parent = (categories ?? []).find((category) => category.id === parentId)
+    // En un alta, la cuenta sigue a la del padre elegido (se puede cambiar).
+    const account = !editing && parent ? parent.account_code : form.account_code
+    setForm({ ...form, parent_id: parentId, account_code: account })
   }
 
   function invalidate() {
@@ -76,9 +88,10 @@ export function CategoriesCard() {
   const save = useMutation({
     mutationFn: async () => {
       if (editing) {
-        const payload: Record<string, string> = {}
+        const payload: Record<string, string | null> = {}
         if (form.name.trim() !== editing.name) payload.name = form.name
         if (form.account_code && form.account_code !== editing.account_code) payload.account_code = form.account_code
+        if (form.parent_id !== (editing.parent_id ?? '')) payload.parent_id = form.parent_id || null
         return (await api.patch<Category>(`/categories/${editing.id}`, payload)).data
       }
       return (
@@ -86,6 +99,7 @@ export function CategoriesCard() {
           name: form.name,
           kind,
           account_code: form.account_code || null,
+          parent_id: form.parent_id || null,
         })
       ).data
     },
@@ -118,7 +132,15 @@ export function CategoriesCard() {
   }
 
   const items = categories ?? []
+  const rows = orderCategories(items)
   const accountLocked = Boolean(editing && (editing.in_use || editing.module))
+  const nameById = new Map(items.map((category) => [category.id, category.name]))
+  // Un padre con hijas no puede volverse hija (un solo nivel).
+  const editingHasChildren = Boolean(editing && items.some((category) => category.parent_id === editing.id))
+  const parentOptions = items
+    .filter((category) => !category.parent_id && category.active && category.id !== editing?.id)
+    .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+    .map((category) => ({ value: category.id, label: category.name }))
 
   return (
     <Card className="mt-6 max-w-lg">
@@ -147,13 +169,16 @@ export function CategoriesCard() {
           <EmptyState
             title={`Sin categorías de ${noun}`}
             message={`Crea la primera para clasificar tus ${noun === 'gasto' ? 'gastos' : 'ingresos'}.`}
-            action={<Button onClick={startCreate}>+ Nueva categoría</Button>}
+            action={<Button onClick={() => startCreate()}>+ Nueva categoría</Button>}
           />
         </div>
       ) : (
         <ul className="mt-3 divide-y divide-border">
-          {items.map((category) => (
-            <li key={category.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+          {rows.map(({ category, child }) => (
+            <li
+              key={category.id}
+              className={`flex flex-wrap items-center justify-between gap-2 py-2.5 ${child ? 'pl-5' : ''}`}
+            >
               <div className="min-w-0">
                 <p className={`truncate text-sm font-medium ${category.active ? '' : 'text-muted line-through'}`}>
                   {category.name}
@@ -167,6 +192,7 @@ export function CategoriesCard() {
                   ) : null}
                 </p>
                 <p className="text-xs text-muted">
+                  {child && category.parent_id ? `Subcategoría de ${nameById.get(category.parent_id)} · ` : ''}
                   Se registra en <span className="figures">{accountLabel(category.account_code)}</span>
                 </p>
               </div>
@@ -174,6 +200,11 @@ export function CategoriesCard() {
                 <span className="text-xs text-muted">La usa Atlas Financials</span>
               ) : (
                 <div className="flex items-center gap-1.5">
+                  {!child && category.active ? (
+                    <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => startCreate(category)}>
+                      + Subcategoría
+                    </Button>
+                  ) : null}
                   <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => startEdit(category)}>
                     Editar
                   </Button>
@@ -195,7 +226,11 @@ export function CategoriesCard() {
       {open ? (
         <form onSubmit={submit} className="mt-3 space-y-3 border-t border-border pt-4">
           <h3 className="text-sm font-medium">
-            {editing ? `Editar «${editing.name}»` : `Nueva categoría de ${noun}`}
+            {editing
+              ? `Editar «${editing.name}»`
+              : form.parent_id
+                ? `Nueva subcategoría de «${nameById.get(form.parent_id)}»`
+                : `Nueva categoría de ${noun}`}
           </h3>
           {error ? <p className="text-sm text-neg">{error}</p> : null}
           <TextInput
@@ -205,6 +240,19 @@ export function CategoriesCard() {
             placeholder={kind === 'EXPENSE' ? 'Reactivos' : 'Estudios a domicilio'}
             value={form.name}
             onChange={(event) => setForm({ ...form, name: event.target.value })}
+          />
+          <SelectInput
+            label="Va dentro de (opcional)"
+            placeholder="Ninguna: categoría principal"
+            options={parentOptions}
+            value={form.parent_id}
+            disabled={editingHasChildren}
+            onChange={(event) => chooseParent(event.target.value)}
+            hint={
+              editingHasChildren
+                ? 'Tiene subcategorías: se queda como categoría principal. Las subcategorías son de un solo nivel.'
+                : 'Para agrupar: al filtrar o ver el reporte por la categoría principal se incluyen sus subcategorías.'
+            }
           />
           <SelectInput
             label="Cuenta contable"
@@ -235,7 +283,7 @@ export function CategoriesCard() {
           </div>
         </form>
       ) : items.length > 0 ? (
-        <Button variant="secondary" className="mt-3" onClick={startCreate}>
+        <Button variant="secondary" className="mt-3" onClick={() => startCreate()}>
           + Nueva categoría
         </Button>
       ) : null}

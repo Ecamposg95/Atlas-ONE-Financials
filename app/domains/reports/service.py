@@ -6,7 +6,7 @@ from datetime import date as date_type
 from datetime import timedelta
 from decimal import Decimal
 
-from sqlalchemy import func
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from app.models.accounting import Account, DEBIT_NORMAL_TYPES, JournalEntry, JournalEntryLine
@@ -1005,10 +1005,20 @@ def category_series(
     months: int = 6,
     business_unit_id: str | None = None,
     fiscal_entity_id: str | None = None,
+    parent_id: str | None = None,
 ) -> dict:
-    """Gasto pagado por categoría y mes, SIN IVA — consistente con el P&L."""
+    """Gasto pagado por categoría y mes, SIN IVA — consistente con el P&L.
+
+    Las subcategorías suman en su padre (L3-5). Con ``parent_id`` la serie se
+    abre en las subcategorías de ese padre; lo capturado directo en el padre
+    aparece con su propio nombre.
+    """
+    from sqlalchemy.orm import aliased
+
     from app.models.category import Category
     from app.models.expense import Expense
+
+    parent = aliased(Category)
 
     dimension_filters = []
     if business_unit_id:
@@ -1026,20 +1036,29 @@ def category_series(
         if db.bind.dialect.name == "sqlite"
         else func.to_char(Expense.date, "YYYY-MM")
     ).label("month")
+    if parent_id:
+        # Abrir un padre: sus hijas por nombre, más lo capturado en él.
+        label = Category.name
+        dimension_filters.append(or_(Category.id == parent_id, Category.parent_id == parent_id))
+    else:
+        label = func.coalesce(parent.name, Category.name)
+    label = label.label("category")
     rows = (
         db.query(
-            Category.name,
+            label,
             month_expr,
             func.coalesce(func.sum(Expense.subtotal), 0),
         )
         .join(Category, Category.id == Expense.category_id)
+        .outerjoin(parent, and_(parent.id == Category.parent_id, parent.organization_id == organization_id))
         .filter(
             Expense.organization_id == organization_id,
+            Category.organization_id == organization_id,
             Expense.status == "PAID",
             Expense.date >= start,
             *dimension_filters,
         )
-        .group_by(Category.name, month_expr)
+        .group_by(label, month_expr)
         .all()
     )
 

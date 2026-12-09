@@ -102,7 +102,7 @@ TRACKED_FIELDS: dict[str, tuple[str, ...]] = {
         "opening_status",
         "opening_note",
     ),
-    "category": ("name", "kind", "account_code", "active"),
+    "category": ("name", "kind", "account_code", "active", "parent_id"),
     "proposal": ("status", "kind", "summary"),
     "customer": (
         "name",
