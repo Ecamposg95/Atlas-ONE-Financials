@@ -529,7 +529,7 @@ const ROLE_LABELS: Record<CorrectionPreview['entries'][number]['role'], string> 
 }
 
 /** Vista previa de la corrección: pólizas y movimientos que nacerían. */
-function PreviewPanel({ preview, noun }: { preview: CorrectionPreview; noun: string }) {
+export function PreviewPanel({ preview, noun }: { preview: CorrectionPreview; noun: string }) {
   const { operation } = preview
   return (
     <div className="space-y-3 rounded-lg border border-border bg-surface-2/40 p-3 text-sm">

@@ -32,6 +32,23 @@ class ReceivableFiscalUpdate(CfdiOperationFields):
     """Datos para el CFDI: editables en cualquier estado porque no tocan el libro."""
 
 
+class ReceivableUpdate(ReceivableFiscalUpdate):
+    """G6a (L3-1): corregir una cuenta por cobrar.
+
+    Fecha, monto e IVA reemiten el devengo con reverso en su fecha original y
+    piden motivo. Cliente, concepto, vencimiento y notas sólo cambian el dato.
+    """
+
+    date: date_type | None = None
+    amount: Decimal | None = Field(default=None, gt=0, allow_inf_nan=False)
+    tax_rate: Decimal | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    customer_id: str | None = None
+    description: str | None = Field(default=None, min_length=1, max_length=500)
+    due_date: date_type | None = None
+    notes: str | None = Field(default=None, max_length=1000)
+    reason: str | None = Field(default=None, max_length=500)
+
+
 class CollectionCreate(BaseModel):
     amount: Decimal = Field(gt=0, allow_inf_nan=False)
     financial_account_id: str

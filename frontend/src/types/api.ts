@@ -1493,6 +1493,19 @@ export interface PayableUpdate {
   reason?: string
 }
 
+/** G6a (L3-1): corrección de una cuenta por cobrar. Monto, fecha e IVA piden
+ *  motivo y reemiten el registro con reverso; lo demás sólo cambia el dato. */
+export interface ReceivableUpdate {
+  amount?: string
+  tax_rate?: string
+  date?: string
+  due_date?: string
+  customer_id?: string
+  description?: string
+  notes?: string | null
+  reason?: string
+}
+
 /** Cancelar una cuenta por pagar: el reverso en la fecha de cada póliza o hoy. */
 export type ReversalDateChoice = 'original' | 'today'
 
