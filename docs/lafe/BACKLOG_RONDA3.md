@@ -144,7 +144,7 @@ Ola 4 ─ P* │ NP4* │ E2* │ I6*         (* bloqueado por decisión o archi
 
 ### Ola 3 · Reestructurada con la «Lista 3» de La Fe (8-dic)
 
-La ola 1 y la ola 2 ya están en producción (2026.12.06, `c23c550`). El 8-dic La Fe mandó ocho puntos (L3-1 a L3-8). La ola 3 se reordena para atenderlos primero. Lo que sigue bloqueado pasa a la ola 4.
+**Estado: en producción desde el 9-dic-2026 (PR #62).** La ola 1 y la ola 2 ya estaban en producción (2026.12.06, `c23c550`). El 8-dic La Fe mandó ocho puntos (L3-1 a L3-8). La ola 3 se reordena para atenderlos primero. Lo que sigue bloqueado pasa a la ola 4.
 
 #### Lista 3 cotejada contra `main`
 
@@ -184,6 +184,22 @@ La ola 1 y la ola 2 ya están en producción (2026.12.06, `c23c550`). El 8-dic L
 - NP3: comisión sin IVA desglosado hasta que Jessica diga lo contrario.
 - D1: la cuenta de control sigue en la balanza y en el balance. Solo sale del Disponible.
 
+#### Ajustes al integrar (9-dic)
+
+- Sólo dueño, administrador o contador marcan una cuenta de control (decisión de Dirección resuelta).
+- Una cuenta de control no aparece como caja por cortar ni por entregar en Cortes.
+- Inicio suma las subcategorías en su categoría; Análisis abre una categoría en sus subcategorías.
+- Corregir una cuenta por cobrar pone al día su borrador de CFDI de un concepto (conserva serie y folio). Con renglones capturados a mano no se toca y la validación previa no deja timbrar hasta que cuadre.
+- Respaldo previo al despliegue en el servidor: `/srv/backups/atlas_financials_predeploy_ola3_20261209_181353.dump`.
+
+#### Después del despliegue
+
+- La Fe mueve JATCO (Dr-2026-12-0003) al 30-nov con «Corregir» en la cuenta por cobrar: es su caso de aceptación.
+- Antes de cerrar NetPay al corte: confirmar que la apertura capturada de NetPay es $0 y que Jessica acepta la contrapartida 3901.
+- Marcar «Diferencias de efectivo por identificar» como cuenta de control.
+- La comisión de terminal ya va a 5910 desde el despliegue; si Jessica pide IVA desglosado, se ajusta hacia adelante.
+- Sigue pendiente instalar el cron de depreciación (ola 1, R1).
+
 ### Ola 4 · Lo bloqueado
 
 | Lote | Tareas | Tam. | Bloqueo |
@@ -198,7 +214,7 @@ La ola 1 y la ola 2 ya están en producción (2026.12.06, `c23c550`). El 8-dic L
 | Semana | Ola | Entrega visible para La Fe |
 |---|---|---|
 | 1–6 dic | 1 y 2 | ✅ En producción (2026.12.06) |
-| 9–18 dic | 3 | Corregir cuentas por cobrar y refechar pólizas (JATCO); procesador en $0 al corte; comisión editable y «Comisiones bancarias»; Disponible sin cuentas de control; subcategorías |
+| 9 dic ✅ | 3 | Corregir cuentas por cobrar y refechar pólizas (JATCO); procesador en $0 al corte; comisión editable y «Comisiones bancarias»; Disponible sin cuentas de control; subcategorías |
 | 4–15 ene | 4 | Préstamos completos; liquidar contra depósito existente; renglones y XML (según decisiones) |
 
 Del 21-dic al 1-ene no se despliegan funciones nuevas, porque es el cierre de año: solo hotfix con motivo.

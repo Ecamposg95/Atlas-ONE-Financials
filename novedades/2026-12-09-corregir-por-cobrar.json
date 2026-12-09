@@ -1,11 +1,12 @@
 {
-  "fecha": "2026-12-15",
+  "fecha": "2026-12-09",
   "titulo": "Corrige una cuenta por cobrar y cambia la fecha de una póliza sin cancelar",
   "modulo": "Por cobrar",
   "cambios": [
     "En el detalle de una cuenta por cobrar, «Corregir» cambia la fecha, el monto, el IVA, el cliente, el concepto, el vencimiento y las notas sin cancelarla.",
     "Si cambias la fecha, el monto o el IVA, primero ves las pólizas que se van a registrar. El registro original se revierte en su fecha y se registra de nuevo con el folio del mes correcto. Tus cobros no cambian.",
     "En Contabilidad, «Cambiar fecha» mueve una póliza manual o el registro de una cuenta por cobrar a otro mes, sin editarla y sin dejar huecos en los folios.",
-    "Si la factura ya está timbrada, su monto, IVA y cliente no se cambian aquí: hay que cancelarla y emitir una nueva."
+    "Si la factura ya está timbrada, su monto, IVA y cliente no se cambian aquí: hay que cancelarla y emitir una nueva.",
+    "Si la cuenta tiene una factura en borrador, el borrador toma los datos corregidos y conserva su folio."
   ]
 }
