@@ -158,12 +158,12 @@ La ola 1 y la ola 2 ya están en producción (2026.12.06, `c23c550`). El 8-dic L
 | L3-6 | Categoría de comisiones bancarias | ❌ La comisión de terminal cae en 5700 Otros gastos. No hay cuenta de comisiones | `settlements.py:28` | **NP** |
 | L3-7 | Editar fecha, monto y cuenta de lo pagado sin cancelar | ✅ En producción desde el 6-dic: «Corregir» en el detalle de la operación (reverso y reemisión con vista previa). Faltan por cobrar y por pagar ya devengados | `income/service.py:539`, `OperationsPage.tsx:660` | Respuesta + **G6** |
 | L3-7b | (sigue de L3-7) Que se encuentre | 🟡 La acción está dentro del detalle, no en la fila | `OperationsPage.tsx` | **D** (S) |
-| L3-8 | ¿Qué rango toma «este mes»? | ✅ Es el mes a la fecha (1 al 8-dic) y se compara contra los **mismos días del mes anterior** (1 al 8-nov), no contra los 8 días previos. La pantalla no lo dice | `dashboard/period.py:76,97` | Respuesta + **D** (S) |
+| L3-8 | ¿Qué rango toma «este mes»? | 🟡 Es el mes a la fecha (1 al 8-dic). Inicio lo compara contra los mismos días del mes anterior (1–8 nov), pero **Reportes lo comparaba contra los 8 días pegados (23–30 nov)**: las dos pantallas no coincidían. Ninguna mostraba el rango | `dashboard/period.py:76,97`, `ReportsPage.tsx` | **D** (S) |
 
 #### Respuestas que ya se pueden dar (borrador para La Fe)
 
 - **L3-7.** Desde el 6-dic, en un gasto o ingreso pagado: abrir la operación → «Corregir» → fecha, monto, cuenta, concepto o IVA. Antes de guardar muestra las pólizas que se generan. No hace falta cancelar. Lo que todavía no se puede corregir así son las **cuentas por cobrar** (el caso de JATCO), que entran en esta ola.
-- **L3-8.** «Este mes» va del día 1 a hoy y se compara contra los mismos días del mes anterior (hoy: 1–8 dic contra 1–8 nov). Para ver el mes completo anterior usen «Mes pasado». Vamos a poner los dos rangos a la vista.
+- **L3-8.** «Este mes» va del día 1 a hoy y se compara contra los mismos días del mes anterior (hoy: 1–8 dic contra 1–8 nov). En Reportes la comparación tomaba los 8 días previos (23–30 nov); ya lo corregimos para que coincida con Inicio, y las dos pantallas muestran los rangos exactos. Para ver el mes completo anterior usen «Mes pasado».
 - **L3-1.** La póliza no se movió porque es una cuenta por cobrar y Corregir todavía no las cubre. Se mueve con G6. Si no puede esperar, la movemos nosotros con la misma lógica (reverso y póliza nueva con folio de noviembre), mostrando primero una prueba que no guarda nada.
 
 #### Lotes de la ola 3 (4 forks en paralelo)

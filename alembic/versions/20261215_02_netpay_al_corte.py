@@ -24,9 +24,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "20261215_02"
-# El lote D crea 20261215_01 desde 20261214_03. Al integrar las dos ramas,
-# este down_revision se ajusta a "20261215_01" para mantener un solo head.
-down_revision = "20261214_03"
+down_revision = "20261215_01"
 branch_labels = None
 depends_on = None
 
