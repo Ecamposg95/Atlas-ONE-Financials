@@ -207,6 +207,34 @@ export interface Settlement {
   created_at: string
 }
 
+/** Cierre de un procesador al corte (L3-3): lo anterior al corte ya está en el banco. */
+export interface ProcessorCutoffClose {
+  id: string
+  processor_account_id: string
+  cutoff_date: string
+  amount: string
+  reason: string
+  status: 'ACTIVE' | 'REVERSED'
+  journal_entry_id: string
+  reversal_entry_id: string | null
+  created_at: string
+  reversed_at: string | null
+  reversal_reason: string | null
+}
+
+export interface ProcessorCutoffPreview {
+  processor_account_id: string
+  processor_name: string
+  cutoff_date: string
+  amount: string
+  opening_balance: string
+  before_cutoff: string
+  after_cutoff: string
+  current_balance: string
+  can_close: boolean
+  active_close: ProcessorCutoffClose | null
+}
+
 export type CashCutStatus = 'OPEN' | 'COUNTED' | 'DELIVERED' | 'CANCELLED'
 
 /** Corte de caja de un día: esperado vs contado, diferencia y entrega. */
