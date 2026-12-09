@@ -76,6 +76,7 @@ DEFAULT_SAT_CODES = {
     "5700": "601.84",
     "5800": "613.08",
     "5900": "701.04",
+    "5910": "701.10",
 }
 
 _CODES_PATH = Path(__file__).with_name("sat_codes.json")

@@ -45,6 +45,8 @@ CODE_LOANS_PAYABLE = "2300"
 CODE_ISR_WITHHELD = "2400"
 CODE_VAT_WITHHELD = "2410"
 CODE_INTEREST_EXPENSE = "5900"
+# Lo que cobra el banco o la terminal por mover tu dinero (L3-6).
+CODE_BANK_FEES = "5910"
 
 # (code, name, type, parent_code)
 DEFAULT_CHART = (
@@ -83,6 +85,7 @@ DEFAULT_CHART = (
     ("5700", "Otros Gastos", "EXPENSE", "5000"),
     ("5800", "Depreciación", "EXPENSE", "5000"),
     ("5900", "Intereses", "EXPENSE", "5000"),
+    ("5910", "Comisiones bancarias", "EXPENSE", "5000"),
 )
 
 

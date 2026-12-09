@@ -260,7 +260,7 @@ def test_deposito_neto_de_netpay_registra_la_liquidacion_sin_duplicar_ventas(cli
     assert _money(client, headers, netpay, banco) == ["0.00", "5965.00"]
     after = _balances(client, headers)
     assert after["4100"] == before["4100"]  # las ventas no se duplican
-    assert after["5700"] - before.get("5700", Decimal("0")) == Decimal("35")
+    assert after["5910"] - before.get("5910", Decimal("0")) == Decimal("35")
     _balanced(client, headers)
 
     page = client.get(f"/api/accounts/{netpay['id']}/settlements", headers=headers).json()

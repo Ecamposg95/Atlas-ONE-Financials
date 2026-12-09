@@ -1,0 +1,10 @@
+{
+  "fecha": "2026-12-15",
+  "titulo": "NetPay en $0 al corte, comisión pactada editable y categoría de comisiones bancarias",
+  "modulo": "Cuentas",
+  "cambios": [
+    "En Cuentas › NetPay › Configurar pueden dejar el procesador en $0 a la fecha de corte cuando lo cobrado antes ya está en el saldo de apertura del banco. Antes de confirmar ven cuánto se quita y cuánto sigue por liquidar. Las ventas no cambian y el cierre se puede deshacer.",
+    "En la misma pantalla se cambia la comisión pactada, los días en que deposita y el banco donde liquida. La comisión se usa para sugerir la comisión al registrar o conciliar una liquidación.",
+    "Nueva categoría de gasto «Comisiones bancarias» para lo que cobra el banco. La comisión de la terminal también va a comisiones bancarias desde hoy; lo ya registrado en «Otros gastos» no cambia."
+  ]
+}

@@ -9,6 +9,7 @@ import { Modal } from '@/components/ui/Modal'
 import { Money } from '@/components/ui/Money'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Card } from '@/components/ui/Table'
+import { ProcessorSettingsModal } from '@/features/accounts/ProcessorSettingsModal'
 import { SettlementsModal } from '@/features/accounts/SettlementsModal'
 import { formatMoney, today } from '@/lib/format'
 import { useAccounts, useDimensions } from '@/lib/hooks'
@@ -34,7 +35,7 @@ function formatRate(rate: string): string {
 }
 
 export function AccountsPage() {
-  const { canWrite } = usePermissions()
+  const { canWrite, canAccounting } = usePermissions()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -54,6 +55,8 @@ export function AccountsPage() {
   const [error, setError] = useState<string | null>(null)
   // El procesador cuyas liquidaciones se están viendo o registrando.
   const [settling, setSettling] = useState<FinancialAccount | null>(null)
+  // El procesador cuya comisión, depósito y cierre al corte se están configurando.
+  const [configuring, setConfiguring] = useState<FinancialAccount | null>(null)
   const [payError, setPayError] = useState<string | null>(null)
   // La tarjeta que se está pagando, con el formulario del traspaso.
   const [payingCard, setPayingCard] = useState<{ id: string; name: string } | null>(null)
@@ -308,16 +311,30 @@ export function AccountsPage() {
                           ) : null}
                         </span>
                         {account.type === 'PROCESSOR' ? (
-                          <Button
-                            variant="secondary"
-                            className="!px-2.5 !py-1 text-xs"
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              setSettling(account)
-                            }}
-                          >
-                            Registrar liquidación
-                          </Button>
+                          <div className="flex items-center gap-2">
+                            {canWrite || canAccounting ? (
+                              <Button
+                                variant="ghost"
+                                className="!px-2.5 !py-1 text-xs"
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  setConfiguring(account)
+                                }}
+                              >
+                                Configurar
+                              </Button>
+                            ) : null}
+                            <Button
+                              variant="secondary"
+                              className="!px-2.5 !py-1 text-xs"
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                setSettling(account)
+                              }}
+                            >
+                              Registrar liquidación
+                            </Button>
+                          </div>
                         ) : null}
                         {canWrite && group.liability && Number(account.current_balance) > 0 ? (
                           <Button
@@ -411,6 +428,8 @@ export function AccountsPage() {
           onClose={() => setSettling(null)}
         />
       ) : null}
+
+      <ProcessorSettingsModal processor={configuring} banks={bancos} onClose={() => setConfiguring(null)} />
 
       <Modal title="Nueva cuenta de dinero" open={modalOpen} onClose={closeModal}>
         <form

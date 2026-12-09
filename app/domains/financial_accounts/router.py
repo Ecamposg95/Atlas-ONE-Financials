@@ -14,11 +14,16 @@ from app.domains.financial_accounts.schemas import (
     SettlementRead,
 )
 from app.domains.financial_accounts.service import create_financial_account, validate_settlement_account
+from app.domains.opening import processor_close
 from app.domains.opening import service as opening_service
 from app.domains.opening.schemas import (
     AccountOpeningAdjustment,
     OpeningFromBalanceApply,
     OpeningFromBalancePreview,
+    ProcessorCutoffCloseApply,
+    ProcessorCutoffCloseRead,
+    ProcessorCutoffCloseReverse,
+    ProcessorCutoffPreview,
 )
 from app.models.financial_account import AVAILABLE_ACCOUNT_TYPES, FinancialAccount
 from app.models.organization import ACCOUNTING_ROLES, ROLE_ADMIN, ROLE_OWNER, WRITE_ROLES
@@ -284,3 +289,82 @@ def cancel_settlement(
     db.commit()
     db.refresh(settlement)
     return SettlementRead.model_validate(settlement)
+
+
+# --- Cierre del procesador al corte (L3-3) ---
+
+
+def _cutoff_preview(db: Session, org_id: str, account_id: str) -> ProcessorCutoffPreview:
+    try:
+        data = processor_close.preview(db, org_id, account_id)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    return ProcessorCutoffPreview(
+        processor_account_id=data.processor.id,
+        processor_name=data.processor.name,
+        cutoff_date=data.cutoff,
+        amount=data.amount,
+        opening_balance=data.opening_balance,
+        before_cutoff=data.before_cutoff,
+        after_cutoff=data.after_cutoff,
+        current_balance=data.current_balance,
+        can_close=data.active_close is None and data.amount > 0,
+        active_close=ProcessorCutoffCloseRead.model_validate(data.active_close) if data.active_close else None,
+    )
+
+
+@router.get("/{account_id}/cutoff-close", response_model=ProcessorCutoffPreview)
+def preview_cutoff_close(
+    account_id: str,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    _membership=Depends(require_role(ACCOUNTING_ROLES)),
+):
+    """Cuánto trae el procesador al iniciar el día del corte y si ya está cerrado. No escribe."""
+    return _cutoff_preview(db, org_id, account_id)
+
+
+@router.post("/{account_id}/cutoff-close", response_model=ProcessorCutoffPreview, status_code=201)
+def apply_cutoff_close(
+    account_id: str,
+    payload: ProcessorCutoffCloseApply,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _membership=Depends(require_role(ACCOUNTING_ROLES)),
+):
+    """Deja el procesador en $0 al corte: póliza Dr 3901 / Cr 1110 fechada en el corte."""
+    try:
+        processor_close.close_at_cutoff(db, org_id, account_id, reason=payload.reason, user_id=user.id)
+    except LookupError as error:
+        db.rollback()
+        raise HTTPException(status_code=404, detail=str(error))
+    except ValueError:
+        db.rollback()
+        raise
+    db.commit()
+    return _cutoff_preview(db, org_id, account_id)
+
+
+@router.post("/{account_id}/cutoff-close/{close_id}/reverse", response_model=ProcessorCutoffPreview)
+def reverse_cutoff_close(
+    account_id: str,
+    close_id: str,
+    payload: ProcessorCutoffCloseReverse,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _membership=Depends(require_role(ACCOUNTING_ROLES)),
+):
+    """Deshace el cierre con su póliza espejo y el movimiento inverso, en la fecha del corte."""
+    try:
+        close = processor_close.get_close(db, org_id, account_id, close_id)
+        processor_close.reverse_close(db, org_id, close, reason=payload.reason, user_id=user.id)
+    except LookupError as error:
+        db.rollback()
+        raise HTTPException(status_code=404, detail=str(error))
+    except ValueError:
+        db.rollback()
+        raise
+    db.commit()
+    return _cutoff_preview(db, org_id, account_id)

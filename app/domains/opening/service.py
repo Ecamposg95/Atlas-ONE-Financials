@@ -32,6 +32,7 @@ from app.models.financial_account import FinancialAccount, is_liability
 from app.models.fixed_asset import FixedAsset
 from app.models.loan import Loan
 from app.models.organization import OPENING_PROVISIONAL, OPENING_STATUSES, Organization
+from app.models.settlement import ProcessorCutoffClose
 from app.models.transaction import (
     INFLOW_TYPES,
     OPENING_ADJUSTMENT_SOURCE,
@@ -118,6 +119,20 @@ def has_openings(db: Session, organization_id: str) -> bool:
         .first()
     )
     return adjusted is not None or live_opening_entry(db, organization_id) is not None
+
+
+def _closed_at_cutoff(db: Session, organization_id: str, account_id: str) -> bool:
+    """¿El procesador tiene un cierre al corte vigente? (ver `processor_close`)."""
+    return (
+        db.query(ProcessorCutoffClose.id)
+        .filter(
+            ProcessorCutoffClose.organization_id == organization_id,
+            ProcessorCutoffClose.processor_account_id == account_id,
+            ProcessorCutoffClose.status == "ACTIVE",
+        )
+        .first()
+        is not None
+    )
 
 
 # --- Fecha de corte y estado general ---
@@ -221,6 +236,12 @@ def adjust_account_opening(
     difference = target - Decimal(account.opening_balance or 0)
 
     transaction_id = entry_id = None
+    if difference != 0 and account.type == "PROCESSOR" and _closed_at_cutoff(db, organization_id, account.id):
+        # Con el cierre vigente la apertura del procesador ya descuenta lo que se
+        # cerró: ajustarla encima volvería a contar ese dinero.
+        raise OpeningError(
+            f"{account.name} está cerrado al corte. Para ajustar su apertura, primero deshaz el cierre en Cuentas."
+        )
     if difference != 0:
         assert_cutoff_open(db, organization_id, cutoff)
         liability = is_liability(account.type)

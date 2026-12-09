@@ -24,6 +24,7 @@ DEFAULT_CATEGORIES = (
     ("Impuestos", "EXPENSE", "5700"),
     ("Equipo", "EXPENSE", "5100"),
     ("Otros", "EXPENSE", "5700"),
+    ("Comisiones bancarias", "EXPENSE", "5910"),
 )
 
 
