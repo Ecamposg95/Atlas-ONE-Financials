@@ -19,6 +19,7 @@ import { useAccounts } from '@/lib/hooks'
 import type { Contact, Debt, JournalEntry, LedgerAccount, Page, PayableDebt, Settlement } from '@/types/api'
 import { promptDialog } from '@/stores/dialogStore'
 import { PayableEditModal } from '@/features/debts/PayableEditModal'
+import { ReceivableCorrectModal } from '@/features/debts/ReceivableCorrectModal'
 
 function daysBetween(iso: string): number {
   const due = new Date(`${iso}T00:00:00`)
@@ -39,6 +40,7 @@ export function DebtDetailPanel({
   canWrite,
   canAccounting,
   vendors,
+  customers,
 }: {
   debt: Debt
   kind: 'receivables' | 'payables'
@@ -55,6 +57,8 @@ export function DebtDetailPanel({
   canAccounting: boolean
   /** Cuentas por pagar: proveedores para el formulario de Editar (R3-04). */
   vendors?: Contact[]
+  /** Cuentas por cobrar: clientes para el formulario de Corregir (G6a). */
+  customers?: Contact[]
 }) {
   const sourceType = kind === 'receivables' ? 'receivable' : 'payable'
   const settlementPath = kind === 'receivables' ? 'collections' : 'payments'
@@ -145,7 +149,9 @@ export function DebtDetailPanel({
 
   // R3-04: editar una cuenta por pagar viva (monto y fecha con reverso).
   const [editing, setEditing] = useState(false)
-  const canEdit = kind === 'payables' && canWrite && debt.status !== 'CANCELLED'
+  // G6a: corregir una cuenta por cobrar viva (fecha, monto e IVA con reverso).
+  const canEdit = canWrite && debt.status !== 'CANCELLED'
+  const editLabel = kind === 'receivables' ? 'Corregir' : 'Editar'
 
   const days = daysBetween(debt.due_date)
   const open = ['OPEN', 'PARTIAL', 'OVERDUE'].includes(debt.display_status)
@@ -341,7 +347,7 @@ export function DebtDetailPanel({
           <div className="flex gap-2 border-t border-border px-5 py-3">
             {canEdit ? (
               <Button variant="secondary" className={open && canWrite ? '' : 'w-full'} onClick={() => setEditing(true)}>
-                Editar
+                {editLabel}
               </Button>
             ) : null}
             {open && canWrite ? (
@@ -352,7 +358,20 @@ export function DebtDetailPanel({
           </div>
         ) : null}
       </aside>
-      {canEdit ? (
+      {canEdit && kind === 'receivables' ? (
+        <ReceivableCorrectModal
+          debt={debt}
+          customers={customers ?? (customer ? [customer] : [])}
+          open={editing}
+          onClose={() => setEditing(false)}
+          onSaved={() => {
+            void queryClient.invalidateQueries({ queryKey: ['journal-entry', sourceType, debt.id] })
+            void queryClient.invalidateQueries({ queryKey: ['accounting'] })
+            onSaved?.()
+          }}
+        />
+      ) : null}
+      {canEdit && kind === 'payables' ? (
         <PayableEditModal
           debt={debt as PayableDebt}
           vendors={vendors ?? []}

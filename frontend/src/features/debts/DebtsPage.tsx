@@ -759,6 +759,7 @@ export function DebtsPage({ config }: { config: Config }) {
           customer={(contacts ?? []).find((contact) => contact.id === currentDetail.customer_id)}
           onSaved={() => void afterDetailSaved()}
           vendors={config.kind === 'payables' ? contacts : undefined}
+          customers={config.kind === 'receivables' ? contacts : undefined}
           payLabel={config.payAction}
           canWrite={canWrite}
           canAccounting={canAccounting}
