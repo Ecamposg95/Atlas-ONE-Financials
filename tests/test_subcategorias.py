@@ -206,3 +206,25 @@ def test_moving_parent_is_in_the_history(client):
     )
     assert history.status_code == 200, history.text
     assert "Categoría padre" in history.text and "Laboratorio" in history.text
+
+
+def test_inicio_suma_las_subcategorias_en_su_categoria(client):
+    headers, account = _company(client)
+    parent, inherited, own = _family(client, headers)
+    _expense(client, headers, parent, account, "100.00")
+    _expense(client, headers, inherited, account, "200.00")
+    _expense(client, headers, own, account, "300.00")
+
+    summary = client.get("/api/dashboard/summary", headers=headers).json()
+    by_category = {row["category"]: Decimal(str(row["amount"])) for row in summary["expense_categories"]}
+    assert "Laboratorios de referencia" not in by_category and "Reactivos" not in by_category
+    # Sin IVA, igual que el estado de resultados: 600 / 1.16.
+    total = sum(
+        Decimal(client.get(f"/api/expenses/{e['id']}", headers=headers).json()["subtotal"])
+        for e in client.get("/api/expenses", headers=headers).json()["items"]
+    )
+    assert by_category["Laboratorio"] == total
+
+    flow = client.get("/api/dashboard/cash-flow", headers=headers).json()
+    top = {row["category"]: Decimal(str(row["amount"])) for row in flow["points"][-1]["top_expense_categories"]}
+    assert top["Laboratorio"] == total

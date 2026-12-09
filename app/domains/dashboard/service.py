@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.core.company_date import organization_today
 from app.domains.dashboard.period import Period, resolve_period
@@ -24,6 +24,9 @@ from app.models.receivable import Receivable
 from app.models.transaction import INFLOW_TYPES, FinancialTransaction, not_opening_adjustment
 from app.services.accounting.engine import account_type_balance
 from app.services.dimensions import project_transaction_match, transaction_filters
+
+# La categoría padre de una subcategoría (un solo nivel, L3-5).
+ParentCategory = aliased(Category)
 
 
 def _operation_filters(model, business_unit_id: str | None, fiscal_entity_id: str | None) -> list:
@@ -45,6 +48,7 @@ def outstanding(
     fiscal_entity_id: str | None = None,
     today: date | None = None,
 ) -> Decimal:
+
     """Saldo pendiente (amount - amount_paid) de cuentas abiertas o parciales.
 
     Lo vencido se mide con la fecha de la empresa (`today`), no la del servidor."""
@@ -184,8 +188,11 @@ def cash_flow_series(
     # Top categorías de gasto PAGADO por periodo: una sola consulta agregada.
     # Sin IVA (`subtotal`), igual que el estado de resultados y `category_series`.
     expense_rows = (
-        db.query(Expense.date, Category.name, Expense.subtotal)
+        db.query(Expense.date, func.coalesce(ParentCategory.name, Category.name), Expense.subtotal)
+        .select_from(Expense)
         .join(Category, Category.id == Expense.category_id)
+        # Una subcategoría suma en su categoría (L3-5).
+        .outerjoin(ParentCategory, ParentCategory.id == Category.parent_id)
         .filter(
             Expense.organization_id == organization_id,
             Expense.status == "PAID",
@@ -374,12 +381,16 @@ def summary(
                 operations[key]["revenue"] -= Decimal(amount or 0)
 
     # Distribución de gastos pagados del periodo por categoría, sin IVA como el estado de resultados.
+    # Las subcategorías suman en su categoría, como el reporte de gasto por categoría.
+    category_name = func.coalesce(ParentCategory.name, Category.name)
     expense_categories = (
         db.query(
-            Category.name,
+            category_name,
             func.coalesce(func.sum(Expense.subtotal), 0),
         )
+        .select_from(Category)
         .join(Expense, Expense.category_id == Category.id)
+        .outerjoin(ParentCategory, ParentCategory.id == Category.parent_id)
         .filter(
             Expense.organization_id == organization_id,
             Expense.status == "PAID",
@@ -387,7 +398,7 @@ def summary(
             Expense.date <= period.end,
             *_operation_filters(Expense, business_unit_id, fiscal_entity_id),
         )
-        .group_by(Category.name)
+        .group_by(category_name)
         .order_by(func.sum(Expense.subtotal).desc())
         .all()
     )
