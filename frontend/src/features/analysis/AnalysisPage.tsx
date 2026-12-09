@@ -25,6 +25,7 @@ import {
   YAxis,
 } from 'recharts'
 import { api } from '@/api/client'
+import { useCategories } from '@/lib/hooks'
 import { NoComparison, canCompare } from '@/components/ui/NoComparison'
 import { formatCompact, formatDate, formatDayMonthYear, formatMoney } from '@/lib/format'
 import type { AgingReport, CashProjection, ComparisonStatus, DashboardSummary, NetWorth } from '@/types/api'
@@ -338,13 +339,23 @@ export function AnalysisPage() {
     queryKey: ['reports', 'net-worth'],
     queryFn: async () => (await api.get<NetWorth>('/reports/net-worth?months=12')).data,
   })
+  // Abrir una categoría en sus subcategorías (L3-5): sólo las que tienen hijas.
+  const [openParentId, setOpenParentId] = useState('')
+  const expenseCategories = useCategories('EXPENSE', { includeInactive: true })
+  const parentsWithChildren = useMemo(() => {
+    const items = expenseCategories.data ?? []
+    const withChildren = new Set(items.map((item) => item.parent_id).filter(Boolean))
+    return items
+      .filter((item) => withChildren.has(item.id))
+      .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+  }, [expenseCategories.data])
   const categoryQuery = useQuery({
-    queryKey: ['analysis', 'category-series'],
+    queryKey: ['analysis', 'category-series', openParentId],
     queryFn: async () =>
       (
-        await api.get<{ categories: string[]; points: Record<string, string>[] }>(
-          '/reports/category-series?months=6',
-        )
+        await api.get<{ categories: string[]; points: Record<string, string>[] }>('/reports/category-series', {
+          params: openParentId ? { months: 6, parent_id: openParentId } : { months: 6 },
+        })
       ).data,
   })
 
@@ -942,7 +953,29 @@ export function AnalysisPage() {
       {/* ── Fila de contexto ── */}
       <div className="mt-3 grid gap-3 lg:grid-cols-3 [&>*]:min-w-0">
         <div className="rounded-lg border border-border bg-surface p-3">
-          <PanelTitle>Gasto por categoría · 6 meses</PanelTitle>
+          <PanelTitle
+            right={
+              parentsWithChildren.length ? (
+                <select
+                  aria-label="Abrir una categoría en sus subcategorías"
+                  value={openParentId}
+                  onChange={(event) => setOpenParentId(event.target.value)}
+                  className="rounded border border-border bg-surface px-1.5 py-0.5 text-[11px] text-ink"
+                >
+                  <option value="">Todas las categorías</option>
+                  {parentsWithChildren.map((parent) => (
+                    <option key={parent.id} value={parent.id}>
+                      Abrir {parent.name}
+                    </option>
+                  ))}
+                </select>
+              ) : null
+            }
+          >
+            {openParentId
+              ? `${parentsWithChildren.find((parent) => parent.id === openParentId)?.name ?? 'Categoría'} · 6 meses`
+              : 'Gasto por categoría · 6 meses'}
+          </PanelTitle>
           <div style={{ height: 185 }}>
             {categoryQuery.data ? (
               <ResponsiveContainer width="100%" height="100%">

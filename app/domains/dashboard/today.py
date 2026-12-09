@@ -22,7 +22,7 @@ from app.models.agent import AgentProposal
 from app.models.business_unit import BusinessUnit
 from app.models.cash_cut import CashCut
 from app.models.contact import Vendor
-from app.models.financial_account import FinancialAccount
+from app.models.financial_account import FinancialAccount, is_control
 from app.models.organization import OPENING_CONFIRMED, OPENING_PROVISIONAL, Organization, OrganizationMember
 from app.models.payable import Payable
 from app.models.transaction import INFLOW_TYPES, FinancialTransaction, not_opening_adjustment
@@ -52,6 +52,9 @@ def previous_business_day(day: date) -> date:
 
 
 def _group_of(account: FinancialAccount) -> str | None:
+    if is_control(account):
+        # L3-4: una cuenta de control no es dinero; va aparte, fuera del total.
+        return None
     if account.type == "CASH":
         return "branches" if account.business_unit_id else "central"
     if account.type in ("BANK", "OTHER"):
@@ -69,7 +72,17 @@ def money_panel(db: Session, organization: Organization, business_unit_id: str |
     )
     if business_unit_id:
         query = query.filter(FinancialAccount.business_unit_id == business_unit_id)
-    accounts = [account for account in query.all() if _group_of(account) is not None]
+    all_accounts = query.all()
+    accounts = [account for account in all_accounts if _group_of(account) is not None]
+    controls = sorted((account for account in all_accounts if is_control(account)), key=lambda a: a.name)
+    control = (
+        {
+            "total": _money(sum((Decimal(a.current_balance or 0) for a in controls), Decimal("0"))),
+            "accounts": [{"id": a.id, "name": a.name, "amount": _money(a.current_balance)} for a in controls],
+        }
+        if controls
+        else None
+    )
 
     groups: dict[str, list[FinancialAccount]] = {key: [] for key in ROW_LABELS}
     for account in accounts:
@@ -137,6 +150,7 @@ def money_panel(db: Session, organization: Organization, business_unit_id: str |
         "rows": rows,
         "next_settlement": next_settlement,
         "needs_opening": needs_opening,
+        "control": control,
     }
 
 

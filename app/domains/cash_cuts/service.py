@@ -448,6 +448,8 @@ def today_overview(db: Session, organization_id: str) -> list[dict]:
             FinancialAccount.type == "CASH",
             FinancialAccount.active.is_(True),
             FinancialAccount.deleted_at.is_(None),
+            # Una cuenta de control (puente, por identificar) no es una caja que se corte.
+            FinancialAccount.counts_as_available.is_(True),
         )
         .order_by(FinancialAccount.created_at)
         .all()
@@ -484,6 +486,7 @@ def _active_cash_accounts(db: Session, organization_id: str):
         FinancialAccount.type == "CASH",
         FinancialAccount.active.is_(True),
         FinancialAccount.deleted_at.is_(None),
+        FinancialAccount.counts_as_available.is_(True),
     )
 
 

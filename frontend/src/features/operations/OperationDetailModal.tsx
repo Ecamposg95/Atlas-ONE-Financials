@@ -21,6 +21,7 @@ import { Segmented } from '@/components/ui/Segmented'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { CfdiFields, EMPTY_CFDI, cfdiChanges, cfdiFrom } from '@/features/fiscal/CfdiOperationFields'
 import { ProvenanceLine } from '@/features/imports/ProvenanceLine'
+import { categoryOptions } from '@/lib/categories'
 import { formatDate, formatMoney } from '@/lib/format'
 import { TaxSelect } from '@/components/ui/TaxSelect'
 import { TREATMENT_LABELS, defaultTreatment } from '@/lib/taxes'
@@ -100,12 +101,10 @@ export function OperationDetailModal({
   const [cfdi, setCfdi] = useState(EMPTY_CFDI)
   // La vista previa vale para el payload con el que se pidió; cualquier cambio la invalida.
   const [preview, setPreview] = useState<{ key: string; data: CorrectionPreview } | null>(null)
-  const categoryOptions = categories
-    .filter((category) => category.active !== false || category.id === operation?.category_id)
-    .map((category) => ({
-      value: category.id,
-      label: category.active === false ? `${category.name} (desactivada)` : category.name,
-    }))
+  const categoryChoices = categoryOptions(
+    categories.filter((category) => category.active !== false || category.id === operation?.category_id),
+    (category) => (category.active === false ? `${category.name} (desactivada)` : category.name),
+  )
 
   // Abrir otra operación vuelve a la pestaña de detalle; recargar la misma no.
   useEffect(() => {
@@ -281,7 +280,7 @@ export function OperationDetailModal({
           <SelectInput
             label="Categoría"
             required
-            options={categoryOptions}
+            options={categoryChoices}
             value={form.category_id}
             onChange={(event) => setForm({ ...form, category_id: event.target.value })}
           />
@@ -444,7 +443,7 @@ export function OperationDetailModal({
               <SelectInput
                 label="Categoría"
                 required
-                options={categoryOptions}
+                options={categoryChoices}
                 value={form.category_id}
                 onChange={(event) => setCorrection({ ...form, category_id: event.target.value })}
               />
@@ -530,7 +529,7 @@ const ROLE_LABELS: Record<CorrectionPreview['entries'][number]['role'], string> 
 }
 
 /** Vista previa de la corrección: pólizas y movimientos que nacerían. */
-function PreviewPanel({ preview, noun }: { preview: CorrectionPreview; noun: string }) {
+export function PreviewPanel({ preview, noun }: { preview: CorrectionPreview; noun: string }) {
   const { operation } = preview
   return (
     <div className="space-y-3 rounded-lg border border-border bg-surface-2/40 p-3 text-sm">

@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/Button'
 import { FilterChip } from '@/components/ui/TableTools'
 import { downloadErrorMessage, downloadFile } from '@/lib/download'
+import { categoryOptions } from '@/lib/categories'
 import { useAccounts, useMembers } from '@/lib/hooks'
 import { toast } from '@/stores/toastStore'
 import { TREATMENT_LABELS } from '@/lib/taxes'
@@ -71,6 +72,8 @@ export function fineFilterParams(value: FineFilterValues): Record<string, string
 interface Option {
   id: string
   name: string
+  /** Sólo categorías: la hija va sangrada bajo su padre y filtrar por el padre la incluye. */
+  parent_id?: string | null
 }
 
 const selectClass = 'rounded-lg border border-border bg-surface px-2 py-1.5 text-sm'
@@ -106,9 +109,9 @@ export function FineFilterSelects({
           className={selectClass}
         >
           <option value="">Todas las categorías</option>
-          {categories.map((category) => (
-            <option key={category.id} value={category.id}>
-              {category.name}
+          {categoryOptions(categories).map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
             </option>
           ))}
         </select>

@@ -15,6 +15,7 @@ import { TableFooter } from '@/components/ui/Pagination'
 import { formatDate, formatMoney, today } from '@/lib/format'
 import type { JournalEntry, Page } from '@/types/api'
 import { DateInput } from '@/components/ui/DateInput'
+import { RedateEntryForm, canRedate } from '@/features/accounting/RedateEntryForm'
 
 const SOURCE_LABELS: Record<string, string> = {
   income: 'Ingreso',
@@ -224,6 +225,12 @@ function EntryDetail({
                 </Button>
               </div>
             )}
+          </div>
+        ) : null}
+
+        {canRedate(entry) ? (
+          <div className="mt-4 border-t border-border pt-3">
+            <RedateEntryForm entry={entry} onRedated={(reissued) => onNavigate(reissued.id, reissued.date)} />
           </div>
         ) : null}
       </div>

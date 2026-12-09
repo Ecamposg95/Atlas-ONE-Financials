@@ -13,8 +13,10 @@ from app.models.category import Category
 from app.models.contact import Customer
 from app.models.receivable import Receivable
 from app.domains.income.service import resolve_tax, validate_project
+from app.domains.fiscal_mx.documentos import rearmar_tras_correccion
+from app.models.fiscal_document import FD_CANCELADO, FD_CON_UUID, ORIGEN_CXC, FiscalDocument
 from app.services.accounting.engine import _quantize
-from app.services.taxes import proportional_tax
+from app.services.taxes import ALLOWED_RATES, proportional_tax, resolve_treatment, split_total
 from app.services.accounting.rules import (
     receivable_collected_entry,
     receivable_created_entry,
@@ -24,8 +26,13 @@ from app.services.change_log import record_change, snapshot
 from app.models.transaction import FinancialTransaction
 from app.services.accounting.coa import CODE_ACCOUNTS_RECEIVABLE, CODE_VAT_CHARGED_COLLECTED
 from app.services.reversals import (
+    assert_correctable,
     entry_is_reversed,
     entry_line_total,
+    live_source_entries,
+    live_source_movements,
+    record_reissue,
+    reverse_for_edit,
     reverse_operation,
     reverse_settlement,
     reversed_movement_ids,
@@ -283,6 +290,229 @@ def update_receivable_fiscal(db: Session, org_id: str, receivable: Receivable, c
     db.commit()
     db.refresh(receivable)
     return receivable
+
+
+# --- G6a: corregir una cuenta por cobrar (L3-1, L3-7) -------------------------
+
+# Lo que reemite el devengo y lo que sólo cambia el dato.
+REPOST_FIELDS = ("amount", "date", "tax_rate")
+PLAIN_FIELDS = ("customer_id", "description", "due_date", "notes")
+# Con un CFDI timbrado vigente, lo que el comprobante ya dice no se cambia aquí.
+STAMPED_LOCKED = ("amount", "tax_rate", "customer_id")
+
+
+def _is_accrual(entry: JournalEntry) -> bool:
+    """La póliza del registro: Diario. Los cobros son Ingreso."""
+    return entry.kind == "DIARIO"
+
+
+def has_stamped_cfdi(db: Session, org_id: str, receivable_id: str) -> bool:
+    """¿La cuenta tiene un CFDI con UUID vigente ante el SAT?"""
+    return (
+        db.query(FiscalDocument.id)
+        .filter(
+            FiscalDocument.organization_id == org_id,
+            FiscalDocument.origen_tipo == ORIGEN_CXC,
+            FiscalDocument.origen_id == receivable_id,
+            FiscalDocument.estado.in_([state for state in FD_CON_UUID if state != FD_CANCELADO]),
+        )
+        .first()
+        is not None
+    )
+
+
+def lock_receivable(db: Session, org_id: str, receivable_id: str) -> Receivable:
+    """Relee la fila con FOR UPDATE: una corrección y un cobro no se cruzan."""
+    db.flush()
+    receivable = (
+        db.query(Receivable)
+        .filter(Receivable.id == receivable_id, Receivable.organization_id == org_id)
+        .populate_existing()
+        .with_for_update(of=Receivable)
+        .first()
+    )
+    if receivable is None:
+        raise LookupError("La cuenta por cobrar no existe.")
+    return receivable
+
+
+def _normalize_changes(receivable: Receivable, changes: dict) -> dict:
+    """Sólo lo que de verdad cambia, limpio y validado en forma."""
+    clean: dict = {}
+    for field in REPOST_FIELDS + PLAIN_FIELDS:
+        if field not in changes:
+            continue
+        value = changes[field]
+        if value is None and field != "notes":
+            raise ValueError("Ese dato no se puede dejar vacío.")
+        if field == "description":
+            value = value.strip()
+            if not value:
+                raise ValueError("El concepto no puede quedar vacío.")
+        if field == "notes" and value is not None:
+            value = value.strip() or None
+        if field == "amount":
+            value = _quantize(value)
+        if field == "tax_rate":
+            value = Decimal(value)
+            if value not in ALLOWED_RATES:
+                raise ValueError("La tasa de IVA debe ser 16 %, 8 % o 0 %.")
+            if value == Decimal(receivable.tax_rate):
+                continue
+        current = getattr(receivable, field)
+        if field == "amount" and value == Decimal(current):
+            continue
+        if field != "amount" and value == current:
+            continue
+        clean[field] = value
+    return clean
+
+
+def apply_receivable_update(
+    db: Session, org_id: str, receivable_id: str, changes: dict, user_id: str, reason: str | None
+) -> Receivable:
+    """La corrección sin commit: la usan el PATCH, la vista previa y el refechado.
+
+    Fecha, monto o IVA: con motivo, revierten el devengo vivo en SU fecha y lo
+    reemiten con los datos nuevos (folio del mes de la fecha nueva). Los cobros
+    y su dinero no se tocan; el saldo se recalcula. Lo demás sólo cambia el
+    dato. Los datos de CFDI siguen su propia validación.
+    """
+    receivable = lock_receivable(db, org_id, receivable_id)
+    if receivable.status == "CANCELLED":
+        raise ValueError("Una cuenta cancelada no se corrige.")
+    reason = (reason or "").strip() or None
+    fiscal_changes = {field: changes[field] for field in OPERATION_FIELDS if field in changes}
+    clean = _normalize_changes(receivable, changes)
+    reposting = any(field in clean for field in REPOST_FIELDS)
+    if reposting and (not reason or len(reason) < 3):
+        raise ValueError("Explica el motivo de la corrección: queda en el historial.")
+    if any(field in clean for field in STAMPED_LOCKED) and has_stamped_cfdi(db, org_id, receivable.id):
+        raise ValueError(
+            "Esta cuenta tiene un CFDI timbrado: su monto, IVA y cliente no se cambian aquí. "
+            "Cancela el CFDI y emite uno nuevo."
+        )
+    if clean.get("customer_id"):
+        _validate_customer(db, org_id, clean["customer_id"])
+    before = snapshot(receivable)
+    if reposting:
+        _repost_accrual(db, org_id, receivable, clean, user_id, reason)
+    for field in PLAIN_FIELDS:
+        if field in clean:
+            setattr(receivable, field, clean[field])
+    if fiscal_changes or "customer_id" in clean:
+        fiscal = {field: fiscal_changes.get(field, getattr(receivable, field)) for field in OPERATION_FIELDS}
+        check_operation(db, org_id, customer_id=receivable.customer_id, **fiscal)
+        for field, value in fiscal.items():
+            setattr(receivable, field, value)
+    record_change(db, org_id, receivable, "UPDATE", user_id, before=before, after=snapshot(receivable), reason=reason)
+    if clean or fiscal_changes:
+        # El borrador de CFDI toma los datos corregidos (monto, IVA, cliente, fecha).
+        db.flush()
+        rearmar_tras_correccion(db, org_id, ORIGEN_CXC, receivable.id)
+    return receivable
+
+
+def update_receivable(
+    db: Session, org_id: str, receivable_id: str, changes: dict, user_id: str, reason: str | None
+) -> Receivable:
+    """Corrige una cuenta por cobrar (G6a) en una sola transacción."""
+    receivable = apply_receivable_update(db, org_id, receivable_id, changes, user_id, reason)
+    db.commit()
+    db.refresh(receivable)
+    return receivable
+
+
+def _first_live_collection(db: Session, org_id: str, receivable_id: str) -> date_type | None:
+    movements = [
+        movement
+        for movement in live_source_movements(db, org_id, "receivable", receivable_id)
+        if movement.transaction_type == "RECEIVABLE_COLLECTION"
+    ]
+    return min((movement.date for movement in movements), default=None)
+
+
+def _repost_accrual(
+    db: Session, org_id: str, receivable: Receivable, changes: dict, user_id: str, reason: str | None
+) -> None:
+    """Reverso del devengo en su fecha y devengo nuevo. No hace commit."""
+    amount_paid = Decimal(receivable.amount_paid)
+    tax_collected = Decimal(receivable.tax_collected)
+    new_amount = changes.get("amount", Decimal(receivable.amount))
+    new_date = changes.get("date", receivable.date)
+    new_rate = changes.get("tax_rate", Decimal(receivable.tax_rate))
+    if new_amount <= 0:
+        raise ValueError("El monto debe ser mayor a cero.")
+    if new_amount < amount_paid:
+        raise ValueError(
+            f"El monto no puede ser menor a lo ya cobrado (${amount_paid:,.2f}). "
+            "Si sobra un cobro, reviértelo primero."
+        )
+    if "tax_rate" in changes and amount_paid > 0:
+        raise ValueError("Esta cuenta ya tiene cobros: para cambiar la tasa de IVA revierte primero los cobros.")
+    first_collection = _first_live_collection(db, org_id, receivable.id)
+    if first_collection is not None and new_date > first_collection:
+        raise ValueError(
+            f"La fecha no puede ser posterior a su primer cobro ({first_collection.strftime('%d/%m/%Y')})."
+        )
+
+    tax = split_total(new_amount, new_rate)
+    subtotal, tax_amount = tax.subtotal, tax.tax_amount
+    if new_amount == amount_paid:
+        # Cobrada por completo: el IVA es el que ya pasó a cobrado; nada queda pendiente.
+        tax_amount = tax_collected
+        subtotal = new_amount - tax_collected
+    elif tax_amount < tax_collected:
+        raise ValueError("Con ese monto el IVA quedaría debajo del ya cobrado.")
+
+    category = db.get(Category, receivable.category_id)
+    if category is None or category.organization_id != org_id:
+        raise ValueError("La categoría de la cuenta no existe.")
+    live = [entry for entry in live_source_entries(db, org_id, "receivable", receivable.id) if _is_accrual(entry)]
+    assert_correctable(
+        db,
+        org_id,
+        source_type="receivable",
+        source_id=receivable.id,
+        new_date=new_date,
+        entries=_is_accrual,
+        movements=lambda _movement: False,
+        future_hint="Registra la cuenta el día que la emitas.",
+    )
+    description = changes.get("description") or receivable.description
+    reverse_for_edit(
+        db,
+        org_id,
+        source_type="receivable",
+        source_id=receivable.id,
+        description=f"Corrección: {receivable.description}",
+        user_id=user_id,
+        entries=_is_accrual,
+        movements=lambda _movement: False,
+        reason=reason,
+    )
+    receivable.amount = new_amount
+    receivable.subtotal = subtotal
+    receivable.tax_amount = tax_amount
+    if "tax_rate" in changes:
+        receivable.tax_rate = new_rate
+        receivable.tax_treatment = resolve_treatment(new_rate, None, current=receivable.tax_treatment)
+    receivable.date = new_date
+    receivable.status = "PAID" if amount_paid >= new_amount else ("PARTIAL" if amount_paid > 0 else "OPEN")
+    db.flush()
+    entry = receivable_created_entry(
+        db,
+        org_id,
+        description=description,
+        amount=new_amount,
+        date=new_date,
+        revenue_account_code=category.account_code,
+        source_id=receivable.id,
+        created_by=user_id,
+        tax_amount=tax_amount,
+    )
+    tag_entry(entry, receivable.business_unit_id, receivable.fiscal_entity_id)
+    record_reissue(db, org_id, entry, live[0] if live else None, user_id, reason)
 
 
 def list_collections(db: Session, org_id: str, receivable: Receivable) -> list[dict]:

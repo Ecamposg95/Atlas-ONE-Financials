@@ -6,7 +6,7 @@ from datetime import date as date_type
 from datetime import timedelta
 from decimal import Decimal
 
-from sqlalchemy import func
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 
 from app.models.accounting import Account, DEBIT_NORMAL_TYPES, JournalEntry, JournalEntryLine
@@ -471,7 +471,7 @@ def cash_projection(db: Session, organization_id: str, days: int = 90) -> dict:
       registrada; nunca se mezclan con lo disponible ni adelantan la alerta.
     """
     from app.core.company_date import organization_today
-    from app.models.financial_account import AVAILABLE_ACCOUNT_TYPES, FinancialAccount
+    from app.models.financial_account import FinancialAccount, available_condition
     from app.models.payable import Payable
     from app.models.receivable import Receivable
 
@@ -486,7 +486,7 @@ def cash_projection(db: Session, organization_id: str, days: int = 90) -> dict:
             FinancialAccount.organization_id == organization_id,
             FinancialAccount.deleted_at.is_(None),
             FinancialAccount.active.is_(True),
-            FinancialAccount.type.in_(AVAILABLE_ACCOUNT_TYPES),
+            available_condition(),
         )
         .scalar()
         or 0
@@ -849,6 +849,7 @@ def cash_series(db: Session, organization_id: str, days: int = 90, business_unit
         AVAILABLE_ACCOUNT_TYPES,
         IN_TRANSIT_ACCOUNT_TYPES,
         FinancialAccount,
+        is_control,
     )
     from app.models.transaction import INFLOW_TYPES, OPENING_ADJUSTMENT_SOURCE, FinancialTransaction
 
@@ -864,6 +865,8 @@ def cash_series(db: Session, organization_id: str, days: int = 90, business_unit
     if business_unit_id:
         accounts_query = accounts_query.filter(FinancialAccount.business_unit_id == business_unit_id)
     all_accounts = accounts_query.order_by(FinancialAccount.created_at).all()
+    # Las cuentas de control (L3-4) no son dinero gastable: fuera de la curva.
+    all_accounts = [account for account in all_accounts if not is_control(account)]
     accounts = [account for account in all_accounts if account.type in AVAILABLE_ACCOUNT_TYPES]
     processors = [account for account in all_accounts if account.type in IN_TRANSIT_ACCOUNT_TYPES]
     account_ids = [account.id for account in all_accounts]
@@ -1002,10 +1005,20 @@ def category_series(
     months: int = 6,
     business_unit_id: str | None = None,
     fiscal_entity_id: str | None = None,
+    parent_id: str | None = None,
 ) -> dict:
-    """Gasto pagado por categoría y mes, SIN IVA — consistente con el P&L."""
+    """Gasto pagado por categoría y mes, SIN IVA — consistente con el P&L.
+
+    Las subcategorías suman en su padre (L3-5). Con ``parent_id`` la serie se
+    abre en las subcategorías de ese padre; lo capturado directo en el padre
+    aparece con su propio nombre.
+    """
+    from sqlalchemy.orm import aliased
+
     from app.models.category import Category
     from app.models.expense import Expense
+
+    parent = aliased(Category)
 
     dimension_filters = []
     if business_unit_id:
@@ -1023,20 +1036,29 @@ def category_series(
         if db.bind.dialect.name == "sqlite"
         else func.to_char(Expense.date, "YYYY-MM")
     ).label("month")
+    if parent_id:
+        # Abrir un padre: sus hijas por nombre, más lo capturado en él.
+        label = Category.name
+        dimension_filters.append(or_(Category.id == parent_id, Category.parent_id == parent_id))
+    else:
+        label = func.coalesce(parent.name, Category.name)
+    label = label.label("category")
     rows = (
         db.query(
-            Category.name,
+            label,
             month_expr,
             func.coalesce(func.sum(Expense.subtotal), 0),
         )
         .join(Category, Category.id == Expense.category_id)
+        .outerjoin(parent, and_(parent.id == Category.parent_id, parent.organization_id == organization_id))
         .filter(
             Expense.organization_id == organization_id,
+            Category.organization_id == organization_id,
             Expense.status == "PAID",
             Expense.date >= start,
             *dimension_filters,
         )
-        .group_by(Category.name, month_expr)
+        .group_by(label, month_expr)
         .all()
     )
 

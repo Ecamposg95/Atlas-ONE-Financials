@@ -33,3 +33,32 @@ class ProcessorSettlement(Base, UUIDPKMixin, TenantMixin, AuditMixin):
     created_by = Column(String(36), ForeignKey("users.id"), nullable=True)
     cancelled_at = Column(DateTime(timezone=True), nullable=True)
     cancelled_by = Column(String(36), ForeignKey("users.id"), nullable=True)
+
+
+CUTOFF_CLOSE_STATUSES = ("ACTIVE", "REVERSED")
+
+
+class ProcessorCutoffClose(Base, UUIDPKMixin, TenantMixin, AuditMixin):
+    """Cierre de un procesador a la fecha de corte (L3-3).
+
+    Lo que el procesador traía al corte (ventas con tarjeta anteriores) ya está
+    en la apertura de los bancos. El cierre lo cancela contra 3901 con una
+    póliza fechada en el corte y un ajuste de apertura del procesador. Uno
+    vigente por procesador; deshacerlo emite la póliza espejo y la fila queda
+    como REVERSED (nunca se borra).
+    """
+
+    __tablename__ = "processor_cutoff_closes"
+
+    processor_account_id = Column(String(36), ForeignKey("financial_accounts.id"), nullable=False, index=True)
+    cutoff_date = Column(Date, nullable=False)
+    amount = Column(Numeric(14, 2), nullable=False)  # saldo del procesador al iniciar el día del corte
+    reason = Column(String(500), nullable=False)
+    status = Column(String(20), nullable=False, default="ACTIVE")  # CUTOFF_CLOSE_STATUSES
+    journal_entry_id = Column(String(36), ForeignKey("journal_entries.id"), nullable=False)
+    transaction_id = Column(String(36), ForeignKey("financial_transactions.id"), nullable=False)
+    created_by = Column(String(36), ForeignKey("users.id"), nullable=True)
+    reversed_at = Column(DateTime(timezone=True), nullable=True)
+    reversed_by = Column(String(36), ForeignKey("users.id"), nullable=True)
+    reversal_reason = Column(String(500), nullable=True)
+    reversal_entry_id = Column(String(36), ForeignKey("journal_entries.id"), nullable=True)

@@ -132,6 +132,8 @@ export interface FinancialAccount {
   /** Apertura ajustable: null = nunca revisada. */
   opening_status?: OpeningStatus | null
   opening_note?: string | null
+  /** L3-4 · false = cuenta de control: en los libros, fuera del Disponible. */
+  counts_as_available?: boolean
   created_at: string
 }
 
@@ -205,6 +207,34 @@ export interface Settlement {
   created_by: string | null
   cancelled_at: string | null
   created_at: string
+}
+
+/** Cierre de un procesador al corte (L3-3): lo anterior al corte ya está en el banco. */
+export interface ProcessorCutoffClose {
+  id: string
+  processor_account_id: string
+  cutoff_date: string
+  amount: string
+  reason: string
+  status: 'ACTIVE' | 'REVERSED'
+  journal_entry_id: string
+  reversal_entry_id: string | null
+  created_at: string
+  reversed_at: string | null
+  reversal_reason: string | null
+}
+
+export interface ProcessorCutoffPreview {
+  processor_account_id: string
+  processor_name: string
+  cutoff_date: string
+  amount: string
+  opening_balance: string
+  before_cutoff: string
+  after_cutoff: string
+  current_balance: string
+  can_close: boolean
+  active_close: ProcessorCutoffClose | null
 }
 
 export type CashCutStatus = 'OPEN' | 'COUNTED' | 'DELIVERED' | 'CANCELLED'
@@ -282,6 +312,8 @@ export interface Category {
   account_code: string
   active: boolean
   system?: boolean
+  /** Subcategoría (L3-5): id de su categoría padre; null si es de primer nivel. */
+  parent_id?: string | null
   /** Sólo en la lista completa (Configuración): ya tiene operaciones, su cuenta no se cambia. */
   in_use?: boolean | null
   /** La usa un módulo (comisiones, cortes): no se renombra ni se desactiva. */
@@ -542,6 +574,8 @@ export interface DashboardSummary {
   cash: number
   /** Por recibir de procesadores de pago: cobrado con tarjeta, aún no depositado. */
   in_transit_total: number
+  /** L3-4 · Saldo de las cuentas de control, que no suma a `cash`. */
+  control_total?: number
   card_debt: number
   monthly_revenue: number
   monthly_expenses: number
@@ -1172,6 +1206,8 @@ export interface DashboardMoney {
   rows: DashboardMoneyRow[]
   next_settlement: { account: string; amount: string; expected_on: string } | null
   needs_opening: boolean
+  /** L3-4 · Cuentas de control, fuera del total y del Disponible. */
+  control?: { total: string; accounts: { id: string; name: string; amount: string }[] } | null
 }
 
 export interface DashboardWeekDay {
@@ -1453,6 +1489,19 @@ export interface PayableUpdate {
   vendor_id?: string
   description?: string
   reference?: string | null
+  notes?: string | null
+  reason?: string
+}
+
+/** G6a (L3-1): corrección de una cuenta por cobrar. Monto, fecha e IVA piden
+ *  motivo y reemiten el registro con reverso; lo demás sólo cambia el dato. */
+export interface ReceivableUpdate {
+  amount?: string
+  tax_rate?: string
+  date?: string
+  due_date?: string
+  customer_id?: string
+  description?: string
   notes?: string | null
   reason?: string
 }

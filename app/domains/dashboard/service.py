@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.core.company_date import organization_today
 from app.domains.dashboard.period import Period, resolve_period
@@ -12,10 +12,11 @@ from app.domains.reports.service import excluded_revenue_total
 from app.models.category import Category
 from app.models.expense import Expense
 from app.models.financial_account import (
-    AVAILABLE_ACCOUNT_TYPES,
     IN_TRANSIT_ACCOUNT_TYPES,
     LIABILITY_ACCOUNT_TYPES,
     FinancialAccount,
+    available_condition,
+    control_condition,
 )
 from app.models.organization import Organization
 from app.models.payable import Payable
@@ -23,6 +24,9 @@ from app.models.receivable import Receivable
 from app.models.transaction import INFLOW_TYPES, FinancialTransaction, not_opening_adjustment
 from app.services.accounting.engine import account_type_balance
 from app.services.dimensions import project_transaction_match, transaction_filters
+
+# La categoría padre de una subcategoría (un solo nivel, L3-5).
+ParentCategory = aliased(Category)
 
 
 def _operation_filters(model, business_unit_id: str | None, fiscal_entity_id: str | None) -> list:
@@ -44,6 +48,7 @@ def outstanding(
     fiscal_entity_id: str | None = None,
     today: date | None = None,
 ) -> Decimal:
+
     """Saldo pendiente (amount - amount_paid) de cuentas abiertas o parciales.
 
     Lo vencido se mide con la fecha de la empresa (`today`), no la del servidor."""
@@ -61,12 +66,14 @@ def outstanding(
     return Decimal(total or 0) - Decimal(paid or 0)
 
 
-def _account_balances(db: Session, organization_id: str, types: tuple[str, ...], business_unit_id: str | None) -> Decimal:
+def _account_balances(db: Session, organization_id: str, types, business_unit_id: str | None) -> Decimal:
+    """Suma de saldos. `types` es una tupla de tipos o una condición SQL ya armada."""
+    condition = FinancialAccount.type.in_(types) if isinstance(types, tuple) else types
     query = db.query(func.coalesce(func.sum(FinancialAccount.current_balance), 0)).filter(
         FinancialAccount.organization_id == organization_id,
         FinancialAccount.deleted_at.is_(None),
         FinancialAccount.active.is_(True),
-        FinancialAccount.type.in_(types),
+        condition,
     )
     # Las cajas son de una unidad; de un contribuyente no (el dinero es uno).
     if business_unit_id:
@@ -79,9 +86,16 @@ def available_cash(db: Session, organization_id: str, business_unit_id: str | No
 
     Sumar el saldo de una tarjeta restaría deuda al efectivo y diría que tienes
     menos dinero del que tienes. Lo que trae un procesador de pagos tampoco
-    cuenta: es tuyo, pero no lo puedes gastar hasta que liquide al banco.
+    cuenta: es tuyo, pero no lo puedes gastar hasta que liquide al banco. Ni
+    una cuenta de control (L3-4): una cuenta puente por identificar sigue en
+    los libros, pero no es dinero que se pueda gastar.
     """
-    return _account_balances(db, organization_id, AVAILABLE_ACCOUNT_TYPES, business_unit_id)
+    return _account_balances(db, organization_id, available_condition(), business_unit_id)
+
+
+def control_total(db: Session, organization_id: str, business_unit_id: str | None = None) -> Decimal:
+    """Saldo de las cuentas de control: fuera del Disponible, se muestra aparte."""
+    return _account_balances(db, organization_id, control_condition(), business_unit_id)
 
 
 def in_transit_total(db: Session, organization_id: str, business_unit_id: str | None = None) -> Decimal:
@@ -174,8 +188,11 @@ def cash_flow_series(
     # Top categorías de gasto PAGADO por periodo: una sola consulta agregada.
     # Sin IVA (`subtotal`), igual que el estado de resultados y `category_series`.
     expense_rows = (
-        db.query(Expense.date, Category.name, Expense.subtotal)
+        db.query(Expense.date, func.coalesce(ParentCategory.name, Category.name), Expense.subtotal)
+        .select_from(Expense)
         .join(Category, Category.id == Expense.category_id)
+        # Una subcategoría suma en su categoría (L3-5).
+        .outerjoin(ParentCategory, ParentCategory.id == Category.parent_id)
         .filter(
             Expense.organization_id == organization_id,
             Expense.status == "PAID",
@@ -278,6 +295,7 @@ def summary(
 
     cash = available_cash(db, organization_id, business_unit_id)
     in_transit = in_transit_total(db, organization_id, business_unit_id)
+    control = control_total(db, organization_id, business_unit_id)
     card_debt = _account_balances(db, organization_id, LIABILITY_ACCOUNT_TYPES, business_unit_id)
 
     monthly_revenue = account_type_balance(
@@ -363,12 +381,16 @@ def summary(
                 operations[key]["revenue"] -= Decimal(amount or 0)
 
     # Distribución de gastos pagados del periodo por categoría, sin IVA como el estado de resultados.
+    # Las subcategorías suman en su categoría, como el reporte de gasto por categoría.
+    category_name = func.coalesce(ParentCategory.name, Category.name)
     expense_categories = (
         db.query(
-            Category.name,
+            category_name,
             func.coalesce(func.sum(Expense.subtotal), 0),
         )
+        .select_from(Category)
         .join(Expense, Expense.category_id == Category.id)
+        .outerjoin(ParentCategory, ParentCategory.id == Category.parent_id)
         .filter(
             Expense.organization_id == organization_id,
             Expense.status == "PAID",
@@ -376,7 +398,7 @@ def summary(
             Expense.date <= period.end,
             *_operation_filters(Expense, business_unit_id, fiscal_entity_id),
         )
-        .group_by(Category.name)
+        .group_by(category_name)
         .order_by(func.sum(Expense.subtotal).desc())
         .all()
     )
@@ -385,6 +407,7 @@ def summary(
         "period": period.as_dict(),
         "cash": cash,
         "in_transit_total": in_transit,
+        "control_total": control,
         "card_debt": card_debt,
         "monthly_revenue": monthly_revenue,
         "monthly_expenses": monthly_expenses,

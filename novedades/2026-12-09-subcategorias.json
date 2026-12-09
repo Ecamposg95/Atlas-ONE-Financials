@@ -1,0 +1,12 @@
+{
+  "fecha": "2026-12-09",
+  "titulo": "Subcategorías de gastos e ingresos",
+  "modulo": "Configuración",
+  "cambios": [
+    "En Configuración → Categorías, cada categoría tiene «+ Subcategoría»: por ejemplo, «Laboratorios de referencia» dentro de su categoría de gastos.",
+    "Una subcategoría se registra en la misma cuenta que su categoría, salvo que su contador elija otra.",
+    "Al capturar, corregir o importar, las subcategorías aparecen sangradas debajo de su categoría.",
+    "Si filtran por una categoría, también salen las operaciones de sus subcategorías. En Inicio y en Análisis, el gasto suma las subcategorías en su categoría, y en Análisis pueden abrir una categoría para ver sus subcategorías.",
+    "Para desactivar una categoría, primero desactiven o muevan sus subcategorías."
+  ]
+}

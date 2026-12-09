@@ -681,3 +681,36 @@ def test_postgres_impide_modificar_un_xml_fiscal(client, db):
     with pytest.raises(DBAPIError, match="no se modifica ni se borra"):
         with db.begin_nested():
             db.execute(text("UPDATE documentos_fiscales_xml SET contenido = :c"), {"c": b"<y/>"})
+
+
+def test_corregir_cuenta_por_cobrar_rearma_su_borrador(client):
+    """G6: si cambia el monto de la cuenta, el borrador del CFDI toma el nuevo y sigue cuadrando."""
+    headers = _empresa(client)
+    cliente = _cliente(client, headers)
+    cxc = client.post(
+        "/api/receivables",
+        headers=headers,
+        json={
+            "customer_id": cliente["id"], "description": "Crédito a 30 días", "amount": "2320", "tax_rate": "0.16",
+            "due_date": "2026-12-31", "category_id": _ventas(client, headers),
+            "cfdi_payment_method": "PPD", "cfdi_payment_form": "99",
+        },
+    ).json()
+    doc = _crear(client, headers, cxc["id"], origen_tipo="receivable").json()
+    assert doc["total"] == "2320.00"
+
+    corregida = client.patch(
+        f"/api/receivables/{cxc['id']}", headers=headers, json={"amount": "3480", "reason": "Eran 3 servicios"}
+    )
+    assert corregida.status_code == 200, corregida.text
+    nuevo = client.get(f"/api/fiscal-mx/documents/{doc['id']}", headers=headers).json()
+    assert (nuevo["total"], nuevo["folio"], nuevo["estado"]) == ("3480.00", doc["folio"], "BORRADOR")
+    resultado = client.post(f"/api/fiscal-mx/documents/{doc['id']}/validate", headers=headers).json()
+    assert resultado["listo"] is True, resultado
+
+    # La vista previa de una corrección no toca el borrador.
+    vista = client.post(
+        f"/api/receivables/{cxc['id']}/correction-preview", headers=headers, json={"amount": "4640", "reason": "Prueba"}
+    )
+    assert vista.status_code == 200, vista.text
+    assert client.get(f"/api/fiscal-mx/documents/{doc['id']}", headers=headers).json()["total"] == "3480.00"

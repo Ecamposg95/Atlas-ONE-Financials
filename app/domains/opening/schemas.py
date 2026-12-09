@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from datetime import date as date_type
+from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 OpeningStatus = Literal["PROVISIONAL", "CONFIRMED"]
 
@@ -126,3 +127,45 @@ class OpeningSummary(BaseModel):
     other_balancing_code: str | None
     others: list[OpeningOtherRow]
     other_candidates: list[OpeningCandidate]
+
+
+# --- Cierre de un procesador al corte (L3-3) ---
+
+
+class ProcessorCutoffCloseRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    processor_account_id: str
+    cutoff_date: date_type
+    amount: Decimal
+    reason: str
+    status: str
+    journal_entry_id: str
+    reversal_entry_id: str | None = None
+    created_at: datetime
+    reversed_at: datetime | None = None
+    reversal_reason: str | None = None
+
+
+class ProcessorCutoffPreview(BaseModel):
+    processor_account_id: str
+    processor_name: str
+    cutoff_date: date_type
+    # Lo que se cierra: el saldo con el que el procesador abre el día del corte.
+    amount: Decimal
+    opening_balance: Decimal
+    before_cutoff: Decimal
+    # Del corte en adelante: sigue por liquidar.
+    after_cutoff: Decimal
+    current_balance: Decimal
+    can_close: bool
+    active_close: ProcessorCutoffCloseRead | None = None
+
+
+class ProcessorCutoffCloseApply(BaseModel):
+    reason: str = Field(min_length=5, max_length=500)
+
+
+class ProcessorCutoffCloseReverse(BaseModel):
+    reason: str = Field(min_length=5, max_length=500)

@@ -1056,6 +1056,48 @@ def opening_adjustment_entry(
     )
 
 
+PROCESSOR_CUTOFF_SOURCE = "processor_cutoff_close"
+
+
+def processor_cutoff_close_entry(
+    db: Session,
+    organization_id: str,
+    processor_name: str,
+    amount: Decimal,
+    date: date_type,
+    source_id: str,
+    created_by: str | None = None,
+) -> JournalEntry:
+    """Deja un procesador de pagos en cero a la fecha de corte (L3-3).
+
+    Las ventas con tarjeta anteriores al corte siguen en 1110 aunque ese dinero
+    ya llegó al banco y está en su saldo de apertura: el activo se cuenta dos
+    veces. El cierre lo cancela contra la cuenta puente de la apertura:
+
+        Cargo 3901 Saldos de apertura por identificar / Abono 1110 Cobros en tránsito
+
+    Va fechado en el corte. Las ventas no se tocan y lo posterior al corte
+    sigue por liquidar. No hace commit.
+    """
+    amount = Decimal(amount).quantize(TWO_PLACES)
+    if amount <= 0:
+        raise AccountingError("El procesador no tiene saldo al corte que cerrar.")
+    return post_journal_entry(
+        db,
+        organization_id,
+        date=date,
+        description=f"Cierre de {processor_name} al corte: lo anterior ya está en la apertura del banco"[:500],
+        lines=[
+            LineSpec(CODE_OPENING_BRIDGE, debit=amount, credit=Decimal("0"), description="Ya incluido en la apertura del banco"),
+            LineSpec(CODE_IN_TRANSIT, debit=Decimal("0"), credit=amount, description=processor_name),
+        ],
+        source_type=PROCESSOR_CUTOFF_SOURCE,
+        source_id=source_id,
+        created_by=created_by,
+        kind="DIARIO",
+    )
+
+
 # --- Cierre de ejercicio (C-2) ---
 
 RESULT_TYPES = ("REVENUE", "EXPENSE")

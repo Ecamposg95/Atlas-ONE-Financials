@@ -5,7 +5,12 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
-from app.models.financial_account import FINANCIAL_ACCOUNT_TYPES, FinancialAccount, is_liability
+from app.models.financial_account import (
+    AVAILABLE_ACCOUNT_TYPES,
+    FINANCIAL_ACCOUNT_TYPES,
+    FinancialAccount,
+    is_liability,
+)
 from app.models.organization import Organization
 from app.services.accounting.engine import _quantize
 from app.services.accounting.coa import ledger_code_for
@@ -27,6 +32,7 @@ def create_financial_account(
     fee_rate: Decimal | None = None,
     settlement_days: int | None = None,
     settlement_account_id: str | None = None,
+    counts_as_available: bool = True,
 ) -> FinancialAccount:
     if account_type not in FINANCIAL_ACCOUNT_TYPES:
         raise ValueError("Tipo de cuenta inválido.")
@@ -52,6 +58,8 @@ def create_financial_account(
         fee_rate=fee_rate if is_processor else None,
         settlement_days=settlement_days if is_processor else None,
         settlement_account_id=settlement_account_id if is_processor else None,
+        # Sólo efectivo, bancos y otros pueden ser cuenta de control (L3-4).
+        counts_as_available=bool(counts_as_available) or account_type not in AVAILABLE_ACCOUNT_TYPES,
     )
     db.add(account)
     db.flush()

@@ -12,6 +12,10 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.domains.accounting import service
+from app.domains.accounting.redate import redate_entry
+from app.domains.income.corrections import preview_correction
+from app.domains.income.schemas import CorrectionPreview
+from app.services.reversals import OperationView
 from app.domains.opening import service as opening_service
 from app.models.accounting import Account, JournalEntry, JournalEntryLine
 from app.models.organization import ACCOUNTING_ROLES, Organization
@@ -410,6 +414,64 @@ def reverse_journal_entry(
     db.commit()
     db.refresh(reversal)
     return _entry_read(db, org_id, reversal)
+
+
+class RedateRequest(BaseModel):
+    date: date_type
+    reason: str = Field(min_length=3, max_length=500)
+    # Por omisión sólo muestra qué pasaría: refechar es deliberado.
+    dry_run: bool = True
+
+
+@router.post("/journal-entries/{entry_id}/redate")
+def redate_journal_entry(
+    entry_id: str,
+    payload: RedateRequest,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+):
+    """G6b (L3-1): cambia la fecha de una póliza sin editarla.
+
+    Espejo con la fecha original y reemisión en la fecha nueva con folio de ese
+    mes. Con `dry_run` devuelve las pólizas que nacerían; sin él, la reemitida.
+    """
+    entry = db.query(JournalEntry).filter(JournalEntry.id == entry_id, JournalEntry.organization_id == org_id).first()
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Esa póliza no existe.")
+    if payload.dry_run:
+        total = sum(
+            (Decimal(line.debit) for line in db.query(JournalEntryLine).filter(JournalEntryLine.journal_entry_id == entry.id)),
+            Decimal("0"),
+        )
+        view = OperationView(
+            date=payload.date,
+            description=entry.description,
+            amount=total,
+            subtotal=total,
+            tax_rate=Decimal("0"),
+            tax_amount=Decimal("0"),
+            tax_treatment=None,
+            financial_account_id=None,
+        )
+        try:
+            result = preview_correction(
+                db, org_id, view, lambda: redate_entry(db, org_id, entry_id, payload.date, payload.reason, user.id)
+            )
+        except LookupError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from error
+        return CorrectionPreview(**result)
+    try:
+        reissued = redate_entry(db, org_id, entry_id, payload.date, payload.reason, user.id)
+    except LookupError as error:
+        db.rollback()
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except ValueError as error:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    db.commit()
+    db.refresh(reissued)
+    return _entry_read(db, org_id, reissued)
 
 
 class OpeningLineCreate(BaseModel):

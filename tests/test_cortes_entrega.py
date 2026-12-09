@@ -197,3 +197,23 @@ def test_pending_and_hand_over_respect_tenant_and_roles(client):
     assert _hand_over(client, viewer, caja, "1000").status_code == 403
     cajero = _member_headers(client, headers, email="cajero@example.com", role="MEMBER")
     assert _hand_over(client, cajero, caja, "1000").status_code == 200
+
+
+def test_cuenta_de_control_no_es_caja_por_entregar(client):
+    """L3-4: la cuenta puente de efectivo no es una caja física; no se corta ni se recuerda."""
+    headers, caja, central, cats = _branch_setup(client)
+    unit_id = client.get(f"/api/accounts/{caja['id']}", headers=headers).json()["business_unit_id"]
+    puente = client.post(
+        "/api/accounts",
+        headers=headers,
+        json={"name": "Por identificar", "type": "CASH", "business_unit_id": unit_id, "counts_as_available": False},
+    )
+    assert puente.status_code == 201, puente.text
+    summary = _pending(client, headers)
+    assert [row["account_id"] for row in summary["items"]] == [caja["id"]]
+    assert summary["central_account_id"] == central["id"]
+    overview = client.get("/api/cash-cuts/today", headers=headers)
+    assert overview.status_code == 200, overview.text
+    body = overview.json()
+    rows = body["items"] if isinstance(body, dict) else body
+    assert puente.json()["id"] not in [row["account_id"] for row in rows]

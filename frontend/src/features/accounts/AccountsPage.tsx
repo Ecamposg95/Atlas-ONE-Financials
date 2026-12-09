@@ -9,11 +9,13 @@ import { Modal } from '@/components/ui/Modal'
 import { Money } from '@/components/ui/Money'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Card } from '@/components/ui/Table'
+import { ProcessorSettingsModal } from '@/features/accounts/ProcessorSettingsModal'
 import { SettlementsModal } from '@/features/accounts/SettlementsModal'
 import { formatMoney, today } from '@/lib/format'
 import { useAccounts, useDimensions } from '@/lib/hooks'
 import type { FinancialAccount } from '@/types/api'
 import { usePermissions } from '@/lib/permissions'
+import { confirmDialog } from '@/stores/dialogStore'
 import { toast } from '@/stores/toastStore'
 
 const TYPE_LABELS: Record<string, string> = {
@@ -24,13 +26,16 @@ const TYPE_LABELS: Record<string, string> = {
   OTHER: 'Otra',
 }
 
+/** L3-4 · Sólo efectivo, bancos y otras pueden ser cuenta de control. */
+const CONTROL_CAPABLE = new Set(['CASH', 'BANK', 'OTHER'])
+
 /** 0.0350 → "3.5": la tasa se enseña en porcentaje, sin ceros de relleno. */
 function formatRate(rate: string): string {
   return String(Number((Number(rate) * 100).toFixed(2)))
 }
 
 export function AccountsPage() {
-  const { canWrite } = usePermissions()
+  const { canWrite, canAccounting } = usePermissions()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -45,10 +50,13 @@ export function AccountsPage() {
     fee_rate: '',
     settlement_days: '',
     settlement_account_id: '',
+    control: false,
   })
   const [error, setError] = useState<string | null>(null)
   // El procesador cuyas liquidaciones se están viendo o registrando.
   const [settling, setSettling] = useState<FinancialAccount | null>(null)
+  // El procesador cuya comisión, depósito y cierre al corte se están configurando.
+  const [configuring, setConfiguring] = useState<FinancialAccount | null>(null)
   const [payError, setPayError] = useState<string | null>(null)
   // La tarjeta que se está pagando, con el formulario del traspaso.
   const [payingCard, setPayingCard] = useState<{ id: string; name: string } | null>(null)
@@ -85,6 +93,7 @@ export function AccountsPage() {
       if (form.institution) payload.institution = form.institution
       if (form.type === 'CREDIT_CARD' && form.credit_limit) payload.credit_limit = form.credit_limit
       if (form.business_unit_id) payload.business_unit_id = form.business_unit_id
+      if (form.control && CONTROL_CAPABLE.has(form.type)) payload.counts_as_available = false
       if (form.type === 'PROCESSOR') {
         // La tasa se captura en porcentaje (3.5) y viaja como fracción (0.035).
         if (form.fee_rate) payload.fee_rate = (Number(form.fee_rate) / 100).toFixed(4)
@@ -115,6 +124,7 @@ export function AccountsPage() {
       fee_rate: '',
       settlement_days: '',
       settlement_account_id: '',
+      control: false,
     })
     setError(null)
     if (searchParams.has('nueva')) {
@@ -123,7 +133,37 @@ export function AccountsPage() {
     }
   }
 
+  // L3-4: marca o desmarca una cuenta de control.
+  const controlMutation = useMutation({
+    mutationFn: async ({ id, control }: { id: string; control: boolean }) => {
+      await api.patch(`/accounts/${id}`, { counts_as_available: !control })
+    },
+    onSuccess: (_data, { control }) => {
+      void queryClient.invalidateQueries({ queryKey: ['accounts'] })
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      toast(control ? 'La cuenta salió del Disponible.' : 'La cuenta vuelve a contar en el Disponible.', 'pos')
+    },
+    onError: (err) => toast(errorMessage(err), 'neg'),
+  })
+
+  async function toggleControl(account: FinancialAccount) {
+    const control = account.counts_as_available !== false
+    const ok = await confirmDialog({
+      title: control ? `¿«${account.name}» es cuenta de control?` : `¿«${account.name}» vuelve al Disponible?`,
+      message: control
+        ? 'Una cuenta de control (puente o por identificar) sigue en la balanza y el balance, pero su saldo deja de sumarse al Disponible. Se muestra aparte.'
+        : 'Su saldo se vuelve a sumar al Disponible en Inicio, en Cuentas y en la proyección.',
+      confirmLabel: control ? 'Marcar como cuenta de control' : 'Contar en el Disponible',
+    })
+    if (ok) controlMutation.mutate({ id: account.id, control })
+  }
+
   const activos = (accounts ?? []).filter((account) => account.active && account.available)
+  // Activo en los libros, no dinero gastable: va aparte y no suma al Disponible.
+  const control = (accounts ?? []).filter(
+    (account) => account.active && CONTROL_CAPABLE.has(account.type) && account.counts_as_available === false,
+  )
+  const totalControl = control.reduce((sum, account) => sum + Number(account.current_balance), 0)
   const procesadores = (accounts ?? []).filter((account) => account.active && account.type === 'PROCESSOR')
   const pasivos = (accounts ?? []).filter((account) => account.active && account.is_liability)
   const bancos = activos.filter((account) => account.type === 'BANK')
@@ -166,6 +206,15 @@ export function AccountsPage() {
                 <Money value={enTransito} size="lg" tone="muted" />
               </Card>
             ) : null}
+            {control.length > 0 ? (
+              <Card className="flex items-center justify-between">
+                <span className="text-sm text-muted">
+                  Cuentas de control
+                  <span className="block text-xs">Fuera del Disponible</span>
+                </span>
+                <Money value={totalControl} size="lg" tone={totalControl < 0 ? 'neg' : 'muted'} />
+              </Card>
+            ) : null}
             {pasivos.length > 0 ? (
               <Card className="flex items-center justify-between">
                 <span className="text-sm text-muted">Deuda en tarjetas</span>
@@ -178,6 +227,7 @@ export function AccountsPage() {
             { title: 'Dónde está tu dinero', items: activos, liability: false },
             { title: 'En tránsito: cobrado con tarjeta, aún no depositado', items: procesadores, liability: false },
             { title: 'Lo que debes', items: pasivos, liability: true },
+            { title: 'Cuentas de control: en los libros, fuera del Disponible', items: control, liability: false },
           ]
             .filter((group) => group.items.length > 0)
             .map((group) => (
@@ -244,18 +294,47 @@ export function AccountsPage() {
                         </div>
                       </div>
                       <div className="mt-3 flex items-center justify-between border-t border-border pt-2.5">
-                        <span className="text-xs text-muted">Ver movimientos →</span>
+                        <span className="flex items-center gap-3 text-xs text-muted">
+                          Ver movimientos →
+                          {canAccounting && CONTROL_CAPABLE.has(account.type) ? (
+                            <button
+                              type="button"
+                              className="text-xs text-muted underline-offset-2 hover:text-ink hover:underline"
+                              disabled={controlMutation.isPending}
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                void toggleControl(account)
+                              }}
+                            >
+                              {account.counts_as_available === false ? 'Contar en el Disponible' : 'Es cuenta de control'}
+                            </button>
+                          ) : null}
+                        </span>
                         {account.type === 'PROCESSOR' ? (
-                          <Button
-                            variant="secondary"
-                            className="!px-2.5 !py-1 text-xs"
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              setSettling(account)
-                            }}
-                          >
-                            Registrar liquidación
-                          </Button>
+                          <div className="flex items-center gap-2">
+                            {canWrite || canAccounting ? (
+                              <Button
+                                variant="ghost"
+                                className="!px-2.5 !py-1 text-xs"
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  setConfiguring(account)
+                                }}
+                              >
+                                Configurar
+                              </Button>
+                            ) : null}
+                            <Button
+                              variant="secondary"
+                              className="!px-2.5 !py-1 text-xs"
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                setSettling(account)
+                              }}
+                            >
+                              Registrar liquidación
+                            </Button>
+                          </div>
                         ) : null}
                         {canWrite && group.liability && Number(account.current_balance) > 0 ? (
                           <Button
@@ -350,6 +429,8 @@ export function AccountsPage() {
         />
       ) : null}
 
+      <ProcessorSettingsModal processor={configuring} banks={bancos} onClose={() => setConfiguring(null)} />
+
       <Modal title="Nueva cuenta de dinero" open={modalOpen} onClose={closeModal}>
         <form
           onSubmit={(event) => {
@@ -431,6 +512,22 @@ export function AccountsPage() {
                 onChange={(event) => setForm({ ...form, settlement_account_id: event.target.value })}
               />
             </>
+          ) : null}
+          {canAccounting && CONTROL_CAPABLE.has(form.type) ? (
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={form.control}
+                onChange={(event) => setForm({ ...form, control: event.target.checked })}
+                className="mt-0.5 h-4 w-4 accent-[hsl(var(--accent))]"
+              />
+              <span>
+                Cuenta de control
+                <span className="block text-xs text-muted">
+                  Puente o por identificar: queda en los libros, pero su saldo no suma al Disponible.
+                </span>
+              </span>
+            </label>
           ) : null}
           {hasUnits ? (
             <SelectInput

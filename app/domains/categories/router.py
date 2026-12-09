@@ -25,6 +25,8 @@ class CategoryRead(BaseModel):
     account_code: str
     active: bool
     system: bool = False
+    # Subcategoría (L3-5): el id de su categoría padre; null si es de primer nivel.
+    parent_id: str | None = None
     created_at: datetime
     # Sólo con include_inactive (la vista de Configuración): si ya tiene
     # operaciones (su cuenta ya no se cambia) y si la usa un módulo.
@@ -37,12 +39,16 @@ class CategoryCreate(BaseModel):
     kind: Literal["INCOME", "EXPENSE"]
     # Vacío: la cuenta genérica de su clase (4100 ventas, 5100 gastos operativos).
     account_code: str | None = Field(default=None, max_length=10)
+    # Subcategoría: va bajo esta categoría y, sin cuenta elegida, hereda la suya.
+    parent_id: str | None = Field(default=None, max_length=36)
 
 
 class CategoryUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     account_code: str | None = Field(default=None, max_length=10)
     active: bool | None = None
+    # null la vuelve de primer nivel; omitirlo no la mueve.
+    parent_id: str | None = Field(default=None, max_length=36)
 
 
 class CategoryAccount(BaseModel):
@@ -109,7 +115,13 @@ def create_category(
 ):
     try:
         category = service.create_category(
-            db, org_id, user.id, name=payload.name, kind=payload.kind, account_code=payload.account_code
+            db,
+            org_id,
+            user.id,
+            name=payload.name,
+            kind=payload.kind,
+            account_code=payload.account_code,
+            parent_id=payload.parent_id,
         )
         db.commit()
     except service.CategoryError as error:

@@ -17,6 +17,7 @@ from app.models.financial_account import FinancialAccount
 from app.models.income import Income
 from app.models.transaction import FinancialTransaction
 from app.models.user import User
+from app.services.categories import category_family_ids
 from app.services.listing import OperationFilters, name_map, parse_amount, payment_label
 from app.services.taxes import treatment_label
 
@@ -64,7 +65,8 @@ def filter_incomes(db: Session, org_id: str, filters: OperationFilters):
             conditions.append(Income.amount == amount)
         query = query.filter(or_(*conditions))
     if filters.category_id:
-        query = query.filter(Income.category_id == filters.category_id)
+        # El padre incluye a sus subcategorías (L3-5).
+        query = query.filter(Income.category_id.in_(category_family_ids(db, org_id, filters.category_id)))
     if filters.project_id:
         query = query.filter(Income.project_id == filters.project_id)
     if filters.business_unit_id:

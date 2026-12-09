@@ -26,7 +26,7 @@ def test_settlement_moves_net_to_bank_and_fee_to_results(client):
     after = _balances(client, headers)
     assert after["1110"] == Decimal("0")
     assert after["1100"] - before["1100"] == Decimal("965")
-    assert after["5700"] - before.get("5700", Decimal("0")) == Decimal("35")
+    assert after["5910"] - before.get("5910", Decimal("0")) == Decimal("35")
     assert after["4100"] == before["4100"]
     trial = client.get("/api/accounting/trial-balance", headers=headers).json()
     assert Decimal(str(trial["total_debit"])) == Decimal(str(trial["total_credit"]))
@@ -101,7 +101,7 @@ def test_cancelling_a_settlement_reverses_transfer_and_fee(client):
     after = _balances(client, headers)
     assert after["1110"] == before["1110"]
     assert after["1100"] == before["1100"]
-    assert after.get("5700", Decimal("0")) == before.get("5700", Decimal("0"))
+    assert after.get("5910", Decimal("0")) == before.get("5910", Decimal("0"))
     # Dos veces, no.
     assert client.delete(url, headers=headers).status_code == 400
     # La referencia queda libre para registrarla bien.

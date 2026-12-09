@@ -50,6 +50,7 @@ import {
   vendorFilterParams,
   type VendorFilterValues,
 } from '@/components/ui/VendorFilter'
+import { categoryOptions } from '@/lib/categories'
 import { formatDate, formatMoney, today } from '@/lib/format'
 import { useAccounts, useCategories, useContacts, useDimensions } from '@/lib/hooks'
 import { usePermissions } from '@/lib/permissions'
@@ -759,6 +760,7 @@ export function DebtsPage({ config }: { config: Config }) {
           customer={(contacts ?? []).find((contact) => contact.id === currentDetail.customer_id)}
           onSaved={() => void afterDetailSaved()}
           vendors={config.kind === 'payables' ? contacts : undefined}
+          customers={config.kind === 'receivables' ? contacts : undefined}
           payLabel={config.payAction}
           canWrite={canWrite}
           canAccounting={canAccounting}
@@ -837,7 +839,7 @@ export function DebtsPage({ config }: { config: Config }) {
             label={config.categoryLabel}
             required
             placeholder="Elige una"
-            options={(categories ?? []).map((category) => ({ value: category.id, label: category.name }))}
+            options={categoryOptions(categories)}
             value={form.category_id}
             onChange={(event) => setForm({ ...form, category_id: event.target.value })}
           />
