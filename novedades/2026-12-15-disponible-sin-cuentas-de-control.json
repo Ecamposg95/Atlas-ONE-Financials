@@ -1,0 +1,10 @@
+{
+  "fecha": "2026-12-15",
+  "titulo": "El Disponible ya no baja por una cuenta puente, y ves qué periodo comparas",
+  "modulo": "Inicio",
+  "cambios": [
+    "En Cuentas puedes marcar una cuenta como «cuenta de control», por ejemplo «Diferencias de efectivo por identificar». Su saldo deja de sumarse al Disponible de Inicio, de Cuentas y de la proyección, y se muestra aparte con un aviso mientras tenga saldo por depurar. En la contabilidad no cambia nada.",
+    "Reportes compara igual que Inicio: «Este mes» va del día 1 a hoy y se compara contra los mismos días del mes anterior (por ejemplo, 1–8 dic contra 1–8 nov). Junto al periodo se ven las dos fechas.",
+    "En Ingresos y Gastos, lo ya cobrado o pagado trae el botón «Corregir» en la misma fila: cambias fecha, monto, cuenta, concepto o IVA sin cancelar ni volver a capturar."
+  ]
+}
