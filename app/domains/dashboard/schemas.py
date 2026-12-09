@@ -22,6 +22,19 @@ class NextSettlement(BaseModel):
     expected_on: date
 
 
+class ControlAccount(BaseModel):
+    id: str
+    name: str
+    amount: Decimal
+
+
+class ControlPanel(BaseModel):
+    """L3-4: cuentas de control (puente, por identificar), fuera del Disponible."""
+
+    total: Decimal
+    accounts: list[ControlAccount]
+
+
 class MoneyPanel(BaseModel):
     total: Decimal
     available: Decimal
@@ -31,6 +44,7 @@ class MoneyPanel(BaseModel):
     rows: list[MoneyRow]
     next_settlement: NextSettlement | None
     needs_opening: bool
+    control: ControlPanel | None = None
 
 
 class WeekDay(BaseModel):

@@ -471,7 +471,7 @@ def cash_projection(db: Session, organization_id: str, days: int = 90) -> dict:
       registrada; nunca se mezclan con lo disponible ni adelantan la alerta.
     """
     from app.core.company_date import organization_today
-    from app.models.financial_account import AVAILABLE_ACCOUNT_TYPES, FinancialAccount
+    from app.models.financial_account import FinancialAccount, available_condition
     from app.models.payable import Payable
     from app.models.receivable import Receivable
 
@@ -486,7 +486,7 @@ def cash_projection(db: Session, organization_id: str, days: int = 90) -> dict:
             FinancialAccount.organization_id == organization_id,
             FinancialAccount.deleted_at.is_(None),
             FinancialAccount.active.is_(True),
-            FinancialAccount.type.in_(AVAILABLE_ACCOUNT_TYPES),
+            available_condition(),
         )
         .scalar()
         or 0
@@ -849,6 +849,7 @@ def cash_series(db: Session, organization_id: str, days: int = 90, business_unit
         AVAILABLE_ACCOUNT_TYPES,
         IN_TRANSIT_ACCOUNT_TYPES,
         FinancialAccount,
+        is_control,
     )
     from app.models.transaction import INFLOW_TYPES, OPENING_ADJUSTMENT_SOURCE, FinancialTransaction
 
@@ -864,6 +865,8 @@ def cash_series(db: Session, organization_id: str, days: int = 90, business_unit
     if business_unit_id:
         accounts_query = accounts_query.filter(FinancialAccount.business_unit_id == business_unit_id)
     all_accounts = accounts_query.order_by(FinancialAccount.created_at).all()
+    # Las cuentas de control (L3-4) no son dinero gastable: fuera de la curva.
+    all_accounts = [account for account in all_accounts if not is_control(account)]
     accounts = [account for account in all_accounts if account.type in AVAILABLE_ACCOUNT_TYPES]
     processors = [account for account in all_accounts if account.type in IN_TRANSIT_ACCOUNT_TYPES]
     account_ids = [account.id for account in all_accounts]

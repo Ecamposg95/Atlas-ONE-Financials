@@ -12,10 +12,11 @@ from app.domains.reports.service import excluded_revenue_total
 from app.models.category import Category
 from app.models.expense import Expense
 from app.models.financial_account import (
-    AVAILABLE_ACCOUNT_TYPES,
     IN_TRANSIT_ACCOUNT_TYPES,
     LIABILITY_ACCOUNT_TYPES,
     FinancialAccount,
+    available_condition,
+    control_condition,
 )
 from app.models.organization import Organization
 from app.models.payable import Payable
@@ -61,12 +62,14 @@ def outstanding(
     return Decimal(total or 0) - Decimal(paid or 0)
 
 
-def _account_balances(db: Session, organization_id: str, types: tuple[str, ...], business_unit_id: str | None) -> Decimal:
+def _account_balances(db: Session, organization_id: str, types, business_unit_id: str | None) -> Decimal:
+    """Suma de saldos. `types` es una tupla de tipos o una condición SQL ya armada."""
+    condition = FinancialAccount.type.in_(types) if isinstance(types, tuple) else types
     query = db.query(func.coalesce(func.sum(FinancialAccount.current_balance), 0)).filter(
         FinancialAccount.organization_id == organization_id,
         FinancialAccount.deleted_at.is_(None),
         FinancialAccount.active.is_(True),
-        FinancialAccount.type.in_(types),
+        condition,
     )
     # Las cajas son de una unidad; de un contribuyente no (el dinero es uno).
     if business_unit_id:
@@ -79,9 +82,16 @@ def available_cash(db: Session, organization_id: str, business_unit_id: str | No
 
     Sumar el saldo de una tarjeta restaría deuda al efectivo y diría que tienes
     menos dinero del que tienes. Lo que trae un procesador de pagos tampoco
-    cuenta: es tuyo, pero no lo puedes gastar hasta que liquide al banco.
+    cuenta: es tuyo, pero no lo puedes gastar hasta que liquide al banco. Ni
+    una cuenta de control (L3-4): una cuenta puente por identificar sigue en
+    los libros, pero no es dinero que se pueda gastar.
     """
-    return _account_balances(db, organization_id, AVAILABLE_ACCOUNT_TYPES, business_unit_id)
+    return _account_balances(db, organization_id, available_condition(), business_unit_id)
+
+
+def control_total(db: Session, organization_id: str, business_unit_id: str | None = None) -> Decimal:
+    """Saldo de las cuentas de control: fuera del Disponible, se muestra aparte."""
+    return _account_balances(db, organization_id, control_condition(), business_unit_id)
 
 
 def in_transit_total(db: Session, organization_id: str, business_unit_id: str | None = None) -> Decimal:
@@ -278,6 +288,7 @@ def summary(
 
     cash = available_cash(db, organization_id, business_unit_id)
     in_transit = in_transit_total(db, organization_id, business_unit_id)
+    control = control_total(db, organization_id, business_unit_id)
     card_debt = _account_balances(db, organization_id, LIABILITY_ACCOUNT_TYPES, business_unit_id)
 
     monthly_revenue = account_type_balance(
@@ -385,6 +396,7 @@ def summary(
         "period": period.as_dict(),
         "cash": cash,
         "in_transit_total": in_transit,
+        "control_total": control,
         "card_debt": card_debt,
         "monthly_revenue": monthly_revenue,
         "monthly_expenses": monthly_expenses,
