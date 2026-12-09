@@ -12,6 +12,11 @@ registra en 5300. Reglas que protegen lo ya registrado:
   pero ya no se ofrece al capturar.
 - Las categorías que usan los módulos (comisiones de terminal, diferencias de
   caja) se buscan por nombre: no se renombran ni se desactivan.
+- Subcategorías de un nivel (L3-5): una hija tiene el mismo tipo que su padre,
+  un padre no tiene padre y una hija no tiene hijas. La hija hereda la cuenta
+  del padre si no se elige otra. Agrupar no toca pólizas: moverla de padre no
+  reescribe nada. Un padre con hijas activas no se desactiva, y una hija no se
+  reactiva con el padre desactivado.
 """
 
 from __future__ import annotations
@@ -131,6 +136,14 @@ def _assert_can_deactivate(db: Session, org_id: str, category: Category) -> None
         raise CategoryError(
             f"«{category.name}» la usa Atlas Financials para registros automáticos; no se puede desactivar."
         )
+    children = _active_children(db, org_id, category.id)
+    if children:
+        names = ", ".join(f"«{name}»" for name in children[:3])
+        more = f" y {len(children) - 3} más" if len(children) > 3 else ""
+        raise CategoryError(
+            f"Tiene subcategorías activas ({names}{more}). Desactívalas o muévelas a otra categoría antes de "
+            "desactivar ésta."
+        )
     rules = (
         db.query(RecurringRule.description)
         .filter(
@@ -155,15 +168,75 @@ def _assert_can_deactivate(db: Session, org_id: str, category: Category) -> None
         )
 
 
+def _active_children(db: Session, org_id: str, category_id: str) -> list[str]:
+    return [
+        name
+        for (name,) in db.query(Category.name)
+        .filter(
+            Category.organization_id == org_id,
+            Category.parent_id == category_id,
+            Category.active.is_(True),
+        )
+        .order_by(Category.name)
+    ]
+
+
+def _resolve_parent(db: Session, org_id: str, kind: str, parent_id: str, child: Category | None = None) -> Category:
+    """El padre válido de una subcategoría: de la empresa, mismo tipo, de primer nivel y activo."""
+    parent = db.query(Category).filter(Category.id == parent_id, Category.organization_id == org_id).first()
+    if parent is None:
+        raise CategoryError("La categoría padre no existe.")
+    if child is not None and parent.id == child.id:
+        raise CategoryError("Una categoría no puede ser subcategoría de sí misma.")
+    if parent.kind != kind:
+        raise CategoryError(
+            f"«{parent.name}» es de {KIND_NOUN[parent.kind]}s: una subcategoría va bajo una categoría de su mismo tipo."
+        )
+    if parent.parent_id is not None:
+        raise CategoryError(f"«{parent.name}» ya es subcategoría: las subcategorías son de un solo nivel.")
+    if not parent.active:
+        raise CategoryError(f"«{parent.name}» está desactivada: actívala antes de agregarle subcategorías.")
+    if child is not None:
+        has_children = (
+            db.query(Category.id)
+            .filter(Category.organization_id == org_id, Category.parent_id == child.id)
+            .first()
+            is not None
+        )
+        if has_children:
+            raise CategoryError(
+                f"«{child.name}» tiene subcategorías: no puede ser a su vez subcategoría. Las subcategorías son "
+                "de un solo nivel."
+            )
+    return parent
+
+
 def create_category(
-    db: Session, org_id: str, user_id: str, *, name: str, kind: str, account_code: str | None
+    db: Session,
+    org_id: str,
+    user_id: str,
+    *,
+    name: str,
+    kind: str,
+    account_code: str | None,
+    parent_id: str | None = None,
 ) -> Category:
     """Alta con bitácora. No hace commit."""
     name = clean_name(name)
     _assert_unique(db, org_id, kind, name)
+    parent = _resolve_parent(db, org_id, kind, parent_id) if parent_id else None
+    # La hija hereda la cuenta del padre salvo que se elija otra.
+    if parent is not None and not (account_code or "").strip():
+        account_code = parent.account_code
     code = _resolve_account_code(db, org_id, kind, account_code)
     category = Category(
-        organization_id=org_id, name=name, kind=kind, account_code=code, system=False, active=True
+        organization_id=org_id,
+        name=name,
+        kind=kind,
+        account_code=code,
+        system=False,
+        active=True,
+        parent_id=parent.id if parent else None,
     )
     db.add(category)
     db.flush()
@@ -172,8 +245,14 @@ def create_category(
 
 
 def update_category(db: Session, org_id: str, category: Category, user_id: str, changes: dict) -> Category:
-    """Renombrar, cambiar la cuenta (sólo sin operaciones) o (des)activar. No hace commit."""
+    """Renombrar, cambiar la cuenta (sólo sin operaciones), moverla de padre o (des)activar. No hace commit."""
     before = snapshot(category)
+    if "parent_id" in changes:
+        parent_id = changes["parent_id"] or None
+        if parent_id != category.parent_id:
+            if parent_id is not None:
+                _resolve_parent(db, org_id, category.kind, parent_id, child=category)
+            category.parent_id = parent_id
     if "name" in changes and changes["name"] is not None:
         name = clean_name(changes["name"])
         if name != category.name:
@@ -199,6 +278,12 @@ def update_category(db: Session, org_id: str, category: Category, user_id: str, 
     if "active" in changes and changes["active"] is not None and changes["active"] != category.active:
         if not changes["active"]:
             _assert_can_deactivate(db, org_id, category)
+        elif category.parent_id is not None:
+            parent = db.get(Category, category.parent_id)
+            if parent is not None and not parent.active:
+                raise CategoryError(
+                    f"Su categoría «{parent.name}» está desactivada: actívala primero o mueve esta subcategoría."
+                )
         category.active = bool(changes["active"])
     record_change(db, org_id, category, "UPDATE", user_id, before=before, after=snapshot(category))
     return category

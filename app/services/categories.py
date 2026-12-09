@@ -76,3 +76,18 @@ def ensure_system_category(db: Session, organization_id: str, name: str, kind: s
         # Si alguien la desactivó, el módulo la necesita de vuelta.
         category.active = True
     return category
+
+
+def category_family_ids(db: Session, organization_id: str, category_id: str) -> list[str]:
+    """La categoría y sus subcategorías (un nivel), de la misma empresa.
+
+    Filtrar por un padre incluye a sus hijas (L3-5). Si el id no es de la
+    empresa, sólo se devuelve él mismo: el filtro no encuentra nada, como antes.
+    """
+    children = [
+        child_id
+        for (child_id,) in db.query(Category.id).filter(
+            Category.organization_id == organization_id, Category.parent_id == category_id
+        )
+    ]
+    return [category_id, *children]

@@ -14,6 +14,7 @@ import { Modal } from '@/components/ui/Modal'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Table } from '@/components/ui/Table'
 import { TaxSelect } from '@/components/ui/TaxSelect'
+import { categoryOptions } from '@/lib/categories'
 import { formatMoney } from '@/lib/format'
 import { useAccounts, useCategories, useContacts } from '@/lib/hooks'
 import { useAuthStore } from '@/stores/authStore'
@@ -311,7 +312,7 @@ export function RecurringPanel() {
               label="Categoría"
               required
               placeholder="Elige una"
-              options={(categories ?? []).map((c) => ({ value: c.id, label: c.name }))}
+              options={categoryOptions(categories)}
               value={form.category_id}
               onChange={(event) => setForm({ ...form, category_id: event.target.value })}
             />

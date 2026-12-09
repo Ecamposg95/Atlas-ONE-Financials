@@ -10,6 +10,7 @@ import { api, errorMessage } from '@/api/client'
 import { Button } from '@/components/ui/Button'
 import { SelectInput, TextInput } from '@/components/ui/Field'
 import { Modal } from '@/components/ui/Modal'
+import { categoryOptions } from '@/lib/categories'
 import { formatDate, formatMoney } from '@/lib/format'
 import { TAX_OPTIONS } from '@/lib/taxes'
 
@@ -175,7 +176,7 @@ export function BulkCorrectionModal({
           <div className="grid gap-3 sm:grid-cols-2">
             <SelectInput
               label="Categoría"
-              options={[{ value: KEEP, label: 'No cambiar' }, ...categories.map((c) => ({ value: c.id, label: c.name }))]}
+              options={[{ value: KEEP, label: 'No cambiar' }, ...categoryOptions(categories)]}
               value={form.category_id}
               onChange={(event) => {
                 setForm({ ...form, category_id: event.target.value })

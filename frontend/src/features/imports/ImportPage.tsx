@@ -16,6 +16,7 @@ import { PageHeader } from '@/components/ui/PageHeader'
 import { TableFooter } from '@/components/ui/Pagination'
 import { Segmented } from '@/components/ui/Segmented'
 import { Card, Table } from '@/components/ui/Table'
+import { categoryOptions } from '@/lib/categories'
 import { formatDate, formatMoney } from '@/lib/format'
 import { useAccounts, useCategories, useDimensions } from '@/lib/hooks'
 import type { ImportBatch, ImportBatchDetail, ImportKind, ImportKindInfo, ImportRow, ImportRowStatus, Page } from '@/types/api'
@@ -681,11 +682,11 @@ function MappingPanel({
   function defaultOptions(key: string) {
     switch (key) {
       case 'category_id':
-        return toOptions(batch.kind === 'INCOMES' ? incomeCategories : expenseCategories)
+        return categoryOptions(batch.kind === 'INCOMES' ? incomeCategories : expenseCategories)
       case 'income_category_id':
-        return toOptions(incomeCategories)
+        return categoryOptions(incomeCategories)
       case 'expense_category_id':
-        return toOptions(expenseCategories)
+        return categoryOptions(expenseCategories)
       case 'financial_account_id':
         return toOptions(activeAccounts.filter((account) => !isCash || account.type === 'CASH'))
       case 'to_account_id':

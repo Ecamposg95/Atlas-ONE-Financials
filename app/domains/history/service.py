@@ -63,6 +63,7 @@ FIELD_META: dict[str, tuple[str, str, type | None]] = {
     "status": ("Estado", "status", None),
     "active": ("Activa", "bool", None),
     "category_id": ("Categoría", "ref", Category),
+    "parent_id": ("Categoría padre", "ref", Category),
     "financial_account_id": ("Cuenta", "ref", FinancialAccount),
     "payment_account_id": ("Cuenta del pago", "ref", FinancialAccount),
     "settlement_account_id": ("Banco donde liquida", "ref", FinancialAccount),
