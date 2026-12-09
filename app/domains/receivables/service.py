@@ -13,6 +13,7 @@ from app.models.category import Category
 from app.models.contact import Customer
 from app.models.receivable import Receivable
 from app.domains.income.service import resolve_tax, validate_project
+from app.domains.fiscal_mx.documentos import rearmar_tras_correccion
 from app.models.fiscal_document import FD_CANCELADO, FD_CON_UUID, ORIGEN_CXC, FiscalDocument
 from app.services.accounting.engine import _quantize
 from app.services.taxes import ALLOWED_RATES, proportional_tax, resolve_treatment, split_total
@@ -405,6 +406,10 @@ def apply_receivable_update(
         for field, value in fiscal.items():
             setattr(receivable, field, value)
     record_change(db, org_id, receivable, "UPDATE", user_id, before=before, after=snapshot(receivable), reason=reason)
+    if clean or fiscal_changes:
+        # El borrador de CFDI toma los datos corregidos (monto, IVA, cliente, fecha).
+        db.flush()
+        rearmar_tras_correccion(db, org_id, ORIGEN_CXC, receivable.id)
     return receivable
 
 

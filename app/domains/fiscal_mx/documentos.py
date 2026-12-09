@@ -40,7 +40,7 @@ from app.models.organization import Organization
 from app.models.receivable import Receivable
 from app.services.cfdi import datos_fiscales as df
 from app.services.cfdi import validacion as val
-from app.services.cfdi.armado import ErrorArmado, Operacion, Renglon, armar
+from app.services.cfdi.armado import EXENTO, NO_OBJETO, TASA_CERO, ErrorArmado, Operacion, Renglon, armar
 from app.services.cfdi.comprobante import (
     RETENCION,
     TRASLADO,
@@ -346,6 +346,66 @@ def rearmar(db: Session, org_id: str, documento_id: str, opciones: OpcionesArmad
         doc.folio = _siguiente_folio(db, org_id, doc.emisor_clave, doc.serie)
     db.commit()
     db.refresh(doc)
+    return doc
+
+
+def _tratamiento_del_borrador(doc: FiscalDocument) -> str | None:
+    """El tratamiento de IVA con que se armó un borrador de un solo concepto.
+
+    Con tasa 16 % u 8 % es gravado (None lo resuelve igual). Con tasa 0 lo
+    dice el concepto: sin objeto de impuesto, exento o tasa cero."""
+    concepto = doc.conceptos[0]
+    if concepto.objeto_imp == "01":
+        return NO_OBJETO
+    traslados = [i for i in concepto.impuestos if i.tipo == IMPUESTO_TRASLADO]
+    if traslados and traslados[0].tipo_factor == "Exento":
+        return EXENTO
+    if traslados and traslados[0].tasa_o_cuota is not None and Decimal(traslados[0].tasa_o_cuota) == 0:
+        return TASA_CERO
+    return None
+
+
+def rearmar_tras_correccion(db: Session, org_id: str, origen_tipo: str, origen_id: str) -> FiscalDocument | None:
+    """Pone al día el borrador de la operación recién corregida. No hace commit.
+
+    Sólo un borrador de un concepto se rearma solo: con renglones capturados a
+    mano no sabemos cómo repartir el monto nuevo, y la validación previa no lo
+    deja timbrar mientras no cuadre con la operación. Si el borrador ya no se
+    puede armar (por ejemplo, el cliente nuevo no tiene RFC), se queda como
+    estaba y la validación dice por qué; la corrección no se detiene.
+    Un borrador listo para timbrar vuelve a borrador: hay que validarlo de nuevo.
+    """
+    doc = (
+        db.query(FiscalDocument)
+        .filter(
+            FiscalDocument.organization_id == org_id,
+            FiscalDocument.origen_tipo == origen_tipo,
+            FiscalDocument.origen_id == origen_id,
+            FiscalDocument.estado.in_(FD_EDITABLES),
+        )
+        .first()
+    )
+    if doc is None or len(doc.conceptos) != 1:
+        return None
+    concepto = doc.conceptos[0]
+    operacion = _operacion(db, org_id, origen_tipo, origen_id)
+    opciones = OpcionesArmado(
+        serie=doc.serie,
+        # Con IVA 16 % u 8 % el tratamiento sale de la tasa nueva; con tasa 0, del borrador.
+        tratamiento_iva=None if Decimal(operacion.tax_rate) else _tratamiento_del_borrador(doc),
+        clave_prod_serv=concepto.clave_prod_serv,
+        clave_unidad=concepto.clave_unidad,
+    )
+    emisor_antes = doc.emisor_clave
+    try:
+        with db.begin_nested():
+            _llenar(db, org_id, doc, operacion, opciones)
+            if doc.emisor_clave != emisor_antes:
+                doc.folio = _siguiente_folio(db, org_id, doc.emisor_clave, doc.serie)
+            doc.estado = FD_BORRADOR
+    except DocumentoError:
+        db.refresh(doc)
+        return None
     return doc
 
 
