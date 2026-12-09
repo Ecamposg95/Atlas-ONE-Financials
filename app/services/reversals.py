@@ -602,3 +602,25 @@ def settlement_rows(db: Session, organization_id: str, movements: list[Financial
             }
         )
     return items
+
+
+class OperationView:
+    """Lo que la vista previa de una corrección lee de la operación.
+
+    La vista previa (`income.corrections.preview_correction`) resume la
+    operación con su cuenta de dinero; una cuenta por cobrar o una póliza no
+    tienen una. Delega todo lo demás a la operación, ya corregida al leerse.
+    """
+
+    def __init__(self, operation=None, **values):
+        self._operation = operation
+        self._values = values
+
+    def __getattr__(self, name):
+        values = self.__dict__.get("_values", {})
+        if name in values:
+            return values[name]
+        operation = self.__dict__.get("_operation")
+        if name == "financial_account_id" and not hasattr(type(operation), name):
+            return None
+        return getattr(operation, name)

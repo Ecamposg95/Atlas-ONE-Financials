@@ -9,9 +9,11 @@ from app.domains.receivables.schemas import (
     CollectionCreate,
     DebtCancel,
     ReceivableCreate,
-    ReceivableFiscalUpdate,
     ReceivableRead,
+    ReceivableUpdate,
 )
+from app.domains.income.corrections import PREVIEW_REASON, preview_correction
+from app.domains.income.schemas import CorrectionPreview
 from app.domains.payables.schemas import PaymentReverse, SettlementRead
 from app.models.organization import WRITE_ROLES
 from app.models.receivable import Receivable
@@ -19,6 +21,7 @@ from app.models.user import User
 from app.schemas.common import apply_sort, paginate
 from app.services.due_soon import due_soon_end, organization_due_soon_days
 from app.security.deps import get_current_org_id, get_current_user, require_role
+from app.services.reversals import OperationView
 
 router = APIRouter(prefix="/receivables", tags=["receivables"])
 
@@ -115,18 +118,52 @@ def get_receivable(
 
 
 @router.patch("/{receivable_id}", response_model=ReceivableRead)
-def update_receivable_fiscal(
+def update_receivable(
     receivable_id: str,
-    payload: ReceivableFiscalUpdate,
+    payload: ReceivableUpdate,
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
     user: User = Depends(get_current_user),
     _membership=Depends(require_role(WRITE_ROLES)),
 ):
-    """Sólo los datos para el CFDI; monto, fechas y cliente se corrigen cancelando."""
+    """Datos para el CFDI y, desde G6a, la corrección de la cuenta: fecha,
+    monto e IVA con reverso del devengo en su fecha original (piden motivo);
+    cliente, concepto, vencimiento y notas sólo cambian el dato."""
     receivable = _get_receivable(db, org_id, receivable_id)
     changes = payload.model_dump(exclude_unset=True)
-    return ReceivableRead.model_validate(service.update_receivable_fiscal(db, org_id, receivable, changes, user.id))
+    reason = changes.pop("reason", None)
+    if not any(field in changes for field in service.REPOST_FIELDS + service.PLAIN_FIELDS):
+        # Sólo CFDI: el camino de siempre, editable en cualquier estado.
+        return ReceivableRead.model_validate(service.update_receivable_fiscal(db, org_id, receivable, changes, user.id))
+    try:
+        receivable = service.update_receivable(db, org_id, receivable_id, changes, user.id, reason)
+    except LookupError as error:
+        db.rollback()
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    return ReceivableRead.model_validate(receivable)
+
+
+@router.post("/{receivable_id}/correction-preview", response_model=CorrectionPreview)
+def preview_receivable_correction(
+    receivable_id: str,
+    payload: ReceivableUpdate,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _membership=Depends(require_role(WRITE_ROLES)),
+):
+    """G6a: las pólizas que registraría la corrección. Aplica y deshace: nada se guarda."""
+    receivable = _get_receivable(db, org_id, receivable_id)
+    changes = payload.model_dump(exclude_unset=True)
+    reason = (changes.pop("reason", None) or "").strip() or PREVIEW_REASON
+    view = OperationView(receivable)
+    result = preview_correction(
+        db,
+        org_id,
+        view,
+        lambda: service.apply_receivable_update(db, org_id, receivable_id, changes, user.id, reason),
+    )
+    return CorrectionPreview(**result)
 
 
 @router.post("/{receivable_id}/collect", response_model=ReceivableRead)
