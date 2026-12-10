@@ -56,8 +56,12 @@ def sales_by_unit_and_method(
     business_unit_id: str | None = None,
     fiscal_entity_id: str | None = None,
     exclude_project_ids: list[str] | None = None,
+    exclude_flagged_incomes: bool = False,
 ) -> dict:
-    """Ingresos cobrados del rango (por fecha del ingreso) por unidad y forma de cobro."""
+    """Ingresos cobrados del rango (por fecha del ingreso) por unidad y forma de cobro.
+
+    `exclude_flagged_incomes` deja fuera los ingresos marcados «Excluido de
+    ventas» (L4-12), igual que los proyectos excluidos."""
     # La forma de cobro del movimiento vigente: una corrección reemite el cobro
     # con la misma forma, así que se toma el más reciente.
     method = (
@@ -85,6 +89,8 @@ def sales_by_unit_and_method(
         query = query.filter(Income.fiscal_entity_id == fiscal_entity_id)
     if exclude_project_ids:
         query = query.filter((Income.project_id.is_(None)) | (Income.project_id.notin_(exclude_project_ids)))
+    if exclude_flagged_incomes:
+        query = query.filter(Income.exclude_from_revenue.is_(False))
 
     zero = Decimal("0.00")
     by_unit: dict[str | None, dict[str, Decimal]] = {}

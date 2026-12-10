@@ -193,3 +193,17 @@ def test_solo_roles_contables_y_empresa_propia(client):
 
     other, _, _ = _setup(client, email="otra@example.com")
     assert _exclude(client, other, puntual).status_code == 404
+
+
+def test_ventas_por_forma_de_cobro_respeta_la_exclusion(client):
+    headers, account, ventas = _setup(client)
+    _income(client, headers, account, ventas, "1000")
+    puntual = _income(client, headers, account, ventas, "5000")
+    assert _exclude(client, headers, puntual).status_code == 200
+
+    query = f"start={TODAY.isoformat()}&end={TODAY.isoformat()}"
+    report = client.get(f"/api/reports/sales-by-method?{query}", headers=headers).json()
+    assert Decimal(report["totals"]["total"]) == Decimal("1000")
+
+    everything = client.get(f"/api/reports/sales-by-method?{query}&include_excluded=true", headers=headers).json()
+    assert Decimal(everything["totals"]["total"]) == Decimal("6000")

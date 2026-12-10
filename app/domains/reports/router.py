@@ -215,7 +215,9 @@ def _export_table(
     if report == "sales-by-method":
         from app.domains.reports.sales_by_method import sales_by_unit_and_method
 
-        data = sales_by_unit_and_method(db, org_id, start, end, exclude_project_ids=excluded, **dims)
+        data = sales_by_unit_and_method(
+            db, org_id, start, end, exclude_project_ids=excluded, exclude_flagged_incomes=flagged_incomes, **dims
+        )
         keys = [column["key"] for column in data["columns"]]
         headers = ["Unidad", *[column["label"] for column in data["columns"]], "Total"]
         from decimal import Decimal
@@ -319,6 +321,7 @@ def sales_by_method(
     end: date_type | None = Query(default=None),
     dims: dict = Depends(dimension_params),
     excluded: list[str] = Depends(project_exclusion),
+    flagged_incomes: bool = Depends(income_exclusion),
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
 ):
@@ -327,7 +330,13 @@ def sales_by_method(
 
     default_start, default_end = _default_month_range(db, org_id)
     return sales_by_unit_and_method(
-        db, org_id, start or default_start, end or default_end, exclude_project_ids=excluded, **dims
+        db,
+        org_id,
+        start or default_start,
+        end or default_end,
+        exclude_project_ids=excluded,
+        exclude_flagged_incomes=flagged_incomes,
+        **dims,
     )
 
 
