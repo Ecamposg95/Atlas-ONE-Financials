@@ -953,6 +953,8 @@ export interface Membership {
   role: string
   /** Facultad efectiva de autorizar (el dueño siempre la tiene). */
   can_authorize: boolean
+  /** Facultad efectiva de reabrir periodos (punto 8 de La Fe). */
+  can_reopen_periods: boolean
 }
 
 export interface MeResponse {

@@ -19,7 +19,12 @@ interface Member {
   role: string
   is_you: boolean
   can_authorize: boolean
+  /** Punto 8 de La Fe: reabre meses y ejercicios cerrados. */
+  can_reopen_periods: boolean
 }
+
+/** Roles que pueden llevar la marca de reabrir periodos. */
+const REOPEN_ROLES = new Set(['OWNER', 'ADMIN', 'ACCOUNTANT'])
 
 /** Nombres y descripciones de los roles: los mismos que en Mis empresas. */
 const ROLES = ASSIGNABLE_ROLES.map((value) => ({ value, ...ROLE_INFO[value] }))
@@ -79,6 +84,18 @@ export function TeamCard() {
     onError: (err) => toast(errorMessage(err), 'neg'),
   })
 
+  const setReopen = useMutation({
+    mutationFn: async ({ id, can_reopen_periods }: { id: string; can_reopen_periods: boolean }) => {
+      await api.patch(`/organizations/current/members/${id}`, { can_reopen_periods })
+    },
+    onSuccess: () => {
+      invalidate()
+      void queryClient.invalidateQueries({ queryKey: ['periods', 'reopeners'] })
+      void queryClient.invalidateQueries({ queryKey: ['me'] })
+    },
+    onError: (err) => toast(errorMessage(err), 'neg'),
+  })
+
   const remove = useMutation({
     mutationFn: async (id: string) => {
       await api.delete(`/organizations/current/members/${id}`)
@@ -88,6 +105,31 @@ export function TeamCard() {
   })
 
   const members = data ?? []
+  const me = members.find((member) => member.is_you)
+  // La marca de reabrir la da el dueño o quien ya la tiene (y puede editar el equipo).
+  const canGrantReopen = canAdmin && !!me && (me.role === 'OWNER' || me.can_reopen_periods)
+  const anyReopener = members.some((member) => member.can_reopen_periods && REOPEN_ROLES.has(member.role))
+
+  function reopenToggle(member: Member) {
+    if (!REOPEN_ROLES.has(member.role)) return null
+    if (!canGrantReopen) {
+      return member.can_reopen_periods ? <span className="text-xs text-muted">Reabre periodos</span> : null
+    }
+    return (
+      <label className="flex items-center gap-1.5 text-xs text-muted">
+        <input
+          type="checkbox"
+          className="accent-accent"
+          checked={member.can_reopen_periods}
+          disabled={setReopen.isPending}
+          onChange={(event) =>
+            setReopen.mutate({ id: member.id, can_reopen_periods: event.target.checked })
+          }
+        />
+        Reabre periodos
+      </label>
+    )
+  }
 
   return (
     <Card className="mt-6 max-w-lg">
@@ -95,6 +137,10 @@ export function TeamCard() {
       <p className="mt-1 text-sm text-muted">
         Quién entra a tu empresa y qué puede hacer. Tú decides el permiso de cada quien. "Autoriza"
         marca a quien aprueba lo que alcanza el umbral de Autorizaciones; el dueño siempre.
+        "Reabre periodos" marca a quien puede reabrir un mes o ejercicio cerrado;{' '}
+        {anyReopener
+          ? 'solo ellos lo hacen.'
+          : 'mientras no marques a nadie, lo hace el dueño, un administrador o el contador.'}
       </p>
 
       <div className="mt-4 divide-y divide-border">
@@ -113,12 +159,14 @@ export function TeamCard() {
                   {roleLabel('OWNER')}
                 </span>
                 <span className="text-xs text-muted">Autoriza siempre</span>
+                {reopenToggle(member)}
               </div>
             ) : !canAdmin ? (
               // Cambiar roles o quitar gente es del dueño o un administrador.
               <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-medium text-muted">
                 {roleLabel(member.role)}
                 {member.can_authorize ? ' · autoriza' : ''}
+                {member.can_reopen_periods && REOPEN_ROLES.has(member.role) ? ' · reabre periodos' : ''}
               </span>
             ) : (
               <div className="flex items-center gap-2">
@@ -134,6 +182,7 @@ export function TeamCard() {
                   />
                   Autoriza
                 </label>
+                {reopenToggle(member)}
                 <select
                   value={member.role}
                   onChange={(event) =>
