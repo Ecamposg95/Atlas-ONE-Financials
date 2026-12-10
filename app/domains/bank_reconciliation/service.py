@@ -754,6 +754,7 @@ def settlement_preview(db: Session, statement: BankStatement, line_id: str, proc
         "reference": line.reference,
         "net_amount": net,
         "fee_rate": processor.fee_rate,
+        "fee_tax_rate": processor.fee_tax_rate or Decimal("0"),
         "suggested_fee": fee,
         "gross_amount": gross,
         "available": available,
@@ -770,6 +771,7 @@ def settlement_from_line(
     reference: str | None,
     notes: str | None,
     user_id: str,
+    fee_tax_rate: Decimal | None = None,
 ) -> BankStatementLine:
     """El depósito es la liquidación neta de un procesador: registra la
     liquidación (bruto = neto + comisión confirmada por la persona) y liga al
@@ -790,6 +792,7 @@ def settlement_from_line(
         reference=reference if reference is not None else line.reference,
         notes=notes,
         user_id=user_id,
+        fee_tax_rate=fee_tax_rate,
     )
     incoming = _created_movement(db, statement.organization_id, settlement.transfer_group_id, bank.id)
     match_line(db, statement, line.id, [incoming.id], user_id)

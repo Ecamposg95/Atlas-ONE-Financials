@@ -25,6 +25,7 @@ import type {
   Page,
 } from '@/types/api'
 import { confirmDialog } from '@/stores/dialogStore'
+import { FEE_TAX_OPTIONS, feeBreakdown, feeTaxOption } from '@/features/accounts/SettlementsModal'
 
 const RECONCILABLE = ['BANK', 'PROCESSOR', 'OTHER']
 
@@ -1142,10 +1143,16 @@ function SettlementModal({
   processors: FinancialAccount[]
   busy: boolean
   onClose: () => void
-  onConfirm: (body: { processor_account_id: string; fee_amount: string; reference?: string }) => void
+  onConfirm: (body: {
+    processor_account_id: string
+    fee_amount: string
+    reference?: string
+    fee_tax_rate?: string
+  }) => void
 }) {
   const [processorId, setProcessorId] = useState(processors.length === 1 ? processors[0].id : '')
   const [fee, setFee] = useState<string | null>(null)
+  const [feeTax, setFeeTax] = useState<string | null>(null)
   const { data: preview, isLoading, error } = useQuery({
     queryKey: ['bank-statements', 'settlement-preview', statementId, line.id, processorId],
     enabled: Boolean(processorId),
@@ -1158,6 +1165,7 @@ function SettlementModal({
       ).data,
   })
   const feeValue = fee ?? preview?.suggested_fee ?? '0'
+  const feeTaxValue = feeTax ?? feeTaxOption(preview?.fee_tax_rate)
   const feeNumber = Number(feeValue)
   const validFee = feeValue.trim() !== '' && Number.isFinite(feeNumber) && feeNumber >= 0
   const net = Number(line.amount)
@@ -1183,6 +1191,7 @@ function SettlementModal({
           onChange={(e) => {
             setProcessorId(e.target.value)
             setFee(null)
+            setFeeTax(null)
           }}
         />
         {preview ? (
@@ -1196,6 +1205,15 @@ function SettlementModal({
                 ? `Sugerida con la comisión del procesador (${(Number(preview.fee_rate) * 100).toFixed(2)} % sobre el bruto). Corrígela con el reporte del procesador.`
                 : 'El procesador no tiene comisión configurada: captúrala del reporte.'
             }
+          />
+        ) : null}
+        {preview ? (
+          <SelectInput
+            label="IVA de la comisión"
+            options={FEE_TAX_OPTIONS}
+            value={feeTaxValue}
+            onChange={(e) => setFeeTax(e.target.value)}
+            hint="Según el comprobante fiscal de la comisión."
           />
         ) : null}
       </div>
@@ -1212,6 +1230,13 @@ function SettlementModal({
           </PreviewRow>
           <PreviewRow label="Comisión (gasto)">
             <span className="figures">{formatMoney(validFee ? feeNumber : 0)}</span>
+            {validFee && feeBreakdown(feeNumber, feeTaxValue).tax > 0 ? (
+              <>
+                {' '}
+                (base <span className="figures">{formatMoney(feeBreakdown(feeNumber, feeTaxValue).base)}</span> · IVA
+                acreditable <span className="figures">{formatMoney(feeBreakdown(feeNumber, feeTaxValue).tax)}</span>)
+              </>
+            ) : null}
           </PreviewRow>
           <PreviewRow label="Por liquidar en el procesador">
             <span className="figures">{formatMoney(preview.available)}</span>
@@ -1235,6 +1260,7 @@ function SettlementModal({
               processor_account_id: processorId,
               fee_amount: feeNumber.toFixed(2),
               reference: line.reference ?? undefined,
+              fee_tax_rate: feeTaxValue,
             })
           }
         >

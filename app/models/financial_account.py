@@ -59,6 +59,9 @@ class FinancialAccount(Base, UUIDPKMixin, TenantMixin, AuditMixin, SoftDeleteMix
     fee_rate = Column(Numeric(6, 4), nullable=True)
     settlement_days = Column(Integer, nullable=True)
     settlement_account_id = Column(String(36), ForeignKey("financial_accounts.id"), nullable=True)
+    # IVA de la comisión por omisión al liquidar (0, 0.08 o 0.16): según el
+    # comprobante del procesador. 0 = «sin desglose», todo a 5910 como antes.
+    fee_tax_rate = Column(Numeric(5, 4), nullable=False, default=0, server_default="0")
     # Apertura ajustable: si el saldo inicial ya se confirmó con un documento
     # (PROVISIONAL / CONFIRMED, null = nunca revisado) y de dónde sale la cifra
     # ("Estado de cuenta oct-2026", "Pendiente"). `opening_balance` sólo cambia

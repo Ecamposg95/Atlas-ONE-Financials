@@ -460,3 +460,31 @@ def test_filtro_traspasos_en_candidatos(client):
     assert {t["transaction_type"] for t in only} == {"TRANSFER_IN"}
     bad = client.get(f"{url}/lines/{line['id']}/candidates", headers=headers, params={"kind": "otros"})
     assert bad.status_code == 422
+
+
+def test_liquidacion_desde_el_renglon_con_iva_de_comision(client):
+    """NP3b: el depósito neto se liga igual; la comisión con IVA se desglosa."""
+    headers, _caja, banco, netpay, ventas = _setup(client)
+    _card_sale(client, headers, ventas, netpay, "1000")
+    before = _balances(client, headers)
+    detail = _upload(client, headers, banco, [f"{_day()},NETPAY LIQ,NP-0002,,884.00"])
+    url = f"/api/bank-statements/{detail['statement']['id']}"
+    line = _line(detail, "NETPAY LIQ")
+    preview = client.get(
+        f"{url}/lines/{line['id']}/settlement-preview",
+        headers=headers,
+        params={"processor_account_id": netpay["id"]},
+    ).json()
+    assert Decimal(preview["fee_tax_rate"]) == 0  # el procesador no trae desglose por omisión
+
+    response = client.post(
+        f"{url}/lines/{line['id']}/settlement",
+        headers=headers,
+        json={"processor_account_id": netpay["id"], "fee_amount": "116.00", "fee_tax_rate": "0.16"},
+    )
+    assert response.status_code == 200, response.text
+    assert _money(client, headers, netpay, banco) == ["0.00", "5884.00"]
+    after = _balances(client, headers)
+    assert after["5910"] - before.get("5910", Decimal("0")) == Decimal("100")
+    assert after["1190"] - before.get("1190", Decimal("0")) == Decimal("16")
+    _balanced(client, headers)

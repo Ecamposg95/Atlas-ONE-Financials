@@ -12,6 +12,7 @@ from app.domains.financial_accounts.schemas import (
     FinancialAccountRead,
     FinancialAccountUpdate,
     SettlementCreate,
+    SettlementFeeTaxUpdate,
     SettlementRead,
 )
 from app.domains.financial_accounts.service import create_financial_account, validate_settlement_account
@@ -29,7 +30,6 @@ from app.domains.opening.schemas import (
 from app.models.financial_account import AVAILABLE_ACCOUNT_TYPES, FinancialAccount
 from app.models.organization import ACCOUNTING_ROLES, ROLE_ADMIN, ROLE_OWNER, WRITE_ROLES
 from app.models.user import User
-from app.schemas.common import paginate
 from app.security.deps import get_current_org_id, get_current_user, require_role
 from app.services.change_log import record_change, snapshot
 from app.services.dimensions import validate_dimensions
@@ -140,6 +140,7 @@ def create_account(
         settlement_days=payload.settlement_days,
         settlement_account_id=payload.settlement_account_id,
         counts_as_available=payload.counts_as_available,
+        fee_tax_rate=payload.fee_tax_rate,
     )
     record_change(db, org_id, account, "CREATE", user.id)
     db.commit()
@@ -173,8 +174,10 @@ def update_account(
         validate_settlement_account(db, org_id, changes["settlement_account_id"])
     if account.type != "PROCESSOR":
         # Tasa, días y banco destino sólo tienen sentido en un procesador.
-        for field in ("fee_rate", "settlement_days", "settlement_account_id"):
+        for field in ("fee_rate", "settlement_days", "settlement_account_id", "fee_tax_rate"):
             changes.pop(field, None)
+    if "fee_tax_rate" in changes and changes["fee_tax_rate"] is None:
+        changes.pop("fee_tax_rate")
     if changes.get("counts_as_available") is None or account.type not in AVAILABLE_ACCOUNT_TYPES:
         # Sólo efectivo, bancos y otros pueden ser cuenta de control (L3-4).
         changes.pop("counts_as_available", None)
@@ -289,7 +292,18 @@ def list_settlements(
     org_id: str = Depends(get_current_org_id),
 ):
     processor = _processor_or_404(db, org_id, account_id)
-    return paginate(settlements.settlements_query(db, org_id, processor.id), limit, offset, SettlementRead)
+    query = settlements.settlements_query(db, org_id, processor.id)
+    return {
+        "items": [_settlement_read(db, row) for row in query.limit(limit).offset(offset).all()],
+        "total": query.count(),
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+def _settlement_read(db: Session, settlement) -> SettlementRead:
+    """La liquidación con el IVA de su comisión (NP3b)."""
+    return SettlementRead.model_validate(settlement).model_copy(update=settlements.fee_details(db, settlement))
 
 
 @router.post("/{account_id}/settlements", response_model=SettlementRead, status_code=201)
@@ -314,12 +328,13 @@ def create_settlement(
             reference=payload.reference,
             notes=payload.notes,
             user_id=user.id,
+            fee_tax_rate=payload.fee_tax_rate,
         )
     except settlements.SettlementConflictError as error:
         raise HTTPException(status_code=409, detail=str(error))
     db.commit()
     db.refresh(settlement)
-    return SettlementRead.model_validate(settlement)
+    return _settlement_read(db, settlement)
 
 
 @router.delete("/{account_id}/settlements/{settlement_id}", response_model=SettlementRead)
@@ -339,7 +354,29 @@ def cancel_settlement(
     settlement = settlements.cancel_settlement(db, org_id, settlement, user.id)
     db.commit()
     db.refresh(settlement)
-    return SettlementRead.model_validate(settlement)
+    return _settlement_read(db, settlement)
+
+
+@router.patch("/{account_id}/settlements/{settlement_id}/fee-tax", response_model=SettlementRead)
+def correct_settlement_fee_tax(
+    account_id: str,
+    settlement_id: str,
+    payload: SettlementFeeTaxUpdate,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _membership=Depends(require_role(ACCOUNTING_ROLES)),
+):
+    """NP3b: corrige el IVA de la comisión según su comprobante, sin mover dinero."""
+    processor = _processor_or_404(db, org_id, account_id)
+    try:
+        settlement = settlements.get_settlement(db, org_id, processor.id, settlement_id)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    settlements.correct_fee_tax(db, org_id, settlement, payload.fee_tax_rate, payload.reason, user.id)
+    db.commit()
+    db.refresh(settlement)
+    return _settlement_read(db, settlement)
 
 
 # --- Cierre del procesador al corte (L3-3) ---

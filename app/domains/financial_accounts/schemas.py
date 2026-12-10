@@ -3,11 +3,23 @@ from __future__ import annotations
 from datetime import date as date_type
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, computed_field
 
 from app.models.financial_account import AVAILABLE_ACCOUNT_TYPES, LIABILITY_ACCOUNT_TYPES
+from app.services.taxes import ALLOWED_RATES
+
+
+def _fee_tax_rate(value: Decimal) -> Decimal:
+    for allowed in ALLOWED_RATES:
+        if value == allowed:
+            return allowed
+    raise ValueError("El IVA de la comisión es 0 (sin desglose), 8 % o 16 %.")
+
+
+# NP3b · IVA de la comisión del procesador, según su comprobante fiscal.
+FeeTaxRate = Annotated[Decimal, AfterValidator(_fee_tax_rate)]
 
 FinancialAccountType = Literal["CASH", "BANK", "CREDIT_CARD", "PROCESSOR", "OTHER"]
 
@@ -26,6 +38,8 @@ class FinancialAccountCreate(BaseModel):
     fee_rate: Decimal | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
     settlement_days: int | None = Field(default=None, ge=0, le=365)
     settlement_account_id: str | None = None
+    # IVA de la comisión por omisión (0 = sin desglose, 0.08 o 0.16).
+    fee_tax_rate: FeeTaxRate | None = None
     # L3-4: false = cuenta de control, fuera del Disponible.
     counts_as_available: bool = True
 
@@ -39,6 +53,8 @@ class FinancialAccountUpdate(BaseModel):
     fee_rate: Decimal | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
     settlement_days: int | None = Field(default=None, ge=0, le=365)
     settlement_account_id: str | None = None
+    # IVA de la comisión por omisión (0 = sin desglose, 0.08 o 0.16).
+    fee_tax_rate: FeeTaxRate | None = None
     counts_as_available: bool | None = None
 
 
@@ -60,6 +76,7 @@ class FinancialAccountRead(BaseModel):
     fee_rate: Decimal | None = None
     settlement_days: int | None = None
     settlement_account_id: str | None = None
+    fee_tax_rate: Decimal = Decimal("0")
     # Apertura ajustable: PROVISIONAL / CONFIRMED (null = nunca revisada) y la fuente de la cifra.
     opening_status: str | None = None
     opening_note: str | None = None
@@ -98,6 +115,15 @@ class SettlementCreate(BaseModel):
     bank_account_id: str | None = None
     reference: str | None = Field(default=None, max_length=100)
     notes: str | None = Field(default=None, max_length=1000)
+    # IVA de la comisión según su comprobante; sin valor, el del procesador.
+    fee_tax_rate: FeeTaxRate | None = None
+
+
+class SettlementFeeTaxUpdate(BaseModel):
+    """Corrige el IVA de la comisión de una liquidación ya registrada."""
+
+    fee_tax_rate: FeeTaxRate
+    reason: str = Field(min_length=3, max_length=500)
 
 
 class SettlementRead(BaseModel):
@@ -118,3 +144,7 @@ class SettlementRead(BaseModel):
     created_by: str | None
     cancelled_at: datetime | None
     created_at: datetime
+    # De la comisión (el gasto): tasa de IVA, base en 5910 e IVA acreditable.
+    fee_tax_rate: Decimal = Decimal("0")
+    fee_subtotal: Decimal | None = None
+    fee_tax_amount: Decimal = Decimal("0")
