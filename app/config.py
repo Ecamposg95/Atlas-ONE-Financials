@@ -23,9 +23,12 @@ _DEV_DATABASE_URL = "sqlite:///./arca_dev.db"
 
 
 def _normalize_database_url(url: str) -> str:
-    # Railway entrega postgres://; SQLAlchemy requiere postgresql://
-    if url.startswith("postgres://"):
-        return url.replace("postgres://", "postgresql://", 1)
+    # postgres:// (alias heredado de Railway) y postgresql:// sin driver se fijan a
+    # psycopg2: desde SQLAlchemy 2.1 el driver por omisión de postgresql:// es
+    # psycopg (v3), que no está instalado. Una URL con driver explícito no se toca.
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg2://" + url[len(prefix):]
     return url
 
 
