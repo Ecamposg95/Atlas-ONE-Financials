@@ -1,5 +1,5 @@
-from sqlalchemy import Column, Date, DateTime, ForeignKey, Numeric, String
-from sqlalchemy.orm import column_property
+from sqlalchemy import Column, Date, DateTime, ForeignKey, Integer, Numeric, String
+from sqlalchemy.orm import column_property, relationship
 
 from app.database import Base
 from app.models.dimensions import BusinessUnitDimension, FiscalEntityDimension
@@ -43,6 +43,44 @@ class Expense(Base, UUIDPKMixin, TenantMixin, AuditMixin, BusinessUnitDimension,
     cancelled_by = Column(String(36), ForeignKey("users.id"), nullable=True)
     cancellation_reason = Column(String(500), nullable=True)
     created_by = Column(String(36), ForeignKey("users.id"), nullable=True)
+    # Punto 4 de La Fe: la factura (CFDI) recibida. El UUID no se repite entre
+    # gastos vivos de la empresa (índice parcial en PostgreSQL y validación en
+    # el servicio). El XML vive como adjunto del gasto.
+    cfdi_uuid = Column(String(36), nullable=True, index=True)
+    cfdi_issuer_rfc = Column(String(13), nullable=True)
+    cfdi_series = Column(String(25), nullable=True)
+    cfdi_folio = Column(String(40), nullable=True)
+    cfdi_date = Column(DateTime(timezone=False), nullable=True)
+    cfdi_total = Column(Numeric(14, 2), nullable=True)
+    # Renglones vivos del gasto, en orden. `selectin`: la lista los trae en una
+    # sola consulta adicional, sin N+1.
+    lines = relationship(
+        "ExpenseLine",
+        primaryjoin="Expense.id == foreign(ExpenseLine.expense_id)",
+        order_by="ExpenseLine.sort_order",
+        lazy="selectin",
+        viewonly=True,
+    )
+
+
+class ExpenseLine(Base, UUIDPKMixin, TenantMixin, AuditMixin):
+    """Punto 3 de La Fe: renglón de un gasto repartido entre categorías,
+    unidades o proyectos. Un gasto sin renglones funciona como siempre (una
+    categoría, una unidad). Con renglones, la suma de `amount` es el total del
+    gasto al centavo, y la base y el IVA de cada renglón son su parte del gasto
+    (comparten la tasa y el tratamiento del gasto)."""
+
+    __tablename__ = "expense_lines"
+
+    expense_id = Column(String(36), ForeignKey("expenses.id"), nullable=False, index=True)
+    description = Column(String(500), nullable=True)
+    amount = Column(Numeric(14, 2), nullable=False)  # total del renglón, con IVA
+    subtotal = Column(Numeric(14, 2), nullable=False, default=0)
+    tax_amount = Column(Numeric(14, 2), nullable=False, default=0)
+    category_id = Column(String(36), ForeignKey("categories.id"), nullable=False)
+    business_unit_id = Column(String(36), ForeignKey("business_units.id"), nullable=True, index=True)
+    project_id = Column(String(36), ForeignKey("projects.id"), nullable=True, index=True)
+    sort_order = Column(Integer, nullable=False, default=0)
 
 
 def _attachments_count():

@@ -12,7 +12,7 @@ from app.domains.contacts.groups import check_vendor_ids, vendors_in_group
 
 from app.models.category import Category
 from app.models.contact import Vendor
-from app.models.expense import Expense
+from app.models.expense import Expense, ExpenseLine
 from app.models.financial_account import FinancialAccount
 from app.models.user import User
 from app.services.listing import OperationFilters, name_map, operation_filters, parse_amount, payment_label
@@ -36,6 +36,12 @@ def expense_filters(
     return filters
 
 
+def _has_line(org_id: str, condition):
+    return exists().where(
+        ExpenseLine.expense_id == Expense.id, ExpenseLine.organization_id == org_id, condition
+    )
+
+
 def filter_expenses(db: Session, org_id: str, filters: OperationFilters, *, non_deductible: bool = False):
     """El único query de la lista de gastos: lo usan la página y la descarga.
 
@@ -57,6 +63,10 @@ def filter_expenses(db: Session, org_id: str, filters: OperationFilters, *, non_
             Expense.description.ilike(pattern),
             Expense.notes.ilike(pattern),
             Expense.reference.ilike(pattern),
+            # Punto 4: el UUID, el folio o el RFC de la factura.
+            Expense.cfdi_uuid.ilike(pattern),
+            Expense.cfdi_folio.ilike(pattern),
+            Expense.cfdi_issuer_rfc.ilike(pattern),
             exists().where(
                 Vendor.id == Expense.vendor_id,
                 Vendor.organization_id == org_id,
@@ -69,11 +79,20 @@ def filter_expenses(db: Session, org_id: str, filters: OperationFilters, *, non_
         query = query.filter(or_(*conditions))
     if filters.category_id:
         # El padre incluye a sus subcategorías (L3-5).
-        query = query.filter(Expense.category_id.in_(category_family_ids(db, org_id, filters.category_id)))
+        # Un gasto repartido aparece si alguno de sus renglones es de ella.
+        family = category_family_ids(db, org_id, filters.category_id)
+        query = query.filter(or_(Expense.category_id.in_(family), _has_line(org_id, ExpenseLine.category_id.in_(family))))
     if filters.project_id:
-        query = query.filter(Expense.project_id == filters.project_id)
+        query = query.filter(
+            or_(Expense.project_id == filters.project_id, _has_line(org_id, ExpenseLine.project_id == filters.project_id))
+        )
     if filters.business_unit_id:
-        query = query.filter(Expense.business_unit_id == filters.business_unit_id)
+        query = query.filter(
+            or_(
+                Expense.business_unit_id == filters.business_unit_id,
+                _has_line(org_id, ExpenseLine.business_unit_id == filters.business_unit_id),
+            )
+        )
     if filters.fiscal_entity_id:
         query = query.filter(Expense.fiscal_entity_id == filters.fiscal_entity_id)
     if filters.financial_account_id:
