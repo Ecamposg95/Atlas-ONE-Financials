@@ -1,6 +1,6 @@
 # LaFe — Ronda 3: plan de trabajo
 
-_Actualizado el 10-dic-2026 con la «Lista 4» de La Fe (ver Ola 4); el 8-dic con la «Lista 3» (ver Ola 3). Fuente original: «Lista 2: áreas de oportunidad» de La Fe (16 puntos, 3-dic-2026) con tres capturas (gasto pagado que quieren cambiar de fecha y monto, aviso de ingreso cobrado con fecha futura, modal Corregir sin fecha). Cotejado el 4-dic-2026 contra `main` (`b79998d`) por cinco revisiones de diseño en paralelo (correcciones, IVA y captura, apertura y reportes, importación y caja, conciliación y préstamos) más lo aprendido en las correcciones manuales en producción del 3-dic. Sigue a [`BACKLOG_RONDA2.md`](BACKLOG_RONDA2.md), cuyos lotes A–F están en producción._
+_Actualizado el 11-dic-2026 con las respuestas de Abraham (ola 4c); el 10-dic con la «Lista 4» de La Fe (ver Ola 4); el 8-dic con la «Lista 3» (ver Ola 3). Fuente original: «Lista 2: áreas de oportunidad» de La Fe (16 puntos, 3-dic-2026) con tres capturas (gasto pagado que quieren cambiar de fecha y monto, aviso de ingreso cobrado con fecha futura, modal Corregir sin fecha). Cotejado el 4-dic-2026 contra `main` (`b79998d`) por cinco revisiones de diseño en paralelo (correcciones, IVA y captura, apertura y reportes, importación y caja, conciliación y préstamos) más lo aprendido en las correcciones manuales en producción del 3-dic. Sigue a [`BACKLOG_RONDA2.md`](BACKLOG_RONDA2.md), cuyos lotes A–F están en producción._
 
 **Objetivo:** que La Fe corrija cualquier error sin cancelar y recapturar, cargue por archivo lo que hoy teclea, y que cada cifra tenga explicación, sin romper los invariantes de [`AGENTS.md`](../../AGENTS.md).
 
@@ -235,6 +235,30 @@ El 10-dic La Fe mandó doce pendientes «para el proveedor». Todos los pidió *
 - **L4-5.** No es aportación ni retiro: es regularizar la apertura. Una diferencia de caja que quedó en una cuenta de control, cuando Jessica determine que corresponde a la apertura, se lleva contra la cuenta de patrimonio que ella indique, con una póliza en un mes abierto, sin simular depósito ni retiro, sin tocar meses cerrados y en la bitácora. → «Regularizar contra patrimonio» en la cuenta.
 - **L4-9.** Un solo procesador (NetPay). Débito y crédito se identifican y reportan por separado por sucursal, desde la captura o el archivo de Toronja; el saldo de NetPay y la conciliación del depósito con su comisión no cambian; las liquidaciones no se separan por tarjeta. Los cobros por liga son otra forma de cobro, no una división de tarjeta. → forma de cobro en el ingreso y reporte «Ventas por unidad y forma de cobro».
 - **L4-12.** El proyecto sirve para lo recurrente («Depósitos de nómina»). Además, excluir un ingreso puntual de ventas e ingresos operativos, reversible, sin borrar el movimiento ni cambiar saldos o contabilidad, y sin afectar ventas reales ni cuentas por cobrar (JATCO). → marca «Excluido de ventas» en el ingreso.
+
+#### Respuestas de Abraham del 11-dic (NetPay y contabilidad) y ola 4c
+
+**NetPay.**
+- **Saldo previo al corte (L3-3): autorizado.** Los $1,006,555.93 de ago-oct ya están en las aperturas de Santander y Bancomer. Se cancelan contra 3901 y las ventas de ago-oct se quedan. Corte: 1-nov. Los $27,513.03 de noviembre los separa La Fe después; diciembre no se toca. Verificado en producción el 10-dic: la vista previa del cierre da exactamente $1,006,555.93 (saldo $1,151,675.86 menos $145,119.93 desde el corte) y el neto de noviembre $27,513.03; noviembre abierto, sin cierre previo.
+- **Apertura de NetPay:** $0.00 (provisional).
+- **Depósitos:** noviembre tiene 34 traspasos NetPay → banco por $283,774.23. En diciembre no hay traspasos ni liquidaciones desde NetPay. Falta cruzar el reporte de NetPay con los estados de cuenta de diciembre para no volver a cargar lo que ya esté en Atlas → se necesitan esos archivos (NP4 depende del cruce).
+- **Ventas con tarjeta:** al bruto desde Toronja en NetPay. Transferencias de clientes a la cuenta bancaria de su sucursal.
+- **IVA de la comisión:** editable por comisión según su comprobante (las seis de ago-oct ya tienen IVA 16 % separado) → **NP3b**.
+
+**Contabilidad.**
+- **Diferencias de efectivo por identificar:** surgió al cuadrar aperturas de cajas nov-dic (entraron $353,116, salieron $624,472). Ese efectivo no existe. **No regularizar todavía**: falta que Jessica diga cuenta de patrimonio y fecha; no asumir 3901.
+- **Préstamos:** separar capital, interés, IVA y seguro **sin suponer un tratamiento único** → lote **P** con tratamiento configurable por préstamo.
+- **Subcategorías:** se quedan con la cuenta del padre; subcuenta sólo si Jessica la pide. ✅ Resuelta.
+- **IVA de un mes declarado:** mostrar el cambio, dejar rastro, no sustituir el original y no cambiar en silencio → confirmación explícita al tocar impuestos de un mes anterior.
+- **Retenciones:** ver base, tasa y retención anterior y nueva antes de guardar; nunca recalcular en automático sin revisión.
+
+| Lote 4c | Qué | Estado |
+|---|---|---|
+| **NP3b** | Tratamiento de IVA de la comisión por liquidación (sin desglose / 16 % desglosado), default por procesador, corrección con reverso | En curso |
+| **P** | Préstamos con modos configurables (IVA del interés, seguro gasto o anticipado), folio, acreedor, cuota, tabla con `payment_day`, revertir pago, cancelar con espejo, cuotas próximas en Por pagar (solo lectura) | En curso |
+| **R4** | Corregir: comparación de impuestos antes/después, sin recálculo silencioso de retenciones, confirmación al tocar impuestos de un mes anterior | En curso |
+| **NP1 en producción** | Ejecutar «Cerrar al corte» de NetPay ($1,006,555.93 contra 3901, 1-nov) | Autorizado por Abraham; pendiente de ejecutar |
+| **NP4** | Liquidar contra depósito existente | Espera el cruce de diciembre |
 
 #### Decisiones por defecto de la 4a (se confirman con Abraham)
 
