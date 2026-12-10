@@ -200,27 +200,133 @@ def get_settlement(db: Session, organization_id: str, processor_id: str, settlem
 def cancel_settlement(
     db: Session, organization_id: str, settlement: ProcessorSettlement, user_id: str
 ) -> ProcessorSettlement:
-    """Deshace el traspaso y el gasto con pólizas espejo; la fila queda CANCELLED. No hace commit."""
+    """Deshace la liquidación con pólizas espejo; la fila queda CANCELLED. No hace commit.
+
+    Lo que la liquidación creó se revierte con fecha de hoy, salvo la que canceló
+    una venta duplicada (NP4): ésa se deshace en sus fechas originales, porque la
+    venta se reemite en su día (su mes debe estar abierto)."""
     if settlement.status == "CANCELLED":
         raise ValueError("Esta liquidación ya está cancelada.")
-    today = date_type.today()
-    reverse_transfer(
+    if settlement.link_kind == "DUPLICATE_INCOME":
+        return undo_settlement(
+            db, organization_id, settlement, user_id, when=None, on_original_date=True, reason="Liquidación cancelada"
+        )
+    return undo_settlement(
         db,
         organization_id,
-        settlement.transfer_group_id,
-        description=f"Reverso: liquidación {settlement.reference or settlement.date.isoformat()}",
-        date=today,
-        user_id=user_id,
+        settlement,
+        user_id,
+        when=date_type.today(),
+        on_original_date=False,
+        reason="Liquidación cancelada",
     )
+
+
+def _transfer_reversed(db: Session, organization_id: str, group_id: str) -> bool:
+    from app.models.transaction import FinancialTransaction
+
+    return (
+        db.query(FinancialTransaction.id)
+        .filter(
+            FinancialTransaction.organization_id == organization_id,
+            FinancialTransaction.source_type == "transfer_reversal",
+            FinancialTransaction.source_id == group_id,
+        )
+        .first()
+        is not None
+    )
+
+
+def undo_settlement(
+    db: Session,
+    organization_id: str,
+    settlement: ProcessorSettlement,
+    user_id: str | None,
+    *,
+    when: date_type | None,
+    on_original_date: bool,
+    reason: str,
+) -> ProcessorSettlement:
+    """Revierte sólo lo que la liquidación creó. No hace commit.
+
+    - Sin liga: su traspaso y su comisión.
+    - TRANSFER (NP4): sólo la comisión; el traspaso ya existía y se queda.
+    - DUPLICATE_INCOME (NP4): el traspaso que tomó el lugar de la venta, la
+      comisión, y la venta se reemite como estaba (en su fecha): el banco queda
+      igual y el procesador recupera el bruto. La venta cancelada no se toca.
+
+    `when` fecha los reversos (None = en la fecha de cada original). Lo que ya
+    se revirtió por otro lado no se revierte dos veces."""
+    if settlement.status == "CANCELLED":
+        raise ValueError("Esta liquidación ya está cancelada.")
+    description = f"Reverso: liquidación {settlement.reference or settlement.date.isoformat()}"
+    if settlement.link_kind != "TRANSFER" and not _transfer_reversed(db, organization_id, settlement.transfer_group_id):
+        reverse_transfer(
+            db,
+            organization_id,
+            settlement.transfer_group_id,
+            description=description,
+            date=when,
+            user_id=user_id,
+        )
     if settlement.expense_id:
         expense = db.get(Expense, settlement.expense_id)
-        if expense is not None and expense.organization_id == organization_id:
-            cancel_expense(db, expense, user_id, "Liquidación cancelada", commit=False, reversal_date=today)
+        if expense is not None and expense.organization_id == organization_id and expense.status != "CANCELLED":
+            cancel_expense(
+                db,
+                expense,
+                user_id,
+                reason,
+                commit=False,
+                reversal_date=when,
+                on_original_date=on_original_date,
+            )
+    if settlement.link_kind == "DUPLICATE_INCOME" and settlement.cancelled_income_id:
+        settlement.restored_income_id = _reissue_income(db, organization_id, settlement, user_id)
     settlement.status = "CANCELLED"
     settlement.cancelled_at = datetime.now(timezone.utc)
     settlement.cancelled_by = user_id
     db.flush()
     return settlement
+
+
+def _reissue_income(db: Session, organization_id: str, settlement: ProcessorSettlement, user_id: str | None) -> str:
+    """La venta que se había cancelado como depósito duplicado, otra vez viva:
+    un ingreso nuevo con los mismos datos, cobrado en la misma cuenta y fecha.
+    Nunca se "descancela" la original (invariante 17)."""
+    from app.domains.income.schemas import IncomeCreate
+    from app.domains.income.service import create_income
+    from app.models.income import Income
+    from app.models.transaction import FinancialTransaction
+
+    original = db.get(Income, settlement.cancelled_income_id)
+    movement = (
+        db.get(FinancialTransaction, settlement.linked_transaction_id) if settlement.linked_transaction_id else None
+    )
+    payload = IncomeCreate(
+        date=original.date,
+        customer_id=original.customer_id,
+        description=original.description,
+        amount=original.amount,
+        tax_rate=original.tax_rate,
+        tax_treatment=original.tax_treatment,
+        category_id=original.category_id,
+        project_id=original.project_id,
+        business_unit_id=original.business_unit_id,
+        fiscal_entity_id=original.fiscal_entity_id,
+        financial_account_id=original.financial_account_id or settlement.bank_account_id,
+        payment_method=movement.payment_method if movement is not None else None,
+        reference=movement.reference if movement is not None else None,
+        status="PAID",
+        notes=original.notes,
+        cfdi_use=original.cfdi_use,
+        cfdi_payment_form=original.cfdi_payment_form,
+        cfdi_payment_method=original.cfdi_payment_method,
+    )
+    restored = create_income(db, organization_id, payload, created_by=user_id, commit=False)
+    restored.exclude_from_revenue = original.exclude_from_revenue
+    restored.exclude_reason = original.exclude_reason
+    return restored.id
 
 
 def correct_fee_tax(

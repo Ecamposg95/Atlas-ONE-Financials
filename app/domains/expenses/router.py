@@ -1,6 +1,7 @@
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -290,4 +291,92 @@ def patch_expense(
             f"{approvals.money(new_amount)} · {expense.description}",
         )
     expense = service.update_expense(db, org_id, expense, changes, user.id, reason=reason)
+    return ExpenseRead.model_validate(expense)
+
+
+# --- Punto 4 de La Fe: la factura (CFDI) recibida dentro del gasto ---
+
+
+def _read_upload(file: UploadFile) -> bytes:
+    from app.services import attachments as storage
+
+    data = file.file.read(storage.MAX_FILE_BYTES + 1)
+    if len(data) > storage.MAX_FILE_BYTES:
+        raise HTTPException(status_code=400, detail="El XML pesa más de 10 MB.")
+    return data
+
+
+def _duplicate(error) -> JSONResponse:
+    return JSONResponse(status_code=409, content={"detail": str(error), "expense_id": error.expense_id})
+
+
+@router.post("/cfdi-proposal")
+def cfdi_proposal(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    _membership=Depends(require_role(WRITE_ROLES)),
+):
+    """Lee el XML de una factura recibida y propone el gasto. No guarda nada."""
+    from app.domains.expenses import cfdi
+
+    try:
+        return cfdi.proposal(db, org_id, _read_upload(file))
+    except cfdi.DuplicateCfdiError as error:
+        return _duplicate(error)
+
+
+class ExpenseCfdiRead(BaseModel):
+    expense: ExpenseRead
+    warnings: list[str]
+
+
+@router.post("/{expense_id}/cfdi", response_model=ExpenseCfdiRead)
+def attach_cfdi(
+    expense_id: str,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _membership=Depends(require_role(WRITE_ROLES)),
+):
+    """Liga la factura al gasto: guarda el XML como adjunto y sus datos (UUID,
+    RFC, serie, folio). Si el gasto no tiene proveedor, toma el del RFC."""
+    from app.domains.expenses import cfdi
+    from app.services import attachments as storage
+
+    expense = _get_expense(db, org_id, expense_id)
+    try:
+        expense, warnings = cfdi.attach(
+            db, org_id, expense, file.filename or "factura.xml", file.content_type, _read_upload(file), user.id
+        )
+    except cfdi.DuplicateCfdiError as error:
+        db.rollback()
+        return _duplicate(error)
+    except storage.AttachmentError as error:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    db.commit()
+    db.refresh(expense)
+    return ExpenseCfdiRead(expense=ExpenseRead.model_validate(expense), warnings=warnings)
+
+
+@router.delete("/{expense_id}/cfdi", response_model=ExpenseRead)
+def detach_cfdi(
+    expense_id: str,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _membership=Depends(require_role(WRITE_ROLES)),
+):
+    """Quita los datos de la factura del gasto (el XML queda en sus adjuntos)."""
+    from app.services.change_log import record_change, snapshot
+
+    expense = _get_expense(db, org_id, expense_id)
+    before = snapshot(expense)
+    for field in ("cfdi_uuid", "cfdi_issuer_rfc", "cfdi_series", "cfdi_folio", "cfdi_date", "cfdi_total"):
+        setattr(expense, field, None)
+    record_change(db, org_id, expense, "UPDATE", user.id, before=before, after=snapshot(expense))
+    db.commit()
+    db.refresh(expense)
     return ExpenseRead.model_validate(expense)

@@ -24,12 +24,32 @@ import { DimensionSelects, type DimensionValues } from '@/components/ui/Dimensio
 import { CfdiFields, EMPTY_CFDI, cfdiChanges, cfdiFrom } from '@/features/fiscal/CfdiOperationFields'
 import { ProvenanceLine } from '@/features/imports/ProvenanceLine'
 import { RevenueExclusion } from '@/features/operations/RevenueExclusion'
+import {
+  CfdiXmlButton,
+  ExpenseCfdiRows,
+  ExpenseLinesEditor,
+  ExpenseLinesView,
+  attachCfdi,
+  draftsFrom,
+  emptyLine,
+  linesPayload,
+  linesReady,
+  sameLines,
+  type LineDraft,
+} from '@/features/operations/ExpenseLines'
 import { categoryOptions } from '@/lib/categories'
 import { formatDate, formatMoney } from '@/lib/format'
 import { useDimensions } from '@/lib/hooks'
 import { TaxSelect } from '@/components/ui/TaxSelect'
 import { TREATMENT_LABELS, defaultTreatment } from '@/lib/taxes'
-import type { CfdiOperationFields, Contact, CorrectionPreview, CorrectionTaxes, TaxTreatment } from '@/types/api'
+import type {
+  CfdiOperationFields,
+  Contact,
+  CorrectionPreview,
+  CorrectionTaxes,
+  ExpenseLine,
+  TaxTreatment,
+} from '@/types/api'
 
 interface Operation extends CfdiOperationFields {
   id: string
@@ -52,6 +72,12 @@ interface Operation extends CfdiOperationFields {
   /** L4-12, sólo ingresos. */
   exclude_from_revenue?: boolean
   exclude_reason?: string | null
+  /** Puntos 3 y 4, sólo gastos: reparto en renglones y factura recibida. */
+  lines?: ExpenseLine[]
+  cfdi_uuid?: string | null
+  cfdi_issuer_rfc?: string | null
+  cfdi_series?: string | null
+  cfdi_folio?: string | null
 }
 
 type Tab = 'detail' | 'history'
@@ -109,6 +135,9 @@ export function OperationDetailModal({
     fiscal_entity_id: '',
   })
   const { units, entities } = useDimensions()
+  // Punto 3: el reparto que se edita; se compara contra el guardado.
+  const [lines, setLines] = useState<LineDraft[]>([])
+  const [xmlNotes, setXmlNotes] = useState<string[]>([])
   const [reason, setReason] = useState('')
   const [cfdi, setCfdi] = useState(EMPTY_CFDI)
   // La vista previa vale para el payload con el que se pidió; cualquier cambio la invalida.
@@ -127,6 +156,7 @@ export function OperationDetailModal({
     setReason('')
     setPreview(null)
     setTaxConfirmed(false)
+    setXmlNotes([])
   }, [operation?.id])
 
   useEffect(() => {
@@ -145,7 +175,21 @@ export function OperationDetailModal({
       fiscal_entity_id: operation.fiscal_entity_id ?? '',
     })
     setCfdi(cfdiFrom(operation))
+    setLines(draftsFrom(operation.lines))
   }, [operation])
+
+  /** Los renglones, si cambiaron (`[]` quita el reparto). Valida antes de mandar. */
+  function linesChange(): Record<string, unknown> {
+    if (!operation || customers) return {}
+    if (sameLines(lines, draftsFrom(operation.lines))) return {}
+    return { lines: linesPayload(lines) }
+  }
+
+  function assertLines() {
+    if (lines.length > 0 && !linesReady(form.amount, lines)) {
+      throw new Error('Los renglones deben ser al menos dos, cada uno con categoría, y sumar el total al centavo.')
+    }
+  }
 
   /** Lo que cambió de lo pagado o cobrado: el historial registra justo eso. */
   function correctionPayload(): Record<string, unknown> {
@@ -163,7 +207,7 @@ export function OperationDetailModal({
     if (form.category_id !== operation.category_id) payload.category_id = form.category_id
     if (form.notes !== (operation.notes ?? '')) payload.notes = form.notes || null
     if (customers && form.customer_id !== (operation.customer_id ?? '')) payload.customer_id = form.customer_id || null
-    Object.assign(payload, dimensionChanges())
+    Object.assign(payload, dimensionChanges(), linesChange())
     return payload
   }
 
@@ -184,6 +228,7 @@ export function OperationDetailModal({
       const treatmentChanged = operation.tax_treatment !== undefined && form.tax_treatment !== operation.tax_treatment
       if (target === 'correction') {
         // Lo pagado o cobrado: primero la vista previa de las pólizas, luego se confirma.
+        assertLines()
         const payload = correctionPayload()
         if (Object.keys(payload).length === 0) return
         const key = JSON.stringify(payload)
@@ -221,7 +266,8 @@ export function OperationDetailModal({
       if (form.financial_account_id !== (operation.financial_account_id ?? ''))
         payload.financial_account_id = form.financial_account_id || null
       if (form.notes !== (operation.notes ?? '')) payload.notes = form.notes || null
-      Object.assign(payload, dimensionChanges())
+      assertLines()
+      Object.assign(payload, dimensionChanges(), linesChange())
       if (Object.keys(payload).length === 0) return
       await api.patch(`${endpoint}/${operation.id}`, payload)
     },
@@ -258,6 +304,56 @@ export function OperationDetailModal({
     setForm(next)
     setPreview(null)
   }
+  const isExpense = !customers
+  const split = lines.length > 0
+  /** «Repartir en renglones» (punto 3), en pendiente y en Corregir. */
+  function linesEditor(onChange: (next: LineDraft[]) => void) {
+    if (!isExpense) return null
+    return split ? (
+      <div className="space-y-2">
+        <ExpenseLinesEditor
+          lines={lines}
+          onChange={onChange}
+          total={form.amount}
+          taxRate={form.tax_rate}
+          categoryChoices={categoryChoices}
+        />
+        <Button variant="ghost" onClick={() => onChange([])}>
+          No repartir: una sola categoría y unidad
+        </Button>
+      </div>
+    ) : (
+      <Button
+        variant="secondary"
+        onClick={() =>
+          onChange([
+            {
+              ...emptyLine(form.category_id),
+              amount: form.amount,
+              business_unit_id: form.business_unit_id,
+            },
+            emptyLine(form.category_id),
+          ])
+        }
+      >
+        Repartir en renglones
+      </Button>
+    )
+  }
+  function setCorrectionLines(next: LineDraft[]) {
+    setLines(next)
+    setPreview(null)
+  }
+  const categoryField = (onChange: (value: string) => void) =>
+    isExpense && split ? null : (
+      <SelectInput
+        label="Categoría"
+        required
+        options={categoryChoices}
+        value={form.category_id}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    )
 
   return (
     <Modal title={operation.description} open onClose={onClose}>
@@ -324,13 +420,8 @@ export function OperationDetailModal({
               onTaxChange={(rate, treatment) => setForm({ ...form, tax_rate: rate, tax_treatment: treatment })}
             />
           ) : null}
-          <SelectInput
-            label="Categoría"
-            required
-            options={categoryChoices}
-            value={form.category_id}
-            onChange={(event) => setForm({ ...form, category_id: event.target.value })}
-          />
+          {categoryField((value) => setForm({ ...form, category_id: value }))}
+          {linesEditor(setLines)}
           <SelectInput
             label={`${accountLabel} (opcional)`}
             placeholder="Todavía no lo sé"
@@ -429,6 +520,9 @@ export function OperationDetailModal({
               </>
             ) : null}
           </dl>
+          {isExpense && operation.lines?.length ? (
+            <ExpenseLinesView lines={operation.lines} categoryName={categoryName} />
+          ) : null}
           <p className="text-xs text-muted">
             {!canWrite
               ? 'Tu permiso es de consulta: puedes verla, no modificarla.'
@@ -495,13 +589,8 @@ export function OperationDetailModal({
                   onTaxChange={(rate, treatment) => setCorrection({ ...form, tax_rate: rate, tax_treatment: treatment })}
                 />
               ) : null}
-              <SelectInput
-                label="Categoría"
-                required
-                options={categoryChoices}
-                value={form.category_id}
-                onChange={(event) => setCorrection({ ...form, category_id: event.target.value })}
-              />
+              {categoryField((value) => setCorrection({ ...form, category_id: value }))}
+              {linesEditor(setCorrectionLines)}
               <DimensionSelects
                 value={dimensions}
                 current={currentDimensions}
@@ -600,6 +689,42 @@ export function OperationDetailModal({
           ) : null}
         </div>
       )}
+      {tab === 'detail' && isExpense ? (
+        <div className="mt-4 space-y-2 border-t border-border pt-4 text-sm">
+          {operation.cfdi_uuid ? (
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
+              <ExpenseCfdiRows expense={operation} />
+            </dl>
+          ) : canWrite && operation.status !== 'CANCELLED' ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <CfdiXmlButton
+                label="Ligar XML de la factura"
+                onError={setError}
+                onRead={async (_proposal, file) => {
+                  try {
+                    setXmlNotes(await attachCfdi(operation.id, file))
+                    setError(null)
+                    onSaved()
+                  } catch (err) {
+                    setError(errorMessage(err))
+                  }
+                }}
+              />
+              <span className="text-xs text-muted">Guarda el XML como adjunto con su UUID, folio y RFC.</span>
+            </div>
+          ) : (
+            <p className="text-xs text-muted">Sin factura ligada.</p>
+          )}
+          {error && !editable && !correctable ? <p className="text-sm text-neg">{error}</p> : null}
+          {xmlNotes.length > 0 ? (
+            <ul className="space-y-1 rounded-lg border border-warn/40 bg-warn/10 p-2 text-xs">
+              {xmlNotes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
       {tab === 'detail' && customers ? (
         <RevenueExclusion
           incomeId={operation.id}

@@ -213,6 +213,67 @@ export interface Settlement {
   fee_tax_rate: string
   fee_subtotal: string | null
   fee_tax_amount: string
+  /** NP4 · Ligada a un movimiento que ya estaba en el banco. */
+  linked_transaction_id: string | null
+  link_kind: 'TRANSFER' | 'DUPLICATE_INCOME' | null
+  cancelled_income_id: string | null
+  restored_income_id: string | null
+  link_reason: string | null
+}
+
+/** NP4 · Una entrada del banco en el cruce con el procesador. */
+export interface SettlementCandidate {
+  transaction_id: string
+  date: string
+  amount: string
+  description: string
+  reference: string | null
+  transaction_type: string
+  /** PROCESSOR_TRANSFER: traspaso desde el procesador · INCOME: venta cobrada en el banco · OTHER: no se liga. */
+  kind: 'PROCESSOR_TRANSFER' | 'INCOME' | 'OTHER'
+  linked_settlement_id: string | null
+  income_id: string | null
+  origin_name: string | null
+  reconciled: boolean
+  linkable: boolean
+  note: string | null
+}
+
+export interface SettlementCandidates {
+  processor_account_id: string
+  bank_account_id: string
+  bank_name: string
+  start: string
+  end: string
+  items: SettlementCandidate[]
+}
+
+export interface LinkedSettlementPreview {
+  kind: 'TRANSFER' | 'DUPLICATE_INCOME'
+  transaction_id: string
+  date: string
+  description: string
+  processor_account_id: string
+  processor_name: string
+  bank_account_id: string
+  bank_name: string
+  net_amount: string
+  fee_amount: string
+  gross_amount: string
+  fee_tax_rate: string
+  entries: {
+    title: string
+    action: 'CREATE' | 'REVERSE'
+    lines: { code: string; name: string; debit: string; credit: string }[]
+  }[]
+  cancels: { type: string; id: string; date: string; amount: string; description: string }[]
+  processor_balance_before: string
+  processor_balance_after: string
+  bank_balance_before: string
+  bank_balance_after: string
+  enough: boolean
+  requires_confirmation: boolean
+  explanation: string
 }
 
 /** Cierre de un procesador al corte (L3-3): lo anterior al corte ya está en el banco. */
@@ -434,6 +495,49 @@ export interface Expense extends Dimensioned, TaxFields {
   created_at: string
   /** Adjuntos vivos (ticket, PDF/XML de la factura). */
   attachments_count: number
+  /** Punto 4: la factura recibida. */
+  cfdi_uuid?: string | null
+  cfdi_issuer_rfc?: string | null
+  cfdi_series?: string | null
+  cfdi_folio?: string | null
+  cfdi_date?: string | null
+  cfdi_total?: string | null
+  /** Punto 3: el reparto; vacío si no está repartido. */
+  lines?: ExpenseLine[]
+}
+
+/** Renglón de un gasto repartido (punto 3 de La Fe). */
+export interface ExpenseLine {
+  id: string
+  description: string | null
+  amount: string
+  subtotal: string
+  tax_amount: string
+  category_id: string
+  business_unit_id: string | null
+  project_id: string | null
+  sort_order: number
+}
+
+/** Lo que el XML de una factura recibida propone para el gasto. */
+export interface ExpenseCfdiProposal {
+  uuid: string | null
+  issuer_rfc: string
+  issuer_name: string | null
+  series: string | null
+  folio: string | null
+  date: string
+  amount: string
+  tax_rate: string
+  tax_amount: string
+  retention_isr: string
+  retention_iva: string
+  description: string
+  vendor_id: string | null
+  vendor_name: string
+  vendor_is_new: boolean
+  lines: { description: string | null; amount: string }[]
+  warnings: string[]
 }
 
 /** Evidencia de una operación. Los bytes sólo se piden al ver o descargar. */
@@ -1675,6 +1779,8 @@ export interface BankSettlementPreview {
   gross_amount: string
   available: string
   enough: boolean
+  /** NP4 · Movimientos del banco del mismo monto que ya podrían ser este depósito. */
+  existing_candidates: SettlementCandidate[]
 }
 
 // --- Ronda 3 · R2+R3: reportes ------------------------------------------------

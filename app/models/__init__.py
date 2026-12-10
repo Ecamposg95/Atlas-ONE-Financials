@@ -15,7 +15,7 @@ from app.models.cash_cut import CashCut  # noqa: F401
 from app.models.category import Category  # noqa: F401
 from app.models.change_log import ChangeLog  # noqa: F401
 from app.models.contact import Customer, Vendor  # noqa: F401
-from app.models.expense import Expense  # noqa: F401
+from app.models.expense import Expense, ExpenseLine  # noqa: F401
 from app.models.financial_account import FinancialAccount  # noqa: F401
 from app.models.fiscal_document import (  # noqa: F401
     FiscalDocument,

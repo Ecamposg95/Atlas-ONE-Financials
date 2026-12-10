@@ -10,6 +10,31 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field
 from app.schemas.common import TaxTreatment
 
 
+class ExpenseLineIn(BaseModel):
+    """Punto 3 de La Fe: un renglón del gasto repartido. `amount` es su total
+    con IVA; la base y el IVA salen de la tasa del gasto."""
+
+    description: str | None = Field(default=None, max_length=500)
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2, allow_inf_nan=False)
+    category_id: str
+    business_unit_id: str | None = None
+    project_id: str | None = None
+
+
+class ExpenseLineRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    description: str | None
+    amount: Decimal
+    subtotal: Decimal
+    tax_amount: Decimal
+    category_id: str
+    business_unit_id: str | None = None
+    project_id: str | None = None
+    sort_order: int = 0
+
+
 class ExpenseCreate(BaseModel):
     date: date_type
     vendor_id: str | None = None
@@ -35,6 +60,9 @@ class ExpenseCreate(BaseModel):
     reference: str | None = Field(default=None, max_length=100)
     status: Literal["PENDING", "PAID"] = "PENDING"
     notes: str | None = Field(default=None, max_length=1000)
+    # Renglones (punto 3): si vienen, suman el total al centavo y cada uno lleva
+    # su categoría, unidad y proyecto. Sin renglones, el gasto es como siempre.
+    lines: list[ExpenseLineIn] | None = Field(default=None, max_length=100)
 
 
 class ExpenseUpdate(BaseModel):
@@ -71,6 +99,9 @@ class ExpenseUpdate(BaseModel):
     # La corrección cambia el IVA o las retenciones de un mes anterior: quien
     # corrige confirma que lo revisó con su contadora.
     confirm_prior_month_tax: bool | None = None
+    # Renglones nuevos (punto 3). `[]` quita el reparto; en lo pagado se
+    # revierte y reemite el pago con el reparto nuevo.
+    lines: list[ExpenseLineIn] | None = Field(default=None, max_length=100)
 
 
 class ExpenseBulkChanges(BaseModel):
@@ -141,6 +172,15 @@ class ExpenseRead(BaseModel):
     created_at: datetime
     # Evidencia (ticket, PDF/XML de la factura): la lista muestra el clip.
     attachments_count: int = 0
+    # Punto 4: la factura recibida.
+    cfdi_uuid: str | None = None
+    cfdi_issuer_rfc: str | None = None
+    cfdi_series: str | None = None
+    cfdi_folio: str | None = None
+    cfdi_date: datetime | None = None
+    cfdi_total: Decimal | None = None
+    # Punto 3: el reparto, vacío si el gasto no está repartido.
+    lines: list[ExpenseLineRead] = []
 
     @computed_field
     @property

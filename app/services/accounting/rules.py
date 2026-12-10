@@ -165,6 +165,49 @@ def expense_paid_entry(
     )
 
 
+def expense_paid_split_entry(
+    db: Session,
+    organization_id: str,
+    description: str,
+    date: date_type,
+    bases: list[tuple[str, Decimal]],
+    source_id: str,
+    created_by: str | None = None,
+    cash_account_code: str = CODE_CASH_BANK,
+    tax_amount: Decimal = Decimal("0"),
+    retention_isr: Decimal = Decimal("0"),
+    retention_iva: Decimal = Decimal("0"),
+) -> JournalEntry:
+    """Gasto pagado repartido en renglones (punto 3 de La Fe): la parte de una
+    unidad. Una línea de cargo por cuenta de gasto (la base de sus renglones),
+    el IVA acreditable de esa parte, sus retenciones y el abono a la cuenta de
+    dinero por lo que sale del banco. Mismas cuentas que `expense_paid_entry`.
+    """
+    tax_amount = Decimal(tax_amount)
+    retention_isr = Decimal(retention_isr)
+    retention_iva = Decimal(retention_iva)
+    lines = [LineSpec(code, debit=Decimal(base)) for code, base in bases if Decimal(base) != 0]
+    total = sum((Decimal(base) for _, base in bases), Decimal("0")) + tax_amount
+    if tax_amount > 0:
+        lines.append(LineSpec(CODE_VAT_CREDITABLE_PAID, debit=tax_amount, description="IVA acreditable"))
+    if retention_isr > 0:
+        lines.append(LineSpec(CODE_ISR_WITHHELD, credit=retention_isr, description="ISR retenido"))
+    if retention_iva > 0:
+        lines.append(LineSpec(CODE_VAT_WITHHELD, credit=retention_iva, description="IVA retenido"))
+    lines.append(LineSpec(cash_account_code, credit=total - retention_isr - retention_iva))
+    return post_journal_entry(
+        db,
+        organization_id,
+        date=date,
+        description=description,
+        lines=lines,
+        source_type="expense",
+        source_id=source_id,
+        created_by=created_by,
+        kind="EGRESO",
+    )
+
+
 def expense_reclassification_entry(
     db: Session,
     organization_id: str,

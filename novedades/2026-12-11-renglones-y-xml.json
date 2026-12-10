@@ -1,0 +1,14 @@
+{
+  "fecha": "2026-12-11",
+  "titulo": "Repartir un gasto entre sucursales y cargar el XML de la factura",
+  "modulo": "Gastos",
+  "cambios": [
+    "«Repartir en renglones»: un mismo gasto se divide entre varias sucursales, categorías o proyectos. Cada renglón lleva su monto y la app te dice cuánto falta por repartir.",
+    "Los reportes por sucursal y por categoría cuentan a cada sucursal sólo su parte del gasto repartido.",
+    "Un gasto ya pagado se puede repartir (o cambiar su reparto) desde Corregir: queda el registro original revertido y el corregido, con su motivo.",
+    "«Cargar XML» al capturar un gasto: lee la factura del proveedor y llena fecha, monto, IVA, retenciones y proveedor; si la factura trae varios conceptos, los propone como renglones.",
+    "El XML queda como adjunto del gasto, y en el detalle se ven el folio, el RFC del proveedor y el UUID. También puedes ligar el XML a un gasto que ya tenías.",
+    "Busca un gasto por el UUID, el folio o el RFC de su factura.",
+    "Si esa factura ya está en otro gasto, la app te avisa cuál es para que no se registre dos veces. Si la factura no está a nombre de la empresa, te avisa sin impedirte guardarla."
+  ]
+}

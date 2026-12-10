@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- CFDI 4.0 sintético para pruebas: honorarios con retención de ISR (10 %) e IVA (2/3). Datos ficticios. -->
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital"
+    Version="4.0" Serie="H" Folio="12" Fecha="2026-12-07T12:00:00" SubTotal="10000.00" Moneda="MXN"
+    Total="10533.33" TipoDeComprobante="I" Exportacion="01" MetodoPago="PUE" LugarExpedicion="06600"
+    Sello="FICTICIO" NoCertificado="00000000000000000000" Certificado="FICTICIO">
+  <cfdi:Emisor Rfc="PUPF800101AB1" Nombre="PERSONA FISICA DE PRUEBA" RegimenFiscal="612"/>
+  <cfdi:Receptor Rfc="EMP010101BBB" Nombre="EMPRESA DE PRUEBA" DomicilioFiscalReceptor="06600"
+      RegimenFiscalReceptor="601" UsoCFDI="G03"/>
+  <cfdi:Conceptos>
+    <cfdi:Concepto ClaveProdServ="80101500" Cantidad="1" ClaveUnidad="E48" Descripcion="Asesoría contable"
+        ValorUnitario="10000.00" Importe="10000.00" ObjetoImp="02">
+      <cfdi:Impuestos>
+        <cfdi:Traslados>
+          <cfdi:Traslado Base="10000.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="1600.00"/>
+        </cfdi:Traslados>
+        <cfdi:Retenciones>
+          <cfdi:Retencion Base="10000.00" Impuesto="001" TipoFactor="Tasa" TasaOCuota="0.100000" Importe="1000.00"/>
+          <cfdi:Retencion Base="10000.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.106667" Importe="1066.67"/>
+        </cfdi:Retenciones>
+      </cfdi:Impuestos>
+    </cfdi:Concepto>
+  </cfdi:Conceptos>
+  <cfdi:Impuestos TotalImpuestosRetenidos="2066.67" TotalImpuestosTrasladados="1600.00">
+    <cfdi:Retenciones>
+      <cfdi:Retencion Impuesto="001" Importe="1000.00"/>
+      <cfdi:Retencion Impuesto="002" Importe="1066.67"/>
+    </cfdi:Retenciones>
+    <cfdi:Traslados>
+      <cfdi:Traslado Base="10000.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="1600.00"/>
+    </cfdi:Traslados>
+  </cfdi:Impuestos>
+  <cfdi:Complemento>
+    <tfd:TimbreFiscalDigital Version="1.1" UUID="99999999-8888-4777-8666-555555555555"
+        FechaTimbrado="2026-12-07T12:01:00" RfcProvCertif="SAT970701NN3" SelloCFD="FICTICIO"
+        NoCertificadoSAT="00000000000000000000" SelloSAT="FICTICIO"/>
+  </cfdi:Complemento>
+</cfdi:Comprobante>
