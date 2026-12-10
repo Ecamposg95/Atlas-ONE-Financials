@@ -1,7 +1,7 @@
 """Préstamos completos (L4-7): IVA de intereses y seguro configurables
 
 Revision ID: 20261218_02
-Revises: 20261217_01
+Revises: 20261218_01
 Create Date: 2026-12-18
 
 - `loans`: folio del contrato, modo de IVA de intereses (NONE | ON_INTEREST)
@@ -25,7 +25,7 @@ from alembic import op
 
 revision = "20261218_02"
 # Al integrar va después de 20261218_01 (comisión con IVA editable).
-down_revision = "20261217_01"
+down_revision = "20261218_01"
 branch_labels = None
 depends_on = None
 
