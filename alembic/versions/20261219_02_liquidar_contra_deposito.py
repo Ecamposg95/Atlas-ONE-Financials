@@ -1,7 +1,7 @@
 """Liquidar contra un movimiento que ya está en el banco (NP4)
 
 Revision ID: 20261219_02
-Revises: 20261218_02
+Revises: 20261219_01
 Create Date: 2026-12-19
 
 Agrega a `processor_settlements` la liga con el movimiento bancario que ya
@@ -10,14 +10,13 @@ canceló (`cancelled_income_id`), el motivo y la venta reemitida si la
 liquidación se cancela (`restored_income_id`). Todo nullable: las
 liquidaciones existentes crearon su propio traspaso y quedan igual.
 
-Al integrar con 20261219_01 (otro lote), `down_revision` pasa a "20261219_01".
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 revision = "20261219_02"
-down_revision = "20261218_02"
+down_revision = "20261219_01"
 branch_labels = None
 depends_on = None
 
