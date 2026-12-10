@@ -1,0 +1,12 @@
+{
+  "fecha": "2026-12-10",
+  "titulo": "Cambiar la unidad y el contribuyente de lo ya capturado",
+  "modulo": "Movimientos",
+  "cambios": [
+    "Al abrir un gasto o un ingreso, «Corregir» ya permite cambiar la unidad (sucursal) y el contribuyente. Los selectores aparecen sólo si su empresa tiene unidades o contribuyentes dados de alta.",
+    "Si todavía está pendiente, el cambio se guarda directo. Si ya está pagado o cobrado, se pide el motivo y antes de guardar se ven las pólizas: el pago original se revierte en su fecha con su unidad y se registra de nuevo con la unidad correcta, así cada sucursal cuadra.",
+    "Dejar el selector vacío quita la unidad o el contribuyente.",
+    "Un ingreso con factura timbrada no cambia de contribuyente, porque la factura ya salió con ese RFC: hay que cancelarla primero. Si sólo tiene un borrador de factura, el borrador toma al contribuyente nuevo.",
+    "Como siempre, el mes del pago debe estar abierto."
+  ]
+}

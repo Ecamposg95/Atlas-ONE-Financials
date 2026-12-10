@@ -32,7 +32,14 @@ from app.services.reversals import (
     reverse_operation,
 )
 from app.models.financial_account import FinancialAccount
-from app.services.dimensions import inherit_business_unit, tag_entry, validate_dimensions
+from app.services.dimensions import (
+    DIMENSION_FIELDS,
+    apply_dimension_changes,
+    dimension_changes,
+    inherit_business_unit,
+    tag_entry,
+    validate_dimensions,
+)
 from app.services.transactions import (
     account_ledger_code,
     default_payment_method,
@@ -275,9 +282,20 @@ def cancel_expense(
 # y concepto (R3-02) se corrigen revirtiendo el pago con su fecha original y
 # reemitiéndolo con los datos nuevos, todo en una transacción. La tasa de IVA
 # (R3-03) sola se corrige con una póliza de reclasificación de IVA; junto con
-# fecha, monto, cuenta o concepto, entra en la reemisión.
+# fecha, monto, cuenta o concepto, entra en la reemisión. Sucursal y
+# contribuyente (punto 2 de La Fe) viajan en la póliza: cambiarlos también
+# revierte y reemite.
 PAID_REPOST = ("date", "amount", "financial_account_id", "description")
-PAID_CORRECTABLE = ("category_id", "vendor_id", "reference", "notes", "tax_treatment", "tax_rate", *PAID_REPOST)
+PAID_CORRECTABLE = (
+    "category_id",
+    "vendor_id",
+    "reference",
+    "notes",
+    "tax_treatment",
+    "tax_rate",
+    *PAID_REPOST,
+    *DIMENSION_FIELDS,
+)
 RETENTION_FIELDS = ("retention_isr", "retention_iva", "retention_isr_rate", "retention_iva_rate")
 PENDING_EDITABLE = (
     "date",
@@ -292,6 +310,7 @@ PENDING_EDITABLE = (
     "notes",
     "tax_treatment",
     *RETENTION_FIELDS,
+    *DIMENSION_FIELDS,
 )
 
 
@@ -369,13 +388,19 @@ def update_expense(
     return expense
 
 
+def _needs_repost(expense: Expense, changes: dict) -> bool:
+    return expense.status == "PAID" and bool(
+        repost_fields(expense, changes, PAID_REPOST) or dimension_changes(expense, changes)
+    )
+
+
 def apply_expense_update(
     db: Session, org_id: str, expense: Expense, changes: dict, user_id: str, reason: str | None = None
 ) -> Expense:
     """La edición sin commit: la usan la corrección individual y la masiva."""
     reason = (reason or "").strip() or None
     touched = [field for field in changes if field in PENDING_EDITABLE]
-    if expense.status == "PAID" and repost_fields(expense, changes, PAID_REPOST):
+    if _needs_repost(expense, changes):
         # Antes de tocar nada: la fila queda bloqueada hasta el commit.
         expense = lock_operation(db, Expense, org_id, expense.id)
     if expense.status == "CANCELLED" and touched:
@@ -385,12 +410,13 @@ def apply_expense_update(
         if locked:
             raise ValueError(
                 "De un gasto pagado se corrigen fecha, monto, cuenta, concepto, categoría, proveedor, "
-                "referencia, notas e IVA. Las retenciones de lo pagado no se cambian aquí."
+                "referencia, notas, IVA, sucursal y contribuyente. Las retenciones de lo pagado no se "
+                "cambian aquí."
             )
         if not reason or len(reason) < 3:
             raise ValueError("Explica el motivo de la corrección: queda en el historial.")
         assert_paid_rate_correctable(expense, changes)
-    if expense.status == "PAID" and repost_fields(expense, changes, PAID_REPOST):
+    if _needs_repost(expense, changes):
         _correct_paid(db, org_id, expense, changes, user_id, reason)
         return expense
     if touched or "project_id" in changes:
@@ -404,6 +430,8 @@ def apply_expense_update(
     if "project_id" in changes:
         validate_project(db, org_id, changes["project_id"])
         expense.project_id = changes["project_id"]
+    # Pendiente: sin póliza, la sucursal y el contribuyente cambian directo.
+    apply_dimension_changes(db, org_id, expense, changes)
     if changes.get("category_id"):
         # Reenviar la categoría que ya tiene no exige que siga activa.
         _validate_category(
@@ -484,6 +512,13 @@ def _correct_paid(
         _validate_vendor(db, org_id, changes["vendor_id"])
     if "project_id" in changes:
         validate_project(db, org_id, changes["project_id"])
+    new_dimensions = dimension_changes(expense, changes)
+    validate_dimensions(
+        db,
+        org_id,
+        changes["business_unit_id"] if "business_unit_id" in new_dimensions else None,
+        changes["fiscal_entity_id"] if "fiscal_entity_id" in new_dimensions else None,
+    )
 
     live_entries = live_source_entries(db, org_id, "expense", expense.id)
     assert_correctable(
@@ -510,6 +545,9 @@ def _correct_paid(
     for field in ("vendor_id", "project_id", "reference", "notes"):
         if field in changes:
             setattr(expense, field, changes[field])
+    # La póliza reemitida lleva la sucursal y el contribuyente nuevos; el
+    # reverso conserva los de la original, así cada sucursal cuadra.
+    apply_dimension_changes(db, org_id, expense, changes)
     if changes.get("description"):
         expense.description = changes["description"].strip()
     if changes.get("date"):

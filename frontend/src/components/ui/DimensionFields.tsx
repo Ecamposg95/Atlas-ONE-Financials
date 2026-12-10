@@ -20,13 +20,18 @@ export function DimensionSelects({
   value,
   onChange,
   unitHint,
+  current,
 }: {
   value: DimensionValues
   onChange: (next: DimensionValues) => void
   unitHint?: string
+  /** Al corregir: lo que la operación ya tiene se ofrece aunque esté inactivo. */
+  current?: DimensionValues
 }) {
-  const { activeUnits, activeEntities, hasUnits, hasEntities } = useDimensions()
+  const { units, entities, hasUnits, hasEntities } = useDimensions()
   if (!hasUnits && !hasEntities) return null
+  const activeUnits = units.filter((unit) => unit.active || unit.id === current?.business_unit_id)
+  const activeEntities = entities.filter((entity) => entity.active || entity.id === current?.fiscal_entity_id)
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       {hasUnits ? (
