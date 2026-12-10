@@ -129,6 +129,8 @@ export interface FinancialAccount {
   fee_rate: string | null
   settlement_days: number | null
   settlement_account_id: string | null
+  /** NP3b · IVA de la comisión por omisión al liquidar: "0" sin desglose, "0.08" o "0.16". */
+  fee_tax_rate?: string
   /** Apertura ajustable: null = nunca revisada. */
   opening_status?: OpeningStatus | null
   opening_note?: string | null
@@ -207,6 +209,10 @@ export interface Settlement {
   created_by: string | null
   cancelled_at: string | null
   created_at: string
+  /** NP3b · IVA de la comisión según su comprobante: base en 5910 e IVA acreditable. */
+  fee_tax_rate: string
+  fee_subtotal: string | null
+  fee_tax_amount: string
 }
 
 /** Cierre de un procesador al corte (L3-3): lo anterior al corte ya está en el banco. */
@@ -730,6 +736,59 @@ export interface Loan {
   paid_principal: string
   /** Por qué ya no se pueden corregir monto, tasa, plazo, fecha o cuenta (null: sí se puede). */
   financial_lock: string | null
+  /** L4-7: tratamiento configurable por préstamo. */
+  contract_folio: string | null
+  interest_vat_mode: 'NONE' | 'ON_INTEREST'
+  interest_vat_rate: string
+  insurance_mode: 'NONE' | 'EXPENSE' | 'PREPAID'
+  insurance_amount: string
+  cancel_reason: string | null
+  /** Seguro pagado por anticipado que falta devengar. */
+  prepaid_insurance: string
+}
+
+export interface LoanPayment {
+  id: string
+  loan_id: string
+  date: string
+  amount: string
+  principal_part: string
+  interest_part: string
+  interest_vat: string
+  insurance: string
+  insurance_mode: string
+  installment_number: number | null
+  financial_account_id: string
+  status: 'ACTIVE' | 'REVERSED'
+  reversal_reason: string | null
+  created_at: string
+}
+
+export interface LoanPaymentSuggestion {
+  installment_number: number
+  principal: string
+  interest: string
+  interest_vat: string
+  insurance: string
+  insurance_mode: string
+  total: string
+}
+
+/** Cuota de préstamo por vencer: sólo lectura, no es una cuenta por pagar. */
+export interface LoanInstallment {
+  loan_id: string
+  lender: string
+  description: string
+  contract_folio: string | null
+  number: number
+  term_months: number
+  due_date: string
+  total: string
+  principal: string
+  interest: string
+  interest_vat: string
+  insurance: string
+  overdue: boolean
 }
 
 export interface LoanScheduleRow {
@@ -738,6 +797,9 @@ export interface LoanScheduleRow {
   payment: string
   principal: string
   interest: string
+  interest_vat: string
+  insurance: string
+  total: string
   balance: string
 }
 
@@ -1563,6 +1625,35 @@ export interface CorrectionPreview {
   }[]
   /** Corregir el monto llega al umbral y quien corrige no tiene facultad. */
   needs_authorization: boolean
+  /** Lo fiscal antes → después (base, IVA, retenciones); null si no cambia. */
+  taxes?: CorrectionTaxes | null
+  /** Lo que hay que confirmar antes de guardar; null si nada. */
+  tax_review?: CorrectionTaxReview | null
+}
+
+export interface TaxPair {
+  before: string
+  after: string
+}
+
+export interface RetentionState {
+  base: string
+  rate: string | null
+  amount: string
+}
+
+export interface CorrectionTaxes {
+  base: TaxPair
+  tax_rate: TaxPair
+  tax_amount: TaxPair
+  retentions: { kind: string; before: RetentionState; after: RetentionState }[]
+}
+
+export interface CorrectionTaxReview {
+  retention_review_required: boolean
+  /** «noviembre de 2026», o null si no toca un mes anterior. */
+  prior_month: string | null
+  message: string | null
 }
 
 /** Cómo se resolvió un renglón conciliado (R3-14): ligado a lo que ya existía
@@ -1578,6 +1669,8 @@ export interface BankSettlementPreview {
   reference: string | null
   net_amount: string
   fee_rate: string | null
+  /** NP3b · IVA de la comisión por omisión del procesador. */
+  fee_tax_rate: string
   suggested_fee: string
   gross_amount: string
   available: string

@@ -15,7 +15,7 @@ from decimal import Decimal
 from sqlalchemy.orm import Session
 
 from app.domains.expenses.schemas import ExpenseCreate
-from app.domains.expenses.service import cancel_expense, create_expense
+from app.domains.expenses.service import apply_expense_update, cancel_expense, create_expense
 from app.domains.transactions.service import create_transfer, reverse_transfer
 from app.models.expense import Expense
 from app.models.financial_account import FinancialAccount
@@ -23,6 +23,7 @@ from app.models.settlement import ProcessorSettlement
 from app.services.accounting.coa import CODE_BANK_FEES
 from app.services.accounting.engine import _quantize
 from app.services.categories import ensure_system_category
+from app.services.taxes import ALLOWED_RATES
 
 # La categoría del gasto de comisión, en 5910 Comisiones bancarias (L3-6).
 # Antes caía en 5700 Otros gastos; lo ya asentado ahí se queda (invariante 17)
@@ -55,6 +56,12 @@ def _money(value: Decimal) -> str:
     return f"${value:,.2f}"
 
 
+def fee_tax_rate_for(processor: FinancialAccount, requested: Decimal | None) -> Decimal:
+    """NP3b: el IVA de la comisión según su comprobante. Sin valor, el del procesador
+    (0 = «sin desglose»: todo a 5910, como antes)."""
+    return fee_tax_rate_for_value(requested if requested is not None else (processor.fee_tax_rate or 0))
+
+
 def create_settlement(
     db: Session,
     organization_id: str,
@@ -67,8 +74,12 @@ def create_settlement(
     reference: str | None,
     notes: str | None,
     user_id: str,
+    fee_tax_rate: Decimal | None = None,
 ) -> ProcessorSettlement:
-    """Registra la liquidación: traspaso del neto y gasto de la comisión. No hace commit."""
+    """Registra la liquidación: traspaso del neto y gasto de la comisión. No hace commit.
+
+    La comisión es el TOTAL de su comprobante. Con IVA (8 o 16 %) se desglosa como
+    cualquier gasto pagado: la base a 5910 y el IVA al IVA acreditable."""
     gross = _quantize(gross_amount)
     fee = _quantize(fee_amount)
     if gross <= 0:
@@ -78,6 +89,7 @@ def create_settlement(
     net = gross - fee
     if net <= 0:
         raise ValueError("La comisión no puede comerse todo el bruto.")
+    fee_rate = fee_tax_rate_for(processor, fee_tax_rate)
 
     bank_id = bank_account_id or processor.settlement_account_id
     if not bank_id:
@@ -126,6 +138,7 @@ def create_settlement(
                 date=date,
                 description=f"Comisión {processor.name}" + (f" · {reference}" if reference else ""),
                 amount=fee,
+                tax_rate=fee_rate,
                 category_id=category.id,
                 financial_account_id=processor.id,
                 reference=reference,
@@ -208,6 +221,55 @@ def cancel_settlement(
     settlement.cancelled_by = user_id
     db.flush()
     return settlement
+
+
+def correct_fee_tax(
+    db: Session,
+    organization_id: str,
+    settlement: ProcessorSettlement,
+    fee_tax_rate: Decimal,
+    reason: str,
+    user_id: str,
+) -> ProcessorSettlement:
+    """Corrige el IVA de la comisión de una liquidación ya registrada. No hace commit.
+
+    El dinero no se mueve: el banco recibió el mismo neto y el procesador bajó el
+    mismo bruto. Es la corrección de IVA de un gasto pagado (R3-03): una póliza
+    de reclasificación entre 5910 y el IVA acreditable, en la fecha del pago y
+    con el mes abierto. La póliza original queda como estaba."""
+    if settlement.status == "CANCELLED":
+        raise ValueError("Esta liquidación está cancelada.")
+    if not settlement.expense_id:
+        raise ValueError("Esta liquidación no tiene comisión.")
+    expense = db.get(Expense, settlement.expense_id)
+    if expense is None or expense.organization_id != organization_id or expense.status != "PAID":
+        raise ValueError("La comisión de esta liquidación ya no está vigente.")
+    rate = fee_tax_rate_for_value(fee_tax_rate)
+    if Decimal(expense.tax_rate) == rate:
+        return settlement
+    changes = {"tax_rate": rate, "tax_treatment": "TAXED" if rate > 0 else "UNCLASSIFIED"}
+    apply_expense_update(db, organization_id, expense, changes, user_id, reason)
+    db.flush()
+    return settlement
+
+
+def fee_tax_rate_for_value(value: Decimal) -> Decimal:
+    for allowed in ALLOWED_RATES:
+        if Decimal(value) == allowed:
+            return allowed
+    raise ValueError("El IVA de la comisión es 0 (sin desglose), 8 % o 16 %.")
+
+
+def fee_details(db: Session, settlement: ProcessorSettlement) -> dict:
+    """Tasa, base e IVA de la comisión, para mostrarlos con la liquidación."""
+    expense = db.get(Expense, settlement.expense_id) if settlement.expense_id else None
+    if expense is None:
+        return {"fee_tax_rate": Decimal("0"), "fee_subtotal": None, "fee_tax_amount": Decimal("0")}
+    return {
+        "fee_tax_rate": Decimal(expense.tax_rate),
+        "fee_subtotal": Decimal(expense.subtotal),
+        "fee_tax_amount": Decimal(expense.tax_amount),
+    }
 
 
 def settlements_query(db: Session, organization_id: str, processor_id: str):

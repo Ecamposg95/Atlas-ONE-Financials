@@ -31,7 +31,7 @@ from app.models.fixed_asset import FixedAsset  # noqa: F401
 from app.models.historical import HistoricalLoad, HistoricalPoint  # noqa: F401
 from app.models.import_batch import ImportBatch, ImportRow  # noqa: F401
 from app.models.income import Income  # noqa: F401
-from app.models.loan import Loan, LoanPayment  # noqa: F401
+from app.models.loan import Loan, LoanInsuranceAccrual, LoanPayment  # noqa: F401
 from app.models.organization import Organization, OrganizationMember  # noqa: F401
 from app.models.payable import Payable  # noqa: F401
 from app.models.period import PeriodLock  # noqa: F401

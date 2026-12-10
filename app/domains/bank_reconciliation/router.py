@@ -470,6 +470,7 @@ def settlement_from_line(
             payload.reference,
             payload.notes,
             user.id,
+            fee_tax_rate=payload.fee_tax_rate,
         ),
     )
 

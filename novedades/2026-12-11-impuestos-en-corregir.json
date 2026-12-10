@@ -1,0 +1,12 @@
+{
+  "fecha": "2026-12-11",
+  "titulo": "Corregir muestra los impuestos antes y después, y no los cambia en silencio",
+  "modulo": "Movimientos",
+  "cambios": [
+    "Al corregir un gasto o ingreso pagado, la vista previa compara la base, el IVA y cada retención (base, tasa e importe) como estaban y como quedarían.",
+    "Si un gasto tiene retenciones y cambias el monto o el IVA, las retenciones ya no se recalculan solas: ves las nuevas y las confirmas antes de guardar. También puedes capturar las de la factura.",
+    "Ya se puede corregir la tasa de IVA de un gasto con retenciones: se revierte el pago y se registra de nuevo con las retenciones que confirmes.",
+    "Si el cambio toca el IVA o las retenciones de un mes anterior, Atlas te pide confirmar que lo revisaste con tu contadora (por si ese mes ya se declaró y requiere complementaria). El registro original no se sustituye: queda con su reverso, y el historial guarda el antes y el después de los impuestos.",
+    "En la corrección en lote, cambiar el IVA de un mes anterior pide la misma confirmación; los gastos con retenciones se corrigen uno por uno."
+  ]
+}

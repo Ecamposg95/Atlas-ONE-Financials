@@ -10,6 +10,29 @@ import type { FinancialAccount, Page, Settlement } from '@/types/api'
 import { toast } from '@/stores/toastStore'
 import { confirmDialog } from '@/stores/dialogStore'
 
+/** NP3b · IVA de la comisión según el comprobante del procesador. */
+export const FEE_TAX_OPTIONS = [
+  { value: '0', label: 'Sin desglose' },
+  { value: '0.16', label: 'IVA 16 % desglosado' },
+  { value: '0.08', label: 'IVA 8 % desglosado' },
+]
+
+/** "0.1600" → "0.16": la tasa como la trae el servidor, a la opción del selector. */
+export function feeTaxOption(rate: string | null | undefined): string {
+  const value = Number(rate ?? 0)
+  if (value === 0.16) return '0.16'
+  if (value === 0.08) return '0.08'
+  return '0'
+}
+
+/** Base e IVA de una comisión que es el total del comprobante (el IVA por diferencia). */
+export function feeBreakdown(fee: number, rate: string): { base: number; tax: number } {
+  const value = Number(rate)
+  if (!value || !fee) return { base: fee, tax: 0 }
+  const base = Math.round((fee / (1 + value)) * 100) / 100
+  return { base, tax: Math.round((fee - base) * 100) / 100 }
+}
+
 
 /** Registrar una liquidación del procesador (NetPay → banco) y ver su historial.
  *  El bruto sale del procesador, el neto llega al banco y la comisión es gasto. */
@@ -23,9 +46,11 @@ export function SettlementsModal({
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
-  const { canAdmin: canSettle } = usePermissions()
+  const { canAdmin: canSettle, canAccounting } = usePermissions()
   const [error, setError] = useState<string | null>(null)
   const [form, setForm] = useState(() => emptyForm(processor))
+  // Corregir el IVA de una comisión ya registrada (sin mover dinero).
+  const [editing, setEditing] = useState<{ id: string; rate: string; reason: string } | null>(null)
 
   const { data: history } = useQuery({
     queryKey: ['settlements', processor?.id],
@@ -47,6 +72,7 @@ export function SettlementsModal({
         date: form.date,
         gross_amount: form.gross_amount,
         fee_amount: form.fee_amount || '0',
+        fee_tax_rate: form.fee_tax_rate,
       }
       if (form.bank_account_id) payload.bank_account_id = form.bank_account_id
       if (form.reference) payload.reference = form.reference
@@ -60,6 +86,21 @@ export function SettlementsModal({
     onError: (err) => setError(errorMessage(err)),
   })
 
+  const feeTaxMutation = useMutation({
+    mutationFn: async (edit: { id: string; rate: string; reason: string }) => {
+      await api.patch(`/accounts/${processor!.id}/settlements/${edit.id}/fee-tax`, {
+        fee_tax_rate: edit.rate,
+        reason: edit.reason,
+      })
+    },
+    onSuccess: () => {
+      invalidate()
+      setEditing(null)
+      toast('IVA de la comisión corregido. El dinero no se movió.', 'pos')
+    },
+    onError: (err) => toast(errorMessage(err), 'neg'),
+  })
+
   const cancelMutation = useMutation({
     mutationFn: async (settlementId: string) => {
       await api.delete(`/accounts/${processor!.id}/settlements/${settlementId}`)
@@ -71,6 +112,7 @@ export function SettlementsModal({
   const gross = Number(form.gross_amount) || 0
   const fee = Number(form.fee_amount) || 0
   const net = gross - fee
+  const breakdown = feeBreakdown(fee, form.fee_tax_rate)
   const pending = Number(processor?.current_balance ?? 0)
 
   return (
@@ -117,6 +159,30 @@ export function SettlementsModal({
                 <div className="text-[11px] font-semibold tracking-wide text-muted">Neto al banco</div>
                 <div className={`figures py-2.5 text-lg font-semibold ${net > 0 ? 'text-ink' : 'text-neg'}`}>
                   {formatMoney(net)}
+                </div>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <SelectInput
+                label="IVA de la comisión"
+                options={FEE_TAX_OPTIONS}
+                value={form.fee_tax_rate}
+                onChange={(event) => setForm({ ...form, fee_tax_rate: event.target.value })}
+                hint="Según el comprobante fiscal de la comisión."
+              />
+              <div className="space-y-1">
+                <div className="text-[11px] font-semibold tracking-wide text-muted">Se registra</div>
+                <div className="py-2.5 text-sm text-muted">
+                  {breakdown.tax > 0 ? (
+                    <>
+                      Comisiones bancarias <span className="figures text-ink">{formatMoney(breakdown.base)}</span> · IVA
+                      acreditable <span className="figures text-ink">{formatMoney(breakdown.tax)}</span>
+                    </>
+                  ) : (
+                    <>
+                      Comisiones bancarias <span className="figures text-ink">{formatMoney(fee)}</span>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -171,12 +237,59 @@ export function SettlementsModal({
                     <div className="text-xs text-muted">
                       Bruto <span className="figures">{formatMoney(item.gross_amount)}</span> · comisión{' '}
                       <span className="figures">{formatMoney(item.fee_amount)}</span>
+                      {Number(item.fee_tax_amount) > 0 ? (
+                        <>
+                          {' '}
+                          (IVA <span className="figures">{formatMoney(item.fee_tax_amount)}</span>)
+                        </>
+                      ) : Number(item.fee_amount) > 0 ? (
+                        ' · sin desglose'
+                      ) : null}
                     </div>
+                    {editing?.id === item.id ? (
+                      <form
+                        className="mt-2 flex flex-wrap items-end gap-2"
+                        onSubmit={(event) => {
+                          event.preventDefault()
+                          feeTaxMutation.mutate(editing)
+                        }}
+                      >
+                        <SelectInput
+                          label="IVA de la comisión"
+                          options={FEE_TAX_OPTIONS}
+                          value={editing.rate}
+                          onChange={(event) => setEditing({ ...editing, rate: event.target.value })}
+                        />
+                        <TextInput
+                          label="Motivo"
+                          required
+                          minLength={3}
+                          placeholder="Comprobante con IVA"
+                          value={editing.reason}
+                          onChange={(event) => setEditing({ ...editing, reason: event.target.value })}
+                        />
+                        <Button type="submit" className="!px-2 !py-1 text-xs" disabled={feeTaxMutation.isPending}>
+                          Guardar
+                        </Button>
+                        <Button type="button" variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => setEditing(null)}>
+                          Cerrar
+                        </Button>
+                      </form>
+                    ) : null}
                   </div>
                   <div className="flex items-center gap-2">
                     <span className={`figures font-medium ${item.status === 'CANCELLED' ? 'text-muted' : 'text-ink'}`}>
                       {formatMoney(item.net_amount)}
                     </span>
+                    {item.status === 'ACTIVE' && canAccounting && Number(item.fee_amount) > 0 && editing?.id !== item.id ? (
+                      <Button
+                        variant="ghost"
+                        className="!px-2 !py-1 text-xs"
+                        onClick={() => setEditing({ id: item.id, rate: feeTaxOption(item.fee_tax_rate), reason: '' })}
+                      >
+                        IVA
+                      </Button>
+                    ) : null}
                     {item.status === 'ACTIVE' && canSettle ? (
                       <Button
                         variant="ghost"
@@ -213,5 +326,6 @@ function emptyForm(processor: FinancialAccount | null) {
     fee_amount: '',
     reference: '',
     bank_account_id: processor?.settlement_account_id ?? '',
+    fee_tax_rate: feeTaxOption(processor?.fee_tax_rate),
   }
 }

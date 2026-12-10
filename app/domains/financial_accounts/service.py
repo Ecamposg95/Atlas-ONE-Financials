@@ -33,6 +33,7 @@ def create_financial_account(
     settlement_days: int | None = None,
     settlement_account_id: str | None = None,
     counts_as_available: bool = True,
+    fee_tax_rate: Decimal | None = None,
 ) -> FinancialAccount:
     if account_type not in FINANCIAL_ACCOUNT_TYPES:
         raise ValueError("Tipo de cuenta inválido.")
@@ -58,6 +59,7 @@ def create_financial_account(
         fee_rate=fee_rate if is_processor else None,
         settlement_days=settlement_days if is_processor else None,
         settlement_account_id=settlement_account_id if is_processor else None,
+        fee_tax_rate=(fee_tax_rate or Decimal("0")) if is_processor else Decimal("0"),
         # Sólo efectivo, bancos y otros pueden ser cuenta de control (L3-4).
         counts_as_available=bool(counts_as_available) or account_type not in AVAILABLE_ACCOUNT_TYPES,
     )

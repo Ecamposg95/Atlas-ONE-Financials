@@ -9,6 +9,7 @@ import { usePermissions } from '@/lib/permissions'
 import { confirmDialog } from '@/stores/dialogStore'
 import { toast } from '@/stores/toastStore'
 import type { FinancialAccount, ProcessorCutoffPreview } from '@/types/api'
+import { FEE_TAX_OPTIONS, feeTaxOption } from './SettlementsModal'
 
 /** 0.0350 → "3.5": la tasa se enseña en porcentaje, sin ceros de relleno. */
 function percent(rate: string | null): string {
@@ -49,6 +50,7 @@ function ProcessorSettings({
     fee_rate: percent(processor.fee_rate),
     settlement_days: processor.settlement_days === null ? '' : String(processor.settlement_days),
     settlement_account_id: processor.settlement_account_id ?? '',
+    fee_tax_rate: feeTaxOption(processor.fee_tax_rate),
   })
   const [error, setError] = useState<string | null>(null)
   const [reason, setReason] = useState('')
@@ -69,6 +71,7 @@ function ProcessorSettings({
         fee_rate: form.fee_rate === '' ? null : (Number(form.fee_rate) / 100).toFixed(4),
         settlement_days: form.settlement_days === '' ? null : Number(form.settlement_days),
         settlement_account_id: form.settlement_account_id || null,
+        fee_tax_rate: form.fee_tax_rate,
       })
     },
     onSuccess: () => {
@@ -163,6 +166,14 @@ function ProcessorSettings({
           options={banks.map((bank) => ({ value: bank.id, label: bank.name }))}
           value={form.settlement_account_id}
           onChange={(event) => setForm({ ...form, settlement_account_id: event.target.value })}
+        />
+        <SelectInput
+          label="IVA de la comisión (por omisión)"
+          disabled={!canWrite}
+          options={FEE_TAX_OPTIONS}
+          value={form.fee_tax_rate}
+          onChange={(event) => setForm({ ...form, fee_tax_rate: event.target.value })}
+          hint="Se propone al liquidar; en cada liquidación se elige según su comprobante. Lo ya registrado no cambia."
         />
         {rateInvalid ? <p className="text-sm text-neg">La comisión va de 0 a 100 %.</p> : null}
         {error ? <p className="text-sm text-neg">{error}</p> : null}

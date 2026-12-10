@@ -21,6 +21,7 @@ from app.models.organization import ACCOUNTING_ROLES, WRITE_ROLES
 from app.models.user import User
 from app.schemas.common import apply_sort, paginate
 from app.security.deps import get_current_org_id, get_current_user, require_role
+from app.services import tax_review
 from app.services.listing import (
     OperationFilters,
     check_export_size,
@@ -196,13 +197,15 @@ def preview_income_correction(
     income = _get_income(db, org_id, income_id)
     changes = payload.model_dump(exclude_unset=True)
     reason = (changes.pop("reason", None) or "").strip() or PREVIEW_REASON
+    # Se muestra como quedaría al confirmar; `tax_review` dice qué confirmar.
+    preview_changes, review = tax_review.for_preview(db, org_id, income, changes)
     result = preview_correction(
         db,
         org_id,
         income,
-        lambda: service.apply_income_update(db, org_id, income, changes, user.id, reason),
+        lambda: service.apply_income_update(db, org_id, income, preview_changes, user.id, reason),
     )
-    return CorrectionPreview(**result)
+    return CorrectionPreview(**result, tax_review=review)
 
 
 @router.patch("/{income_id}", response_model=IncomeRead)
