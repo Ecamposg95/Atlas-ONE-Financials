@@ -39,6 +39,7 @@ import { Dialogs } from '@/components/ui/Dialogs'
 import { Toasts } from '@/components/ui/Toasts'
 import { AppFooter } from '@/components/layout/AppFooter'
 import { AppHeader } from '@/components/layout/AppHeader'
+import { NoticeBanner } from '@/features/whats-new/NoticeBanner'
 import { WhatsNewMount } from '@/features/whats-new/WhatsNew'
 
 type BadgeKey = 'overdue' | 'cash' | 'proposals'
@@ -300,6 +301,8 @@ export function AppLayout() {
           onOpenNav={() => setNavOpen(true)}
           onOpenPalette={() => setPaletteOpen(true)}
         />
+        {/* Avisos previos (mantenimiento): entre el encabezado y el contenido, fuera de lo que se desplaza. */}
+        <NoticeBanner />
         {/* `relative`: lo absoluto de las pantallas se desplaza con ellas dentro
             de main en vez de medirse contra la ventana. */}
         <main ref={mainRef} className="relative min-w-0 flex-1 overflow-y-auto overflow-x-hidden">

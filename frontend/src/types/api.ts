@@ -1472,6 +1472,19 @@ export interface ReleaseGroup {
   notas: ReleaseNote[]
 }
 
+/** Lista 4 · 12: aviso previo (mantenimiento) vigente. */
+export interface Notice {
+  id: string
+  titulo: string
+  mensaje: string
+  desde: string
+  hasta: string
+}
+
+export interface NoticesResponse {
+  items: Notice[]
+}
+
 export interface ReleasesResponse {
   items: ReleaseGroup[]
   total: number
