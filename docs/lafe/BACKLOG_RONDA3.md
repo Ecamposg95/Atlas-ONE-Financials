@@ -224,7 +224,7 @@ El 10-dic La Fe mandó doce pendientes «para el proveedor». Todos los pidió *
 | Lote | Tareas | Tam. | Estado |
 |---|---|---|---|
 | **4a** · Sin bloqueo | L4-1 archivar con saldo $0 y reactivar · L4-2 sucursal y contribuyente en Corregir (reverso y reemisión si está pagado) · L4-6 columna «Estado» y «Importar como pendientes» · L4-8 marca «puede reabrir periodos» por miembro y bloqueos de mes cerrado fuera del motor · L4-12 avisos previos (`avisos/*.json`, banda en la app) | S–M | ✅ Integrada el 10-dic (PR de la ola 4a) |
-| **4b** · Respondida por Abraham el 10-dic | L4-5 regularizar una cuenta de control contra patrimonio · L4-9 débito y crédito identificados por sucursal · L4-12 excluir un ingreso suelto | S–M | Bloqueado |
+| **4b** · Respondida por Abraham el 10-dic | L4-5 regularizar una cuenta de control contra patrimonio · L4-9 débito y crédito identificados por sucursal · L4-12 excluir un ingreso suelto | S–M | ✅ Integrada el 10-dic |
 | **P** · Préstamos completos | Folio del contrato, acreedor, IVA de intereses (1190), seguro, número de cuota, tabla con `payment_day`, cuotas próximas en Por pagar (solo lectura), revertir un pago y cancelar con póliza espejo | L | Jessica: IVA sobre interés y seguro |
 | **NP4** · Liquidar contra depósito existente | El renglón del estado de cuenta liga el depósito ya capturado en vez de crear otro | M | Liza: ¿los depósitos de NetPay de nov-dic ya se capturaron? |
 | **E2** · Renglones y XML recibido | `expense_lines` con sucursal por renglón (L4-3), lectura del CFDI recibido: UUID, RFC, conceptos, IVA (L4-4), póliza con varias bases | L | Abraham: categoría por renglón o por factura |
@@ -245,8 +245,15 @@ El 10-dic La Fe mandó doce pendientes «para el proveedor». Todos los pidió *
 - **L4-2:** en pantalla se llama «Unidad», como en el resto de la app. Vale también para ingresos. Con CFDI timbrado vigente no cambia el contribuyente (hay que cancelar el CFDI).
 - **L4-6:** el efectivo siempre se importa pagado. Lo que se importa sin estado sigue entrando como pagado.
 
+#### Decisiones por defecto de la 4b
+
+- **L4-5:** el sentido lo dicta llevar la cuenta de dinero hacia $0; Jessica elige la cuenta de patrimonio. Caso La Fe: −$271,356.00 contra 3901 → Cargo 1100 / Abono 3901 por $271,356.00. Fecha en mes abierto, no antes del corte; motivo obligatorio; se deshace una vez con póliza espejo. No reescribe la apertura: noviembre no cambia. Disponible para cualquier cuenta de efectivo, banco u otra, sólo roles contables.
+- **L4-9:** la forma de cobro vive en el movimiento (`payment_method`: TARJETA_DEBITO, TARJETA_CREDITO, PASARELA para liga). Lo importado de Toronja antes del 10-dic queda como «Tarjeta sin distinguir». Corregir conserva la forma.
+- **L4-12:** sólo ingresos (no por cobrar ni sus cobros). No lo bloquea el mes cerrado porque no toca el libro. Se aplica donde ya se aplicaba la exclusión por proyecto: estado de resultados, Inicio, Análisis, venta por unidad y ventas por forma de cobro. Balanza, diario, balance y CONTPAQi no cambian.
+
 #### Después del despliegue de la 4a
 
+- Cuando Jessica confirme la cuenta, regularizar «Diferencias de efectivo por identificar» con «Regularizar contra patrimonio» (4b).
 - Liza (dueña; en el sistema hoy es administradora) o la cuenta «Laboratorios La Fe» (rol dueño) marca a Abraham y a Liza en Configuración → Equipo → «Reabre periodos». Mientras nadie esté marcado, Jessica también puede reabrir.
 
 ### Calendario indicativo
