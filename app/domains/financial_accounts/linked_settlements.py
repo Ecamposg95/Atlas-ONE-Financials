@@ -329,7 +329,9 @@ def _load_movement(db: Session, org_id: str, transaction_id: str, lock: bool = F
         FinancialTransaction.organization_id == org_id,
     )
     if lock:
-        query = query.with_for_update()
+        # `of=`: el modelo carga relaciones con outer join y PostgreSQL no
+        # bloquea el lado anulable de un outer join.
+        query = query.with_for_update(of=FinancialTransaction)
     transaction = query.first()
     if transaction is None:
         raise LookupError("El movimiento del banco no existe.")
