@@ -59,6 +59,7 @@ TRACKED_FIELDS: dict[str, tuple[str, ...]] = {
         "cfdi_use",
         "cfdi_payment_form",
         "cfdi_payment_method",
+        "exclude_from_revenue",
     ),
     "payable": (
         "amount",

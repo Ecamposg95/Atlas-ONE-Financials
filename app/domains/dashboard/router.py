@@ -8,7 +8,7 @@ from app.core.company_date import organization_today
 from app.domains.dashboard import attention, service, today
 from app.domains.dashboard.period import PRESETS, Period, PeriodError, resolve_period
 from app.domains.dashboard.schemas import DashboardAttention, DashboardToday
-from app.domains.reports.router import project_exclusion
+from app.domains.reports.router import income_exclusion, project_exclusion
 from app.models.organization import OrganizationMember
 from app.security.deps import get_current_membership, get_current_org_id
 
@@ -38,6 +38,7 @@ def dashboard_summary(
     fiscal_entity_id: str | None = Query(default=None),
     period: Period = Depends(period_params),
     excluded: list[str] = Depends(project_exclusion),
+    flagged_incomes: bool = Depends(income_exclusion),
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
 ):
@@ -48,6 +49,7 @@ def dashboard_summary(
         fiscal_entity_id=fiscal_entity_id,
         period=period,
         exclude_project_ids=excluded,
+        exclude_flagged_incomes=flagged_incomes,
     )
 
 

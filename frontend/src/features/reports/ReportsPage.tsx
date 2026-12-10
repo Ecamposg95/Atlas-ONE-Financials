@@ -212,26 +212,59 @@ const TAB_KEYS: Tab[] = ['pl', 'balance', 'flow', 'ventas', 'iva', 'cartera', 'p
  *  contra la balanza, y el atajo para verlo todo. */
 function ExcludedRevenueNote({
   total,
+  incomesCount = 0,
+  incomesTotal = 0,
+  start,
+  end,
   includeExcluded,
   onToggle,
 }: {
   total: number
+  /** L4-12: ingresos sueltos marcados «Excluido de ventas» (parte de `total`). */
+  incomesCount?: number
+  incomesTotal?: number
+  start: string
+  end: string
   includeExcluded: boolean
   onToggle: () => void
 }) {
   if (!includeExcluded && !Number(total)) return null
+  const fromProjects = Number(total) - Number(incomesTotal)
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-2 px-3 py-2 text-xs text-muted">
       {includeExcluded ? (
-        <span>Incluye los proyectos marcados «No cuenta como ingreso».</span>
+        <span>Incluye los proyectos marcados «No cuenta como ingreso» y los ingresos excluidos de ventas.</span>
       ) : (
         <span>
-          Excluido: <span className="figures text-ink">{formatMoney(total)}</span> de proyectos que no cuentan
-          como ingreso. Ingresos + excluido = lo que dice la balanza.
+          Excluido: <span className="figures text-ink">{formatMoney(total)}</span>
+          {incomesCount > 0 ? (
+            <>
+              {fromProjects > 0 ? (
+                <>
+                  {' '}
+                  (<span className="figures">{formatMoney(fromProjects)}</span> de proyectos que no cuentan como
+                  ingreso y{' '}
+                </>
+              ) : (
+                ' ('
+              )}
+              <Link
+                to={`/ingresos?excluidos=1&desde=${start}&hasta=${end}`}
+                className="font-medium text-accent underline-offset-2 hover:underline"
+              >
+                {incomesCount} {incomesCount === 1 ? 'ingreso excluido' : 'ingresos excluidos'} por{' '}
+                <span className="figures">{formatMoney(incomesTotal)}</span>
+              </Link>
+              )
+            </>
+          ) : (
+            ' de proyectos que no cuentan como ingreso'
+          )}
+          . Ingresos + excluido = lo que dice la balanza.
         </span>
       )}
       <button type="button" onClick={onToggle} className="font-medium text-accent hover:underline">
-        {includeExcluded ? 'Quitar esos proyectos' : 'Ver con todo'}
+        {includeExcluded ? 'Quitar lo excluido' : 'Ver con todo'}
       </button>
     </div>
   )
@@ -497,6 +530,10 @@ export function ReportsPage() {
           />
           <ExcludedRevenueNote
             total={profitLossQuery.data.total_excluded ?? 0}
+            incomesCount={profitLossQuery.data.excluded_incomes_count ?? 0}
+            incomesTotal={Number(profitLossQuery.data.excluded_incomes_total ?? 0)}
+            start={start}
+            end={end}
             includeExcluded={includeExcluded}
             onToggle={() => setIncludeExcluded(!includeExcluded)}
           />

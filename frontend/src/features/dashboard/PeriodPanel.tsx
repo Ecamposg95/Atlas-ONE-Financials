@@ -131,7 +131,7 @@ export function PeriodResultsPanel({ summary }: { summary: DashboardSummary }) {
   const previousEmpty = !compare || (Number(summary.previous_revenue) === 0 && Number(summary.previous_expenses) === 0)
   const empty = revenue === 0 && expenses === 0 && previousEmpty
   const started = summary.comparison?.tracking_start ?? null
-  // R3-12: lo que se quitó de ventas por proyectos marcados fuera de ingresos.
+  // R3-12: lo que se quitó de ventas por proyectos marcados fuera de ingresos y (L4-12) ingresos excluidos de ventas.
   const excluded = Number((summary as DashboardSummary & Partial<DashboardSummaryExclusion>).excluded_revenue ?? 0)
 
   return (
@@ -192,7 +192,7 @@ export function PeriodResultsPanel({ summary }: { summary: DashboardSummary }) {
       <p className="mt-3 text-[11px] text-muted">
         Ventas y gastos sin IVA, de tu contabilidad. El dinero y los pendientes de arriba son de hoy.
         {excluded > 0
-          ? ` Las ventas no incluyen ${formatMoney(excluded)} de proyectos que no cuentan como ingreso.`
+          ? ` Las ventas no incluyen ${formatMoney(excluded)} excluidos (proyectos que no cuentan como ingreso o ingresos excluidos de ventas).`
           : ''}
       </p>
     </section>
