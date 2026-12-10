@@ -202,7 +202,7 @@ Ola 4 ─ 4a │ 4b* │ P* │ NP4* │ E2* │ I6*   (Lista 4 del 10-dic; * bl
 
 ### Ola 4 · «Lista 4» de La Fe (10-dic) y lo bloqueado
 
-El 10-dic La Fe mandó doce pendientes «para el proveedor». Todos los pidió **Abraham**: las dudas de esta lista se le hacen a él. Cotejados contra `main` (`ec4f812`).
+El 10-dic La Fe mandó doce pendientes «para el proveedor». Todos los pidió **Abraham (CFO)**; **Liza es la dueña**. Las dudas de esta lista se le hacen a Abraham. Cotejados contra `main` (`ec4f812`).
 
 | # | Punto | Estado en `main` | Lote |
 |---|---|---|---|
@@ -224,11 +224,17 @@ El 10-dic La Fe mandó doce pendientes «para el proveedor». Todos los pidió *
 | Lote | Tareas | Tam. | Estado |
 |---|---|---|---|
 | **4a** · Sin bloqueo | L4-1 archivar con saldo $0 y reactivar · L4-2 sucursal y contribuyente en Corregir (reverso y reemisión si está pagado) · L4-6 columna «Estado» y «Importar como pendientes» · L4-8 marca «puede reabrir periodos» por miembro y bloqueos de mes cerrado fuera del motor · L4-12 avisos previos (`avisos/*.json`, banda en la app) | S–M | ✅ Integrada el 10-dic (PR de la ola 4a) |
-| **4b** · Espera respuesta de Abraham | L4-5 aportación o retiro de socio con dinero · L4-9 débito y crédito por separado · L4-12 excluir un ingreso suelto | S–M | Bloqueado |
+| **4b** · Respondida por Abraham el 10-dic | L4-5 regularizar una cuenta de control contra patrimonio · L4-9 débito y crédito identificados por sucursal · L4-12 excluir un ingreso suelto | S–M | ✅ Integrada el 10-dic |
 | **P** · Préstamos completos | Folio del contrato, acreedor, IVA de intereses (1190), seguro, número de cuota, tabla con `payment_day`, cuotas próximas en Por pagar (solo lectura), revertir un pago y cancelar con póliza espejo | L | Jessica: IVA sobre interés y seguro |
 | **NP4** · Liquidar contra depósito existente | El renglón del estado de cuenta liga el depósito ya capturado en vez de crear otro | M | Liza: ¿los depósitos de NetPay de nov-dic ya se capturaron? |
 | **E2** · Renglones y XML recibido | `expense_lines` con sucursal por renglón (L4-3), lectura del CFDI recibido: UUID, RFC, conceptos, IVA (L4-4), póliza con varias bases | L | Abraham: categoría por renglón o por factura |
 | **I6** · Cierre de caja de Toronja | Kind propio y comparación del corte por sucursal (L4-10) | M | Archivo real del mismo día que el de ventas |
+
+#### Respuestas de Abraham (10-dic) que destraban la 4b
+
+- **L4-5.** No es aportación ni retiro: es regularizar la apertura. Una diferencia de caja que quedó en una cuenta de control, cuando Jessica determine que corresponde a la apertura, se lleva contra la cuenta de patrimonio que ella indique, con una póliza en un mes abierto, sin simular depósito ni retiro, sin tocar meses cerrados y en la bitácora. → «Regularizar contra patrimonio» en la cuenta.
+- **L4-9.** Un solo procesador (NetPay). Débito y crédito se identifican y reportan por separado por sucursal, desde la captura o el archivo de Toronja; el saldo de NetPay y la conciliación del depósito con su comisión no cambian; las liquidaciones no se separan por tarjeta. Los cobros por liga son otra forma de cobro, no una división de tarjeta. → forma de cobro en el ingreso y reporte «Ventas por unidad y forma de cobro».
+- **L4-12.** El proyecto sirve para lo recurrente («Depósitos de nómina»). Además, excluir un ingreso puntual de ventas e ingresos operativos, reversible, sin borrar el movimiento ni cambiar saldos o contabilidad, y sin afectar ventas reales ni cuentas por cobrar (JATCO). → marca «Excluido de ventas» en el ingreso.
 
 #### Decisiones por defecto de la 4a (se confirman con Abraham)
 
@@ -239,9 +245,16 @@ El 10-dic La Fe mandó doce pendientes «para el proveedor». Todos los pidió *
 - **L4-2:** en pantalla se llama «Unidad», como en el resto de la app. Vale también para ingresos. Con CFDI timbrado vigente no cambia el contribuyente (hay que cancelar el CFDI).
 - **L4-6:** el efectivo siempre se importa pagado. Lo que se importa sin estado sigue entrando como pagado.
 
+#### Decisiones por defecto de la 4b
+
+- **L4-5:** el sentido lo dicta llevar la cuenta de dinero hacia $0; Jessica elige la cuenta de patrimonio. Caso La Fe: −$271,356.00 contra 3901 → Cargo 1100 / Abono 3901 por $271,356.00. Fecha en mes abierto, no antes del corte; motivo obligatorio; se deshace una vez con póliza espejo. No reescribe la apertura: noviembre no cambia. Disponible para cualquier cuenta de efectivo, banco u otra, sólo roles contables.
+- **L4-9:** la forma de cobro vive en el movimiento (`payment_method`: TARJETA_DEBITO, TARJETA_CREDITO, PASARELA para liga). Lo importado de Toronja antes del 10-dic queda como «Tarjeta sin distinguir». Corregir conserva la forma.
+- **L4-12:** sólo ingresos (no por cobrar ni sus cobros). No lo bloquea el mes cerrado porque no toca el libro. Se aplica donde ya se aplicaba la exclusión por proyecto: estado de resultados, Inicio, Análisis, venta por unidad y ventas por forma de cobro. Balanza, diario, balance y CONTPAQi no cambian.
+
 #### Después del despliegue de la 4a
 
-- El dueño de La Fe (o quien tenga acceso a la cuenta «Laboratorios La Fe») marca a Abraham y a Liza en Configuración → Equipo → «Reabre periodos». Mientras nadie esté marcado, Jessica también puede reabrir.
+- Cuando Jessica confirme la cuenta, regularizar «Diferencias de efectivo por identificar» con «Regularizar contra patrimonio» (4b).
+- Liza (dueña; en el sistema hoy es administradora) o la cuenta «Laboratorios La Fe» (rol dueño) marca a Abraham y a Liza en Configuración → Equipo → «Reabre periodos». Mientras nadie esté marcado, Jessica también puede reabrir.
 
 ### Calendario indicativo
 
@@ -279,15 +292,12 @@ El head actual es `20261214_03` (ola 2 en producción). Se reserva el orden para
 
 ## 7. Bloqueos y preguntas
 
-_Reestructurado el 10-dic. Las listas 3 y 4 las pidió Abraham: lo de producto va con él; lo contable con Jessica; los datos y archivos con Liza. Cada pregunta dice qué lote destraba._
+_Reestructurado el 10-dic. Liza es la dueña y Abraham el CFO; las listas 3 y 4 las pidió Abraham: lo de producto va con él; lo contable con Jessica; los datos y archivos con Liza. Cada pregunta dice qué lote destraba._
 
-### Abraham (dueño de las listas)
+### Abraham (CFO, pidió las listas)
 
 | Pregunta | Destraba | Mientras tanto |
 |---|---|---|
-| **L4-5** ¿Qué asiento contra patrimonio quieren hacer? Un ejemplo: ¿aportación de socio al banco, retiro, traspaso entre capital y resultados? | 4b | Las pólizas manuales ya aceptan 3100, 3200 y 3901 |
-| **L4-9** ¿Débito y crédito van a procesadores distintos con comisión distinta, o solo quieren verlos separados en el reporte? | 4b | Se siguen sumando como «tarjeta» |
-| **L4-12** ¿Basta con excluir por proyecto (ya existe), o necesitan excluir ingresos sueltos? ¿Cuáles, con un ejemplo? | 4b | Excluir por proyecto |
 | **L4-12** ¿Quién recibe los avisos de mantenimiento además de verlos en la app, y por qué medio? ¿Confirman la ventana martes y jueves de 7:00 a 8:00? | 4a (aviso) | Banda en la app |
 | **L4-1** ¿Archivar solo con saldo $0, o también con saldo y un aviso? | 4a | Solo con $0 |
 | **L4-8** ¿Qué lograron mover con un mes cerrado? Con el caso concreto confirmamos que quedó cubierto | 4a | Auditamos los caminos de escritura |
@@ -318,7 +328,7 @@ _Reestructurado el 10-dic. Las listas 3 y 4 las pidió Abraham: lo de producto v
 | ¿Las ventas con tarjeta se capturan en NetPay o directo en el banco? | NP4 |
 | «Depósitos de nómina»: ¿ingreso real o dinero de paso? | L4-12 |
 
-**Resueltas:** quién marca una cuenta de control (dueño, administrador o contador, 9-dic); la lista de subcategorías (La Fe las da de alta); quién reabre periodos (Abraham y Liza, 10-dic); por qué el corte al 1-dic (se atendió con «Cuadrar con el saldo de hoy»).
+**Resueltas:** quién marca una cuenta de control (dueño, administrador o contador, 9-dic); la lista de subcategorías (La Fe las da de alta); quién reabre periodos (Abraham y Liza, 10-dic); L4-5, L4-9 y L4-12 (Abraham, 10-dic: ver Ola 4); por qué el corte al 1-dic (se atendió con «Cuadrar con el saldo de hoy»).
 
 ### Archivos que necesitamos
 Que los manden tal como salen del sistema, sin abrirlos ni volver a guardarlos:

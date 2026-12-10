@@ -123,6 +123,16 @@ class IncomeRead(BaseModel):
     cfdi_use: str | None = None
     cfdi_payment_form: str | None = None
     cfdi_payment_method: str | None = None
+    # L4-12: fuera de ventas e ingresos operativos (no toca el libro).
+    exclude_from_revenue: bool = False
+    exclude_reason: str | None = None
+
+
+class RevenueExclusionUpdate(BaseModel):
+    """Excluir de ventas o volver a incluir. El motivo es obligatorio al excluir."""
+
+    exclude: bool
+    reason: str | None = Field(default=None, max_length=500)
 
 
 class CorrectionPreviewLine(BaseModel):

@@ -57,10 +57,12 @@ def live_sales(
     business_unit_id: str | None = None,
     fiscal_entity_id: str | None = None,
     exclude_project_ids: list[str] | None = None,
+    exclude_flagged_incomes: bool = True,
 ) -> dict[date, Decimal]:
     """Venta registrada en Atlas Financials por periodo: ingresos de la categoría de
     ventas más las cuentas por cobrar de esa categoría, sin cancelados ni los
-    proyectos fuera de ingresos (R3-12)."""
+    proyectos fuera de ingresos (R3-12) ni los ingresos marcados fuera de ventas
+    (L4-12)."""
     category_id = _resolved_toronja_settings(db, organization_id)["income_category_id"]
     if category_id is None:
         return {}
@@ -83,6 +85,8 @@ def live_sales(
             query = query.filter(model.fiscal_entity_id == fiscal_entity_id)
         if exclude_project_ids:
             query = query.filter(_outside(model, exclude_project_ids))
+        if exclude_flagged_incomes and model is Income:
+            query = query.filter(Income.exclude_from_revenue.is_(False))
         for day, amount in query.all():
             totals[_period(day, grain)] += Decimal(amount or 0)
     return dict(totals)
@@ -141,6 +145,7 @@ def _points(
     business_unit_id: str | None,
     fiscal_entity_id: str | None,
     exclude_project_ids: list[str] | None = None,
+    exclude_flagged_incomes: bool = True,
 ) -> list[dict]:
     live = live_sales(
         db,
@@ -151,6 +156,7 @@ def _points(
         business_unit_id,
         fiscal_entity_id,
         exclude_project_ids,
+        exclude_flagged_incomes,
     )
     hist: dict[date, Decimal] = {}
     if opening and not fiscal_entity_id:
@@ -184,9 +190,11 @@ def series(
     compare: str | None = None,
     dataset: str = "sales",
     exclude_project_ids: list[str] | None = None,
+    exclude_flagged_incomes: bool = True,
 ) -> dict:
     """`exclude_project_ids` en None = los proyectos marcados como fuera de
-    ingresos; una lista (aunque vacía) manda tal cual."""
+    ingresos; una lista (aunque vacía) manda tal cual. Los ingresos marcados
+    fuera de ventas salen salvo `exclude_flagged_incomes=False`."""
     if (dataset, metric) not in SERIES or grain not in ("day", "month"):
         raise ValueError("Serie no disponible")
     if end < start:
@@ -197,7 +205,16 @@ def series(
         exclude_project_ids = excluded_project_ids(db, organization_id)
 
     points = _points(
-        db, organization_id, opening, start, end, grain, business_unit_id, fiscal_entity_id, exclude_project_ids
+        db,
+        organization_id,
+        opening,
+        start,
+        end,
+        grain,
+        business_unit_id,
+        fiscal_entity_id,
+        exclude_project_ids,
+        exclude_flagged_incomes,
     )
     previous = None
     comparison = None
@@ -217,6 +234,7 @@ def series(
                 business_unit_id,
                 fiscal_entity_id,
                 exclude_project_ids,
+                exclude_flagged_incomes,
             )
             if comparable_from(data_start, p["period"])
         ]
@@ -308,7 +326,8 @@ def sales_by_unit_day(
 ) -> dict[tuple[str, date], Decimal]:
     """Venta diaria por unidad: histórico (`sales_daily` con unidad) antes del
     corte y lo registrado desde el corte. Sin corte, sólo lo registrado. Sin
-    `exclude_project_ids`, quita los proyectos marcados fuera de ingresos."""
+    `exclude_project_ids`, quita los proyectos marcados fuera de ingresos. Los
+    ingresos marcados fuera de ventas (L4-12) nunca cuentan."""
     if exclude_project_ids is None:
         exclude_project_ids = excluded_project_ids(db, organization_id)
     totals: dict[tuple[str, date], Decimal] = defaultdict(lambda: ZERO)
@@ -333,6 +352,8 @@ def sales_by_unit_day(
                     query = query.filter(model.fiscal_entity_id == fiscal_entity_id)
                 if exclude_project_ids:
                     query = query.filter(_outside(model, exclude_project_ids))
+                if model is Income:
+                    query = query.filter(Income.exclude_from_revenue.is_(False))
                 for unit_id, day, amount in query.all():
                     totals[(unit_id, day)] += Decimal(amount or 0)
     if opening and not fiscal_entity_id and start < opening:

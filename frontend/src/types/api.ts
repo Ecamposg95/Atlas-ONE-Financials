@@ -401,6 +401,9 @@ export interface Income extends Dimensioned, CfdiOperationFields, TaxFields {
   notes: string | null
   paid_at: string | null
   created_at: string
+  /** L4-12: fuera de ventas e ingresos operativos (no toca el libro). */
+  exclude_from_revenue?: boolean
+  exclude_reason?: string | null
 }
 
 export interface Expense extends Dimensioned, TaxFields {
@@ -645,6 +648,8 @@ export interface CashFlow {
   opening_cash: number
   inflows: number
   outflows: number
+  /** L4-5: regularizaciones contra patrimonio del periodo (neto, con signo); no son entradas ni salidas. */
+  equity_adjustments: number
   closing_cash: number
 }
 
@@ -1587,6 +1592,9 @@ export interface ProfitLossExclusion {
   excluded_project_ids: string[]
   excluded_revenue: ReportLine[]
   total_excluded: number
+  /** L4-12: ingresos sueltos marcados «Excluido de ventas» (ya van en `total_excluded`). */
+  excluded_incomes_count?: number
+  excluded_incomes_total?: number
 }
 
 /** Los saldos iniciales existen desde la fecha de corte: un periodo que empieza
@@ -1632,4 +1640,41 @@ export interface ImportKindInfo {
   fields: ImportKindField[]
   required: string[]
   defaults: ImportKindDefault[]
+}
+
+/** L4-9: ventas cobradas por unidad y forma de cobro (`/reports/sales-by-method`). */
+export interface SalesByMethod {
+  start: string
+  end: string
+  columns: { key: string; label: string }[]
+  units: ({ business_unit_id: string | null; name: string; total: string } & Record<string, string | null>)[]
+  totals: Record<string, string>
+}
+
+/** L4-5 · Regularizar una cuenta de dinero contra patrimonio: vista previa de la póliza. */
+export interface EquityRegularizationPreview {
+  account_id: string
+  account_name: string
+  equity_account_id: string
+  equity_account_code: string
+  equity_account_name: string
+  date: string
+  balance_before: string
+  /** Cambio del saldo de la cuenta de dinero: positivo sube, negativo baja. */
+  delta: string
+  balance_after: string
+  lines: { code: string; name: string; debit: string; credit: string }[]
+  explanation: string
+}
+
+export interface EquityRegularization {
+  id: string
+  date: string
+  delta: string
+  equity_code: string | null
+  description: string
+  folio: string
+  journal_entry_id: string
+  reversed: boolean
+  reversal_folio: string | null
 }

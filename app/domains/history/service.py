@@ -62,6 +62,7 @@ FIELD_META: dict[str, tuple[str, str, type | None]] = {
     "fee_rate": ("Comisión", "rate", None),
     "status": ("Estado", "status", None),
     "active": ("Activa", "bool", None),
+    "exclude_from_revenue": ("Excluido de ventas", "bool", None),
     "category_id": ("Categoría", "ref", Category),
     "parent_id": ("Categoría padre", "ref", Category),
     "financial_account_id": ("Cuenta", "ref", FinancialAccount),

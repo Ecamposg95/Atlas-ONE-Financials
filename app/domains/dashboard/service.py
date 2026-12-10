@@ -21,7 +21,12 @@ from app.models.financial_account import (
 from app.models.organization import Organization
 from app.models.payable import Payable
 from app.models.receivable import Receivable
-from app.models.transaction import INFLOW_TYPES, FinancialTransaction, not_opening_adjustment
+from app.models.transaction import (
+    INFLOW_TYPES,
+    FinancialTransaction,
+    not_balance_adjustment,
+    not_opening_adjustment,
+)
 from app.services.accounting.engine import account_type_balance
 from app.services.dimensions import project_transaction_match, transaction_filters
 
@@ -169,8 +174,9 @@ def cash_flow_series(
             FinancialTransaction.organization_id == organization_id,
             FinancialTransaction.status == "ACTIVE",
             FinancialTransaction.date >= series_start,
-            # Un ajuste de apertura no es dinero que entró ni salió en el mes.
-            not_opening_adjustment(),
+            # Un ajuste de apertura (o una regularización contra patrimonio) no
+            # es dinero que entró ni salió en el mes.
+            not_balance_adjustment(),
             *transaction_filters(business_unit_id, fiscal_entity_id),
         )
         .all()
@@ -281,6 +287,7 @@ def summary(
     fiscal_entity_id: str | None = None,
     period: Period | None = None,
     exclude_project_ids: list[str] | None = None,
+    exclude_flagged_incomes: bool = False,
 ) -> dict:
     """El tablero de Inicio. Con unidad o contribuyente, cada cifra es sólo de
     esa dimensión; sin ellos, el negocio completo, como siempre.
@@ -315,11 +322,15 @@ def summary(
         db, organization_id, "EXPENSE", start=period.previous_start, end=previous_end, **dims
     )
     # R3-12: lo de proyectos fuera de ingresos no es venta del negocio.
+    # L4-12: tampoco los ingresos sueltos marcados «Excluido de ventas».
     excluded = list(exclude_project_ids or [])
-    excluded_revenue = excluded_revenue_total(db, organization_id, excluded, period.start, period.end, **dims)
+    flagged = exclude_flagged_incomes
+    excluded_revenue = excluded_revenue_total(
+        db, organization_id, excluded, period.start, period.end, flagged_incomes=flagged, **dims
+    )
     monthly_revenue -= excluded_revenue
     previous_revenue -= excluded_revenue_total(
-        db, organization_id, excluded, period.previous_start, previous_end, **dims
+        db, organization_id, excluded, period.previous_start, previous_end, flagged_incomes=flagged, **dims
     )
 
     # Series de 6 meses desde movimientos
@@ -334,8 +345,9 @@ def summary(
             FinancialTransaction.organization_id == organization_id,
             FinancialTransaction.status == "ACTIVE",
             FinancialTransaction.date >= series_start,
-            # Un ajuste de apertura no es dinero que entró ni salió en el mes.
-            not_opening_adjustment(),
+            # Un ajuste de apertura (o una regularización contra patrimonio) no
+            # es dinero que entró ni salió en el mes.
+            not_balance_adjustment(),
             *transaction_filters(business_unit_id, fiscal_entity_id),
         )
         .all()
@@ -361,7 +373,7 @@ def summary(
             operations[key]["revenue"] += amount
         elif transaction_type == "EXPENSE":
             operations[key]["expenses"] += amount
-    if excluded:
+    if excluded or flagged:
         excluded_rows = (
             db.query(FinancialTransaction.date, FinancialTransaction.amount)
             .filter(
@@ -370,7 +382,7 @@ def summary(
                 FinancialTransaction.transaction_type == "INCOME",
                 FinancialTransaction.date >= series_start,
                 not_opening_adjustment(),
-                project_transaction_match(excluded),
+                project_transaction_match(excluded, flagged_incomes=flagged),
                 *transaction_filters(business_unit_id, fiscal_entity_id),
             )
             .all()

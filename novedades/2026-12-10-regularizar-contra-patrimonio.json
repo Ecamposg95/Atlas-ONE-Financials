@@ -1,0 +1,11 @@
+{
+  "fecha": "2026-12-10",
+  "titulo": "Regulariza una diferencia de la apertura contra patrimonio",
+  "modulo": "Cuentas",
+  "cambios": [
+    "En Cuentas, el dueño, el administrador o el contador ven «Regularizar contra patrimonio» en una cuenta de efectivo, banco u otra con saldo. Sirve para la diferencia que la contadora determine que es de la apertura, como la de una cuenta de control.",
+    "Se elige la cuenta de patrimonio (por ejemplo 3200 Resultados acumulados o 3901 Saldos de apertura por identificar), el monto (por omisión todo el saldo), la fecha en un mes abierto y el motivo. Antes de asentar se ve la póliza.",
+    "No se registra como venta ni gasto, no simula un depósito ni un retiro y no toca meses cerrados. La póliza queda en el diario y en el historial; en el flujo de efectivo aparece en su propio renglón, «Ajustes contra patrimonio».",
+    "Se puede deshacer desde la misma ventana: se asienta la póliza espejo y la original se conserva."
+  ]
+}

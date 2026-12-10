@@ -83,6 +83,15 @@ const PAYMENT_OPTIONS = [
   { value: 'TARJETA_CREDITO', label: 'Tarjeta de crédito' },
 ]
 
+// L4-9: la forma de cobro identifica débito, crédito y liga aunque todo caiga
+// en el mismo procesador; el reporte «Ventas por forma de cobro» la suma por unidad.
+const INCOME_PAYMENT_OPTIONS = [
+  ...PAYMENT_OPTIONS,
+  { value: 'PASARELA', label: 'Liga de pago' },
+  { value: 'OTRO', label: 'Otra' },
+]
+const PROCESSOR_METHODS = new Set(['TARJETA_DEBITO', 'TARJETA_CREDITO', 'PASARELA'])
+
 const normalized = (text: string) =>
   text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
 
@@ -211,6 +220,8 @@ export function OperationsPage({ config }: { config: Config }) {
     tax_treatment: searchParams.get('iva') ?? '',
     // R2·HU-08: `?proveedor=&grupo=` llega de la vista de grupos de proveedores.
     ...(config.kind === 'expense' ? vendorFilterFromUrl(searchParams) : EMPTY_VENDOR_FILTER),
+    // L4-12: `?excluidos=1` llega del estado de resultados: los excluidos de ventas.
+    excluded_only: config.kind === 'income' && searchParams.get('excluidos') === '1',
   })
   const emptyFilters = {
     q: '',
@@ -221,6 +232,7 @@ export function OperationsPage({ config }: { config: Config }) {
     ...EMPTY_DIMENSIONS,
     ...EMPTY_FINE_FILTERS,
     ...EMPTY_VENDOR_FILTER,
+    excluded_only: false,
   }
   const setFilters = (next: Partial<typeof filters>) => {
     setFiltersState({ ...filters, ...next })
@@ -231,6 +243,7 @@ export function OperationsPage({ config }: { config: Config }) {
     Number(Boolean(filters.start || filters.end)) +
     Number(Boolean(filters.project_id)) +
     Number(filters.non_deductible) +
+    Number(filters.excluded_only) +
     Number(Boolean(filters.business_unit_id)) +
     Number(Boolean(filters.fiscal_entity_id)) +
     countFineFilters(filters) +
@@ -295,6 +308,7 @@ export function OperationsPage({ config }: { config: Config }) {
     ...(filters.end ? { end: filters.end } : {}),
     ...(filters.project_id ? { project_id: filters.project_id } : {}),
     ...(filters.non_deductible ? { non_deductible: true } : {}),
+    ...(filters.excluded_only ? { excluded_from_revenue: true } : {}),
     ...dimensionParams(filters),
     ...fineFilterParams(filters),
     ...vendorFilterParams(filters),
@@ -767,6 +781,12 @@ export function OperationsPage({ config }: { config: Config }) {
               onRemove={() => setFilters({ non_deductible: false })}
             />
           ) : null}
+          {filters.excluded_only ? (
+            <FilterChip
+              label="Sólo excluidos de ventas"
+              onRemove={() => setFilters({ excluded_only: false })}
+            />
+          ) : null}
           <DimensionChips value={filters} onChange={setFilters} />
           <FineFilterChips
             value={filters}
@@ -835,6 +855,17 @@ export function OperationsPage({ config }: { config: Config }) {
                   className="h-4 w-4 accent-[hsl(var(--accent))]"
                 />
                 Sólo no deducibles
+              </label>
+            ) : null}
+            {config.kind === 'income' ? (
+              <label className="flex cursor-pointer items-center gap-1.5 text-sm">
+                <input
+                  type="checkbox"
+                  checked={filters.excluded_only}
+                  onChange={(event) => setFilters({ excluded_only: event.target.checked })}
+                  className="h-4 w-4 accent-[hsl(var(--accent))]"
+                />
+                Sólo excluidos de ventas
               </label>
             ) : null}
             <button
@@ -1008,6 +1039,11 @@ export function OperationsPage({ config }: { config: Config }) {
                       <span className="truncate">· {item.business_unit_name}</span>
                     ) : null}
                     <StatusBadge status={item.status} paidLabel={config.paidLabel} />
+                    {item.exclude_from_revenue ? (
+                      <span className="rounded-full bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-muted">
+                        Excluido de ventas
+                      </span>
+                    ) : null}
                     {item.deductibility_warning ? (
                       <span className="rounded-full bg-warn/10 px-1.5 py-0.5 text-[11px] font-medium text-warn">
                         No deducible
@@ -1068,6 +1104,11 @@ export function OperationsPage({ config }: { config: Config }) {
               ) : null}
               <td className="px-3 py-2.5">
                 <StatusBadge status={item.status} paidLabel={config.paidLabel} />
+                {item.exclude_from_revenue ? (
+                  <span className="ml-1 rounded-full bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-muted">
+                    Excluido de ventas
+                  </span>
+                ) : null}
               </td>
               <td className="px-3 py-2.5 text-right">
                 {/* Sin color: en una lista donde todo es ingreso (o todo gasto), pintar
@@ -1439,22 +1480,23 @@ export function OperationsPage({ config }: { config: Config }) {
             />
             {config.kind === 'income' ? 'Ya me pagaron' : 'Ya lo pagué'}
           </label>
-          {form.paid && config.kind === 'income' && processor ? (
-            // Sólo si hay terminal: con tarjeta, el dinero cae al procesador (no
-            // está en el banco todavía). La cuenta se puede cambiar después.
+          {form.paid && config.kind === 'income' ? (
+            // Con terminal, tarjeta y liga caen al procesador (no están en el
+            // banco todavía). La cuenta se puede cambiar después.
             <SelectInput
               label="¿Cómo te pagaron?"
               placeholder="Elige cómo"
-              options={PAYMENT_OPTIONS}
+              options={INCOME_PAYMENT_OPTIONS}
               value={form.payment_method}
               onChange={(event) => {
                 const method = event.target.value
-                const isCard = method === 'TARJETA_DEBITO' || method === 'TARJETA_CREDITO'
+                const isCard = Boolean(processor) && PROCESSOR_METHODS.has(method)
                 setForm({
                   ...form,
                   payment_method: method,
-                  financial_account_id: isCard ? processor.id : form.financial_account_id,
-                  business_unit_id: isCard ? processor.business_unit_id ?? form.business_unit_id : form.business_unit_id,
+                  financial_account_id: isCard && processor ? processor.id : form.financial_account_id,
+                  business_unit_id:
+                    isCard && processor ? processor.business_unit_id ?? form.business_unit_id : form.business_unit_id,
                 })
               }}
             />

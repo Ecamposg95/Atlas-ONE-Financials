@@ -11,7 +11,13 @@ from sqlalchemy.orm import Session
 
 from app.models.accounting import Account, DEBIT_NORMAL_TYPES, JournalEntry, JournalEntryLine
 from app.models.financial_account import FinancialAccount
-from app.models.transaction import INFLOW_TYPES, FinancialTransaction, not_opening_adjustment
+from app.models.income import Income
+from app.models.transaction import (
+    EQUITY_REGULARIZATION_SOURCE,
+    INFLOW_TYPES,
+    FinancialTransaction,
+    not_balance_adjustment,
+)
 from app.services.accounting.engine import account_type_balance, not_year_close
 from app.models.organization import Organization
 from app.services.dimensions import entry_filters, project_entry_match, transaction_filters
@@ -77,11 +83,19 @@ def profit_loss(
     business_unit_id: str | None = None,
     fiscal_entity_id: str | None = None,
     exclude_project_ids: list[str] | None = None,
+    exclude_flagged_incomes: bool = False,
 ) -> dict:
     dims = {"business_unit_id": business_unit_id, "fiscal_entity_id": fiscal_entity_id}
     ledger_revenue = _lines_by_account(db, organization_id, ("REVENUE",), start, end, **dims)
     expense_lines = _lines_by_account(db, organization_id, ("EXPENSE",), start, end, **dims)
-    excluded_lines = excluded_revenue_lines(db, organization_id, exclude_project_ids or [], start, end, **dims)
+    excluded_lines = excluded_revenue_lines(
+        db, organization_id, exclude_project_ids or [], start, end, flagged_incomes=exclude_flagged_incomes, **dims
+    )
+    excluded_incomes = (
+        excluded_income_summary(db, organization_id, start, end, **dims)
+        if exclude_flagged_incomes
+        else {"count": 0, "total": Decimal("0")}
+    )
     revenue_lines = _subtract_lines(ledger_revenue, excluded_lines)
     total_revenue = sum((row["amount"] for row in revenue_lines), Decimal("0"))
     total_excluded = sum((row["amount"] for row in excluded_lines), Decimal("0"))
@@ -98,6 +112,9 @@ def profit_loss(
         "excluded_project_ids": list(exclude_project_ids or []),
         "excluded_revenue": excluded_lines,
         "total_excluded": total_excluded,
+        # L4-12: ingresos sueltos marcados fuera de ventas (ya van en `excluded_revenue`).
+        "excluded_incomes_count": excluded_incomes["count"],
+        "excluded_incomes_total": excluded_incomes["total"],
     }
 
 
@@ -109,10 +126,12 @@ def excluded_revenue_lines(
     end: date_type | None,
     business_unit_id: str | None = None,
     fiscal_entity_id: str | None = None,
+    flagged_incomes: bool = False,
 ) -> list[dict]:
     """Ingresos por cuenta que vienen de esos proyectos (ingresos y cuentas por
-    cobrar, con sus reversos). Sin proyectos, nada."""
-    if not project_ids:
+    cobrar, con sus reversos) y, con `flagged_incomes`, de los ingresos marcados
+    fuera de ventas (L4-12). Sin nada que excluir, nada."""
+    if not project_ids and not flagged_incomes:
         return []
     return _lines_by_account(
         db,
@@ -122,8 +141,35 @@ def excluded_revenue_lines(
         end,
         business_unit_id=business_unit_id,
         fiscal_entity_id=fiscal_entity_id,
-        conditions=[project_entry_match(project_ids)],
+        conditions=[project_entry_match(project_ids, flagged_incomes=flagged_incomes)],
     )
+
+
+def excluded_income_summary(
+    db: Session,
+    organization_id: str,
+    start: date_type | None,
+    end: date_type | None,
+    business_unit_id: str | None = None,
+    fiscal_entity_id: str | None = None,
+) -> dict:
+    """Cuántos ingresos cobrados del periodo están marcados fuera de ventas y
+    por cuánto (subtotal, lo que llega a ingresos). Para la nota del reporte."""
+    query = db.query(func.count(Income.id), func.coalesce(func.sum(Income.subtotal), 0)).filter(
+        Income.organization_id == organization_id,
+        Income.exclude_from_revenue.is_(True),
+        Income.status == "PAID",
+    )
+    if start is not None:
+        query = query.filter(Income.date >= start)
+    if end is not None:
+        query = query.filter(Income.date <= end)
+    if business_unit_id:
+        query = query.filter(Income.business_unit_id == business_unit_id)
+    if fiscal_entity_id:
+        query = query.filter(Income.fiscal_entity_id == fiscal_entity_id)
+    count, total = query.one()
+    return {"count": int(count or 0), "total": Decimal(total or 0)}
 
 
 def excluded_revenue_total(
@@ -134,9 +180,17 @@ def excluded_revenue_total(
     end: date_type | None,
     business_unit_id: str | None = None,
     fiscal_entity_id: str | None = None,
+    flagged_incomes: bool = False,
 ) -> Decimal:
     lines = excluded_revenue_lines(
-        db, organization_id, project_ids, start, end, business_unit_id=business_unit_id, fiscal_entity_id=fiscal_entity_id
+        db,
+        organization_id,
+        project_ids,
+        start,
+        end,
+        business_unit_id=business_unit_id,
+        fiscal_entity_id=fiscal_entity_id,
+        flagged_incomes=flagged_incomes,
     )
     return sum((row["amount"] for row in lines), Decimal("0"))
 
@@ -207,8 +261,9 @@ def cash_flow(
         ).filter(
             FinancialTransaction.organization_id == organization_id,
             FinancialTransaction.status == "ACTIVE",
-            # El ajuste de apertura ya viaja en `opening_balance`; contarlo aquí lo duplicaría.
-            not_opening_adjustment(),
+            # El ajuste de apertura ya viaja en `opening_balance`; contarlo aquí lo
+            # duplicaría. La regularización contra patrimonio va en su renglón.
+            not_balance_adjustment(),
             *transaction_filters(business_unit_id, fiscal_entity_id),
         )
         if since is not None:
@@ -223,6 +278,27 @@ def cash_flow(
             else:
                 outflows += Decimal(amount or 0)
         return inflows, outflows
+
+    def _adjustments(until: date_type | None, since: date_type | None) -> Decimal:
+        """Neto de las regularizaciones contra patrimonio (L4-5): cambian el
+        dinero en su fecha, pero no son entrada ni salida de la operación."""
+        query = db.query(
+            FinancialTransaction.transaction_type,
+            func.coalesce(func.sum(FinancialTransaction.amount), 0),
+        ).filter(
+            FinancialTransaction.organization_id == organization_id,
+            FinancialTransaction.status == "ACTIVE",
+            FinancialTransaction.source_type == EQUITY_REGULARIZATION_SOURCE,
+            *transaction_filters(business_unit_id, fiscal_entity_id),
+        )
+        if since is not None:
+            query = query.filter(FinancialTransaction.date >= since)
+        if until is not None:
+            query = query.filter(FinancialTransaction.date <= until)
+        net = Decimal("0")
+        for transaction_type, amount in query.group_by(FinancialTransaction.transaction_type).all():
+            net += Decimal(amount or 0) if transaction_type in INFLOW_TYPES else -Decimal(amount or 0)
+        return net
 
     opening_query = db.query(func.coalesce(func.sum(FinancialAccount.opening_balance), 0)).filter(
         FinancialAccount.organization_id == organization_id,
@@ -248,9 +324,11 @@ def cash_flow(
     # opening = saldos iniciales + neto de movimientos ANTERIORES al periodo
     inflows_pre, outflows_pre = _flows(until=None, since=start)
     net_before_period = (inflows_before - outflows_before) - (inflows_pre - outflows_pre)
-    opening_cash = opening_at_start + net_before_period
+    adjustments_before = _adjustments(until=None, since=None) - _adjustments(until=None, since=start)
+    opening_cash = opening_at_start + net_before_period + adjustments_before
 
     inflows, outflows = _flows(until=end, since=start)
+    adjustments = _adjustments(until=end, since=start)
     return {
         "start": start,
         "end": end,
@@ -259,7 +337,9 @@ def cash_flow(
         "opening_date": cutoff,
         "inflows": inflows,
         "outflows": outflows,
-        "closing_cash": opening_cash + opening_in_period + inflows - outflows,
+        # Regularizaciones contra patrimonio del periodo (neto, con signo).
+        "equity_adjustments": adjustments,
+        "closing_cash": opening_cash + opening_in_period + inflows - outflows + adjustments,
     }
 
 
@@ -851,7 +931,12 @@ def cash_series(db: Session, organization_id: str, days: int = 90, business_unit
         FinancialAccount,
         is_control,
     )
-    from app.models.transaction import INFLOW_TYPES, OPENING_ADJUSTMENT_SOURCE, FinancialTransaction
+    from app.models.transaction import (
+        EQUITY_REGULARIZATION_SOURCE,
+        INFLOW_TYPES,
+        OPENING_ADJUSTMENT_SOURCE,
+        FinancialTransaction,
+    )
 
     today = date_type.today()
     start = today - timedelta(days=days - 1)
@@ -906,8 +991,9 @@ def cash_series(db: Session, organization_id: str, days: int = 90, business_unit
             per_account_delta[account_id].get(day, Decimal("0")) + signed
         )
         # Lo que entra al procesador todavía no es entrada de efectivo; un
-        # ajuste de apertura mueve el saldo pero no es entrada ni salida.
-        if account_id not in available_ids or source_type == OPENING_ADJUSTMENT_SOURCE:
+        # ajuste de apertura o una regularización contra patrimonio mueven el
+        # saldo pero no son entrada ni salida.
+        if account_id not in available_ids or source_type in (OPENING_ADJUSTMENT_SOURCE, EQUITY_REGULARIZATION_SOURCE):
             continue
         if tx_type in INFLOW_TYPES:
             inflows_by_day[day] = inflows_by_day.get(day, Decimal("0")) + amount

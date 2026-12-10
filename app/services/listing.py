@@ -48,10 +48,10 @@ PAYMENT_METHOD_LABELS = {
     "TRANSFERENCIA": "Transferencia",
     "TARJETA_DEBITO": "Tarjeta de débito",
     "TARJETA_CREDITO": "Tarjeta de crédito",
-    "TARJETA": "Tarjeta",
+    "TARJETA": "Tarjeta sin distinguir",
     "DOMICILIACION": "Domiciliación",
     "CHEQUE": "Cheque",
-    "PASARELA": "Pasarela de pago",
+    "PASARELA": "Liga o pasarela de pago",
     "OTRO": "Otro",
 }
 
@@ -92,6 +92,8 @@ class OperationFilters:
     # y el grupo del proveedor.
     vendor_ids: list[str] = field(default_factory=list)
     vendor_group: str | None = None
+    # L4-12: sólo ingresos. True = sólo los marcados «Excluido de ventas».
+    excluded_from_revenue: bool | None = None
 
 
 def operation_filters(
@@ -112,6 +114,7 @@ def operation_filters(
     tax_treatment: str | None = Query(
         default=None, pattern="^(TAXED|ZERO_RATED|EXEMPT|NOT_OBJECT|UNCLASSIFIED)$", description="R2·HU-05."
     ),
+    excluded_from_revenue: bool | None = Query(default=None, description="L4-12: sólo ingresos."),
 ) -> OperationFilters:
     """Dependencia de FastAPI: los mismos parámetros para lista y descarga."""
     return OperationFilters(
@@ -130,6 +133,7 @@ def operation_filters(
         min_amount=min_amount,
         max_amount=max_amount,
         tax_treatment=tax_treatment,
+        excluded_from_revenue=excluded_from_revenue,
     )
 
 

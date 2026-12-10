@@ -1,0 +1,13 @@
+{
+  "fecha": "2026-12-10",
+  "titulo": "Excluir un ingreso suelto de ventas",
+  "modulo": "Ingresos",
+  "cambios": [
+    "En el detalle de un ingreso, «Excluir de ventas» lo quita de ventas e ingresos operativos sin crear un proyecto para ese movimiento. Pide el motivo.",
+    "El movimiento no se borra y no cambian el saldo del banco ni la contabilidad: la balanza, el diario y CONTPAQi siguen igual.",
+    "Inicio, el estado de resultados y la serie de ventas lo dejan fuera. El estado de resultados dice cuántos ingresos se excluyeron y por cuánto, con un enlace para verlos.",
+    "«Volver a incluir» lo regresa. Los dos cambios quedan en el historial del ingreso.",
+    "En Ingresos, el filtro «Sólo excluidos de ventas» los reúne. Lo pueden hacer el dueño, el administrador y el contador.",
+    "Para movimientos que se repiten, como «Depósitos de nómina», sigue sirviendo marcar el proyecto como «No cuenta como ingreso». Las cuentas por cobrar, como la de JATCO, no tienen este botón."
+  ]
+}
