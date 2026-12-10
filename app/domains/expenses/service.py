@@ -13,8 +13,10 @@ from app.models.expense import Expense
 from app.domains.income.service import repost_fields, resolve_tax, validate_money_account, validate_project
 from app.domains.periods.service import assert_month_open
 from app.domains.income.corrections import assert_allowed_rate, payment_date, rate_changes
+from app.domains.expenses import lines as expense_lines
 from app.services.accounting.rules import (
     expense_paid_entry,
+    expense_paid_split_entry,
     expense_reclassification_entry,
     expense_vat_reclassification_entry,
 )
@@ -129,6 +131,8 @@ def build_expense(db: Session, org_id: str, payload, created_by: str) -> Expense
     )
     db.add(expense)
     db.flush()
+    if getattr(payload, "lines", None):
+        expense_lines.replace_lines(db, org_id, expense, payload.lines)
     event_bus.publish("expense.created", {"expense_id": expense.id, "organization_id": org_id})
 
     if payload.status == "PAID":
@@ -171,7 +175,9 @@ def _apply_payment(
     if not account_id:
         raise ValueError("Indica desde qué cuenta pagaste.")
     # Un gasto pendiente sin unidad la toma de la cuenta con la que se paga.
-    expense.business_unit_id = inherit_business_unit(db, org_id, expense.business_unit_id, account_id)
+    # Repartido, la unidad es la de cada renglón.
+    if not expense_lines.has_lines(expense):
+        expense.business_unit_id = inherit_business_unit(db, org_id, expense.business_unit_id, account_id)
     _post_payment(db, org_id, expense, account_id, paid_date, user_id)
     expense.status = "PAID"
     expense.paid_at = datetime.now(timezone.utc)
@@ -204,6 +210,45 @@ def _post_payment(
         source_id=expense.id,
         created_by=user_id,
     )
+    if expense_lines.has_lines(expense):
+        entry = _post_split_payment(db, org_id, expense, account_id, paid_date, user_id)
+    else:
+        entry = _post_single_payment(db, org_id, expense, account_id, paid_date, user_id)
+    expense.financial_account_id = account_id
+    # Cómo se pagó vive también en el gasto, no sólo en el movimiento: sin esto
+    # el aviso de deducibilidad no tiene con qué decidir.
+    if not expense.payment_method:
+        account = db.get(FinancialAccount, account_id)
+        if account is not None:
+            expense.payment_method = default_payment_method(account.type)
+    return entry
+
+
+def _post_split_payment(db: Session, org_id: str, expense: Expense, account_id: str, paid_date, user_id: str):
+    """Punto 3: una póliza por unidad, cada una con su parte del pago. Devuelve
+    la primera (la de la unidad del primer renglón)."""
+    cash_code = account_ledger_code(db, org_id, account_id)
+    first = None
+    for share in expense_lines.unit_shares(db, org_id, expense):
+        entry = expense_paid_split_entry(
+            db,
+            org_id,
+            description=expense.description,
+            date=paid_date,
+            bases=share.bases,
+            source_id=expense.id,
+            created_by=user_id,
+            cash_account_code=cash_code,
+            tax_amount=share.tax_amount,
+            retention_isr=share.retention_isr,
+            retention_iva=share.retention_iva,
+        )
+        tag_entry(entry, share.business_unit_id, expense.fiscal_entity_id)
+        first = first or entry
+    return first
+
+
+def _post_single_payment(db: Session, org_id: str, expense: Expense, account_id: str, paid_date, user_id: str):
     category = _validate_category(db, org_id, expense.category_id, require_active=False)
     entry = expense_paid_entry(
         db,
@@ -220,13 +265,6 @@ def _post_payment(
         retention_iva=Decimal(expense.retention_iva),
     )
     tag_entry(entry, expense.business_unit_id, expense.fiscal_entity_id)
-    expense.financial_account_id = account_id
-    # Cómo se pagó vive también en el gasto, no sólo en el movimiento: sin esto
-    # el aviso de deducibilidad no tiene con qué decidir.
-    if not expense.payment_method:
-        account = db.get(FinancialAccount, account_id)
-        if account is not None:
-            expense.payment_method = default_payment_method(account.type)
     return entry
 
 
@@ -301,8 +339,9 @@ RETENTION_FIELDS = ("retention_isr", "retention_iva", "retention_isr_rate", "ret
 # Abraham (10-dic): las retenciones de lo pagado se corrigen junto con su base,
 # explícitas o recalculadas a la vista del usuario; nunca en silencio. Viajan
 # en el pago (lo retenido no sale del banco), así que se reemite.
-PAID_CORRECTABLE = (*PAID_CORRECTABLE, *RETENTION_FIELDS)
+PAID_CORRECTABLE = (*PAID_CORRECTABLE, *RETENTION_FIELDS, "lines")
 PENDING_EDITABLE = (
+    "lines",
     "date",
     "description",
     "amount",
@@ -398,11 +437,34 @@ def update_expense(
     return expense
 
 
+def _line_inputs(lines) -> list:
+    """Los renglones de `changes` llegan como dicts (model_dump) o modelos."""
+    from app.domains.expenses.schemas import ExpenseLineIn
+
+    return [line if isinstance(line, ExpenseLineIn) else ExpenseLineIn(**line) for line in (lines or [])]
+
+
+def _assert_split_consistent(expense: Expense, changes: dict) -> None:
+    """Un gasto repartido se corrige por sus renglones: cambiar el monto, la
+    categoría, la unidad o el proyecto del encabezado sin mandarlos dejaría el
+    reparto descuadrado."""
+    if "lines" in changes or not expense_lines.has_lines(expense):
+        return
+    if changes.get("amount") is not None and Decimal(changes["amount"]) != Decimal(expense.amount):
+        raise ValueError("Este gasto está repartido en renglones: reparte el monto nuevo entre ellos.")
+    for field, label in (("category_id", "la categoría"), ("business_unit_id", "la unidad"), ("project_id", "el proyecto")):
+        if field in changes and changes[field] != getattr(expense, field):
+            raise ValueError(f"Este gasto está repartido en renglones: cambia {label} en cada renglón.")
+
+
 def _needs_repost(expense: Expense, changes: dict) -> bool:
     # Las retenciones viven en la póliza de pago: cambiarlas (o la tasa de un
     # gasto que las tiene) reemite el pago.
     return expense.status == "PAID" and bool(
-        repost_fields(expense, changes, PAID_REPOST)
+        "lines" in changes
+        # Repartido, la tasa vive en cada renglón de la póliza: se reemite.
+        or (expense_lines.has_lines(expense) and rate_changes(expense, changes))
+        or repost_fields(expense, changes, PAID_REPOST)
         or dimension_changes(expense, changes)
         or _retention_changes(expense, changes)
         or (tax_review.has_retentions(expense) and rate_changes(expense, changes))
@@ -414,6 +476,9 @@ def apply_expense_update(
 ) -> Expense:
     """La edición sin commit: la usan la corrección individual y la masiva."""
     reason = (reason or "").strip() or None
+    _assert_split_consistent(expense, changes)
+    if "lines" in changes:
+        changes = {**changes, "lines": _line_inputs(changes["lines"])}
     # Sin recálculo silencioso de retenciones ni cambios fiscales callados de
     # un mes anterior: faltando una confirmación, 409 con la propuesta.
     review = tax_review.enforce(db, org_id, expense, changes)
@@ -478,6 +543,10 @@ def apply_expense_update(
         expense.subtotal = tax.subtotal
         expense.tax_rate = tax.tax_rate
         expense.tax_amount = tax.tax_amount
+    if "lines" in changes:
+        expense_lines.replace_lines(db, org_id, expense, changes["lines"])
+    elif changes.get("tax_rate") is not None:
+        expense_lines.resync_shares(db, expense)
     if "tax_treatment" in changes or changes.get("tax_rate") is not None:
         # Sólo el tratamiento sin tasa (sin clasificar → exento, etc.) es un
         # cambio sin efecto contable; uno que cambie el IVA exige tasa nueva.
@@ -605,6 +674,10 @@ def _correct_paid(
             expense.tax_rate, changes.get("tax_treatment"), current=expense.tax_treatment
         )
     expense.financial_account_id = account_id
+    if "lines" in changes:
+        expense_lines.replace_lines(db, org_id, expense, changes["lines"])
+    else:
+        expense_lines.resync_shares(db, expense)
     db.flush()
 
     entry = _post_payment(db, org_id, expense, account_id, paid_date, user_id)

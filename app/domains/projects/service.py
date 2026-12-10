@@ -48,11 +48,28 @@ def _sum(db: Session, model, organization_id: str, project_id: str | None, colum
     return Decimal(query.scalar() or 0)
 
 
+def _expense_cost(db: Session, organization_id: str, project_id: str | None) -> Decimal:
+    """Como `_sum`, pero un gasto repartido (punto 3) cuenta el renglón de cada proyecto."""
+    from app.services.expense_allocation import allocation
+
+    split = allocation(organization_id)
+    query = (
+        db.query(func.coalesce(func.sum(split.c.subtotal), 0))
+        .select_from(Expense)
+        .join(split, split.c.expense_id == Expense.id)
+        .filter(Expense.organization_id == organization_id, Expense.status != "CANCELLED")
+    )
+    query = (
+        query.filter(split.c.project_id == project_id) if project_id else query.filter(split.c.project_id.is_(None))
+    )
+    return Decimal(query.scalar() or 0)
+
+
 def profitability(db: Session, organization_id: str, project_id: str | None = None) -> dict:
     """Ingresos, gastos y margen de un proyecto. Sin proyecto: lo no asignado."""
     # Se usa el subtotal, no el total: el IVA no es ingreso ni costo de nadie.
     revenue = _sum(db, Income, organization_id, project_id, Income.subtotal)
-    cost = _sum(db, Expense, organization_id, project_id, Expense.subtotal)
+    cost = _expense_cost(db, organization_id, project_id)
     pending = _sum(db, Receivable, organization_id, project_id, Receivable.subtotal)
 
     margin = revenue - cost
