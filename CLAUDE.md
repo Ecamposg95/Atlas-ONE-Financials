@@ -12,7 +12,7 @@ Lee `AGENTS.md` primero: ahí viven los invariantes financieros que NUNCA se rom
 
 ```bash
 source .venv/bin/activate
-pytest                          # 39+ tests, SQLite en memoria
+pytest                          # 1350+ tests, SQLite en memoria (los de SAT necesitan lxml, xmlschema y jsonschema)
 ruff check .
 alembic upgrade head && uvicorn app.main:app --reload
 cd frontend && npm run dev      # proxy /api → :8000

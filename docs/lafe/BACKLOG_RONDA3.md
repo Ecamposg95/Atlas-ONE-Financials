@@ -194,7 +194,7 @@ Ola 4 ─ 4a │ 4b* │ P* │ NP4* │ E2* │ I6*   (Lista 4 del 10-dic; * bl
 
 #### Después del despliegue
 
-- La Fe mueve JATCO (Dr-2026-12-0003) al 30-nov con «Corregir» en la cuenta por cobrar: es su caso de aceptación.
+- ✅ La Fe movió JATCO al 30-nov con «Corregir» el 9-dic (Dr-2026-11-0131).
 - Antes de cerrar NetPay al corte: confirmar que la apertura capturada de NetPay es $0 y que Jessica acepta la contrapartida 3901.
 - Marcar «Diferencias de efectivo por identificar» como cuenta de control.
 - La comisión de terminal ya va a 5910 desde el despliegue; si Jessica pide IVA desglosado, se ajusta hacia adelante.
@@ -257,7 +257,9 @@ El 10-dic La Fe mandó doce pendientes «para el proveedor». Todos los pidió *
 | **NP3b** | IVA de la comisión por liquidación (sin desglose, 16 %, 8 %), default por procesador (`fee_tax_rate`), corrección por reclasificación 5910↔1190 sin mover saldos | ✅ 11-dic |
 | **P** | Préstamos con modos configurables (IVA del interés, seguro gasto o anticipado), folio, acreedor, cuota, tabla con `payment_day`, revertir pago, cancelar con espejo, cuotas próximas en Por pagar (solo lectura). Cuentas nuevas 1350 Pagos anticipados y 5920 Seguros (SAT por confirmar con Jessica) | ✅ 11-dic |
 | **R4** | Corregir: comparación de impuestos antes/después, sin recálculo silencioso de retenciones, confirmación al tocar impuestos de un mes anterior | ✅ 11-dic |
-| **NP1 en producción** | Ejecutar «Cerrar al corte» de NetPay ($1,006,555.93 contra 3901, 1-nov) | Autorizado por Abraham; pendiente de ejecutar |
+| **NP1 en producción** | «Cerrar al corte» de NetPay: Dr-2026-11-0132 del 1-nov, Cargo 3901 / Abono 1110 por $1,006,555.93. NetPay queda en $145,119.93 (nov-dic) | ✅ Ejecutado el 10-dic con la función del producto, a nombre de la cuenta dueña, con respaldo `/srv/backups/atlas_financials_pre_netpay_corte_20261210_201126.dump` |
+| **Reabrir periodos** | Abraham y Liza marcados; Jessica y la cuenta dueña ya no reabren | ✅ 10-dic, en el historial |
+| **JATCO** | La Fe lo corrigió el 9-dic: reverso Dr-2026-12-0084, reemisión Dr-2026-11-0131 del 30-nov | ✅ |
 | **NP4** | Liquidar contra depósito existente | Espera el cruce de diciembre |
 
 #### Decisiones por defecto de la 4a (se confirman con Abraham)
