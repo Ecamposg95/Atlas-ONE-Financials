@@ -18,7 +18,9 @@ from sqlalchemy.orm import Session
 from app.core.company_date import organization_today
 from app.models.accounting import Account, JournalEntry, JournalEntryLine
 from app.models.fiscal_year import FiscalYearLock
+from app.models.organization import ACCOUNTING_ROLES, OrganizationMember
 from app.models.period import PeriodLock
+from app.models.user import User
 from app.services.accounting.engine import TWO_PLACES, account_type_balance, lock_organization
 from app.services.accounting.rules import reversal_of, year_close_entry
 from app.services.change_log import record_change
@@ -34,15 +36,59 @@ MONTH_NAMES = (
 )
 
 
+# --- Quién reabre (punto 8 de La Fe) ---
+
+
+def reopener_names(db: Session, organization_id: str) -> list[str]:
+    """Quienes tienen la marca de reabrir y un rol contable. Vacío: reabre
+    cualquier rol contable (el comportamiento de siempre)."""
+    rows = (
+        db.query(User.name)
+        .join(OrganizationMember, OrganizationMember.user_id == User.id)
+        .filter(
+            OrganizationMember.organization_id == organization_id,
+            OrganizationMember.can_reopen_periods.is_(True),
+            OrganizationMember.role.in_(ACCOUNTING_ROLES),
+        )
+        .order_by(OrganizationMember.created_at)
+        .all()
+    )
+    return [name for (name,) in rows]
+
+
+def can_reopen(db: Session, membership: OrganizationMember) -> bool:
+    """Rol contable y, si la empresa ya nombró a quién reabre, estar en la lista.
+    Sin nadie nombrado, reabre cualquier rol contable para no dejar a una
+    empresa sin salida."""
+    if membership.role not in ACCOUNTING_ROLES:
+        return False
+    if membership.can_reopen_periods:
+        return True
+    return not reopener_names(db, membership.organization_id)
+
+
+def join_names(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} o {names[-1]}"
+
+
+def reopen_hint(db: Session, organization_id: str, action: str) -> str:
+    """«reábrelo para …» o, si sólo algunos reabren, a quién pedírselo."""
+    names = reopener_names(db, organization_id)
+    if not names:
+        return f"reábrelo para {action}"
+    plural = "n" if len(names) > 1 else ""
+    return f"pide a {join_names(names)} que lo reabra{plural} para {action}"
+
+
 def assert_month_open(db: Session, organization_id: str, day: date_type, action: str) -> None:
     """Lo que no genera póliza (un gasto pendiente) no pasa por el candado del
     motor contable: se valida aquí con el mismo criterio que una póliza."""
     if is_year_closed(db, organization_id, day.year):
-        raise ValueError(f"El ejercicio {day.year} está cerrado: reábrelo para {action}.")
+        raise ValueError(f"El ejercicio {day.year} está cerrado: {reopen_hint(db, organization_id, action)}.")
     if is_closed(db, organization_id, day.year, day.month):
         raise ValueError(
             f"El mes de {MONTH_NAMES[day.month - 1]} de {day.year} está cerrado: "
-            f"reábrelo para {action}."
+            f"{reopen_hint(db, organization_id, action)}."
         )
 
 

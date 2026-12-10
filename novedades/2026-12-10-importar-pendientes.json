@@ -1,0 +1,11 @@
+{
+  "fecha": "2026-12-10",
+  "titulo": "Importar gastos e ingresos pendientes",
+  "modulo": "Importar",
+  "cambios": [
+    "Al importar gastos o ingresos, en «Importar como» pueden elegir «Pendientes»: se crean sin pago, como cuando capturan uno pendiente a mano, y los pagan después desde su lista.",
+    "Si el archivo trae una columna de estado («Pagado», «Pendiente», «Por pagar»), cada fila respeta lo que diga. Las filas sin estado toman lo que eligieron para todo el lote.",
+    "Un pendiente no necesita cuenta de dinero. Lo pagado sí, como siempre.",
+    "En la revisión, las filas pendientes llevan la etiqueta «Pendiente». Lo que se importa sigue siendo todo o nada."
+  ]
+}

@@ -4,11 +4,35 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.domains.periods import service
-from app.models.organization import ACCOUNTING_ROLES
+from app.models.organization import ACCOUNTING_ROLES, OrganizationMember
 from app.models.user import User
 from app.security.deps import get_current_org_id, get_current_user, require_role
 
 router = APIRouter(prefix="/periods", tags=["periods"])
+
+
+def _assert_can_reopen(db: Session, membership: OrganizationMember) -> None:
+    """Punto 8 de La Fe: si la empresa nombró a quién reabre, sólo ellos."""
+    if service.can_reopen(db, membership):
+        return
+    names = service.reopener_names(db, membership.organization_id)
+    if not names:
+        raise HTTPException(status_code=403, detail="No tienes permisos para esta acción.")
+    verb = "pueden" if len(names) > 1 else "puede"
+    raise HTTPException(
+        status_code=403, detail=f"Sólo {service.join_names(names)} {verb} reabrir un periodo cerrado."
+    )
+
+
+@router.get("/reopeners")
+def list_reopeners(
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    membership: OrganizationMember = Depends(require_role(ACCOUNTING_ROLES)),
+):
+    """Quién puede reabrir. `restricted` falso: cualquier rol contable."""
+    names = service.reopener_names(db, org_id)
+    return {"restricted": bool(names), "names": names, "can_reopen": service.can_reopen(db, membership)}
 
 
 class PeriodAction(BaseModel):
@@ -55,8 +79,9 @@ def reopen_period(
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
     user: User = Depends(get_current_user),
-    _role: None = Depends(require_role(ACCOUNTING_ROLES)),
+    membership: OrganizationMember = Depends(require_role(ACCOUNTING_ROLES)),
 ):
+    _assert_can_reopen(db, membership)
     try:
         lock = service.reopen_period(
             db, org_id, payload.year, payload.month, payload.reason, user_id=user.id
@@ -123,8 +148,9 @@ def reopen_year(
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
     user: User = Depends(get_current_user),
-    _role: None = Depends(require_role(ACCOUNTING_ROLES)),
+    membership: OrganizationMember = Depends(require_role(ACCOUNTING_ROLES)),
 ):
+    _assert_can_reopen(db, membership)
     try:
         lock = service.reopen_year(db, org_id, year, payload.reason, user_id=user.id)
     except ValueError as error:

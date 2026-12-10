@@ -76,6 +76,8 @@ class MembershipRead(BaseModel):
     role: str
     # Facultad efectiva (el dueño siempre): el front decide qué avisos enseñar.
     can_authorize: bool = False
+    # Facultad efectiva de reabrir periodos (punto 8): el front oculta «Reabrir».
+    can_reopen_periods: bool = False
 
 
 class AuthResponse(BaseModel):

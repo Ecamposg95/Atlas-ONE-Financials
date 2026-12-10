@@ -1,6 +1,6 @@
 # LaFe — Ronda 3: plan de trabajo
 
-_Actualizado el 8-dic-2026 con la «Lista 3» de La Fe (ver Ola 3). Fuente original: «Lista 2: áreas de oportunidad» de La Fe (16 puntos, 3-dic-2026) con tres capturas (gasto pagado que quieren cambiar de fecha y monto, aviso de ingreso cobrado con fecha futura, modal Corregir sin fecha). Cotejado el 4-dic-2026 contra `main` (`b79998d`) por cinco revisiones de diseño en paralelo (correcciones, IVA y captura, apertura y reportes, importación y caja, conciliación y préstamos) más lo aprendido en las correcciones manuales en producción del 3-dic. Sigue a [`BACKLOG_RONDA2.md`](BACKLOG_RONDA2.md), cuyos lotes A–F están en producción._
+_Actualizado el 10-dic-2026 con la «Lista 4» de La Fe (ver Ola 4); el 8-dic con la «Lista 3» (ver Ola 3). Fuente original: «Lista 2: áreas de oportunidad» de La Fe (16 puntos, 3-dic-2026) con tres capturas (gasto pagado que quieren cambiar de fecha y monto, aviso de ingreso cobrado con fecha futura, modal Corregir sin fecha). Cotejado el 4-dic-2026 contra `main` (`b79998d`) por cinco revisiones de diseño en paralelo (correcciones, IVA y captura, apertura y reportes, importación y caja, conciliación y préstamos) más lo aprendido en las correcciones manuales en producción del 3-dic. Sigue a [`BACKLOG_RONDA2.md`](BACKLOG_RONDA2.md), cuyos lotes A–F están en producción._
 
 **Objetivo:** que La Fe corrija cualquier error sin cancelar y recapturar, cargue por archivo lo que hoy teclea, y que cada cifra tenga explicación, sin romper los invariantes de [`AGENTS.md`](../../AGENTS.md).
 
@@ -118,7 +118,7 @@ Ola 0 (ya, sin código) ─ respuestas §2 · pedir archivos · decisiones §7 �
 Ola 1 ─ G-núcleo │ B │ A1 │ I-base │ N │ R1
 Ola 2 ─ G-UI+IVA │ G4 │ I-kinds │ C │ R2+R3
 Ola 3 ─ G6 │ NP │ D │ E1                (Lista 3 del 8-dic)
-Ola 4 ─ P* │ NP4* │ E2* │ I6*         (* bloqueado por decisión o archivo)
+Ola 4 ─ 4a │ 4b* │ P* │ NP4* │ E2* │ I6*   (Lista 4 del 10-dic; * bloqueado por decisión o archivo)
 ```
 
 ### Ola 1 · Núcleo (6 forks en paralelo)
@@ -200,14 +200,48 @@ Ola 4 ─ P* │ NP4* │ E2* │ I6*         (* bloqueado por decisión o archi
 - La comisión de terminal ya va a 5910 desde el despliegue; si Jessica pide IVA desglosado, se ajusta hacia adelante.
 - Sigue pendiente instalar el cron de depreciación (ola 1, R1).
 
-### Ola 4 · Lo bloqueado
+### Ola 4 · «Lista 4» de La Fe (10-dic) y lo bloqueado
 
-| Lote | Tareas | Tam. | Bloqueo |
+El 10-dic La Fe mandó doce pendientes «para el proveedor». Todos los pidió **Abraham**: las dudas de esta lista se le hacen a él. Cotejados contra `main` (`ec4f812`).
+
+| # | Punto | Estado en `main` | Lote |
 |---|---|---|---|
+| L4-1 | Archivar u ocultar una cuenta con movimientos | 🟡 La API aceptaba `active=false` sin validar; no había botón | **4a** |
+| L4-2 | Editar sucursal y contribuyente de un gasto guardado | ❌ Corregir no los incluía | **4a** |
+| L4-3 | Repartir un gasto entre varias sucursales | ❌ Necesita renglones de gasto | **E2** |
+| L4-4 | Folio/UUID y XML de la factura dentro del gasto | ❌ El XML se adjunta pero no se lee | **E2** |
+| L4-5 | Asientos contra patrimonio | 🟡 Las pólizas manuales ya aceptan 3100, 3200 y 3901 contra cuentas de detalle; no contra bancos ni cajas (los controla Movimientos) | **4b** (falta ejemplo) |
+| L4-6 | Importar Por pagar, préstamos y gastos pendientes | 🟡 Por pagar y préstamos ya se importan (ola 2). Los gastos se importaban siempre como pagados | **4a** |
+| L4-7 | Préstamos con amortización, interés, IVA y seguro | ❌ | **P** |
+| L4-8 | Cierre que bloquee de verdad; solo Abraham y Liza reabren | 🟡 El motor ya impide asentar en un mes cerrado. Reabrían dueño, administrador y contador | **4a** |
+| L4-9 | Separar ventas de débito y crédito | 🟡 Toronja trae las dos columnas y al importar se suman en una | **4b** |
+| L4-10 | Corte por sucursal comparable con Toronja; resultados por sucursal | 🟡 El estado de resultados ya se filtra por sucursal. Falta comparar el corte contra Toronja | **I6** |
+| L4-11 | «Registrar liquidación» sin crear el depósito | ❌ | **NP4** |
+| L4-12 | Aviso antes de mantenimientos; excluir ingresos de reportes | 🟡 «Novedades» avisa después de desplegar. Excluir ya existe por proyecto, no por ingreso | **4a** (aviso) · **4b** (por ingreso) |
+
+#### Lotes
+
+| Lote | Tareas | Tam. | Estado |
+|---|---|---|---|
+| **4a** · Sin bloqueo | L4-1 archivar con saldo $0 y reactivar · L4-2 sucursal y contribuyente en Corregir (reverso y reemisión si está pagado) · L4-6 columna «Estado» y «Importar como pendientes» · L4-8 marca «puede reabrir periodos» por miembro y bloqueos de mes cerrado fuera del motor · L4-12 avisos previos (`avisos/*.json`, banda en la app) | S–M | ✅ Integrada el 10-dic (PR de la ola 4a) |
+| **4b** · Espera respuesta de Abraham | L4-5 aportación o retiro de socio con dinero · L4-9 débito y crédito por separado · L4-12 excluir un ingreso suelto | S–M | Bloqueado |
 | **P** · Préstamos completos | Folio del contrato, acreedor, IVA de intereses (1190), seguro, número de cuota, tabla con `payment_day`, cuotas próximas en Por pagar (solo lectura), revertir un pago y cancelar con póliza espejo | L | Jessica: IVA sobre interés y seguro |
-| **NP4** · Liquidar contra depósito existente | Ver NP | M | Liza: ¿los depósitos de NetPay de nov-dic ya se capturaron en el banco? |
-| **E2** · Renglones y XML recibido | `expense_lines`, lectura del CFDI recibido (UUID, RFC, conceptos, IVA), póliza con varias bases | L | Decisión 11 (renglón o factura). Va después de E1 |
-| **I6** · Cierre de caja de Toronja | Kind propio | M | Archivo real del mismo día que el de ventas, y saber cuál manda |
+| **NP4** · Liquidar contra depósito existente | El renglón del estado de cuenta liga el depósito ya capturado en vez de crear otro | M | Liza: ¿los depósitos de NetPay de nov-dic ya se capturaron? |
+| **E2** · Renglones y XML recibido | `expense_lines` con sucursal por renglón (L4-3), lectura del CFDI recibido: UUID, RFC, conceptos, IVA (L4-4), póliza con varias bases | L | Abraham: categoría por renglón o por factura |
+| **I6** · Cierre de caja de Toronja | Kind propio y comparación del corte por sucursal (L4-10) | M | Archivo real del mismo día que el de ventas |
+
+#### Decisiones por defecto de la 4a (se confirman con Abraham)
+
+- **L4-1:** solo se archiva una cuenta con saldo $0. Los movimientos y los reportes no cambian; se reactiva cuando sea.
+- **L4-8:** la marca la da el dueño o quien ya la tenga. En La Fe se marca a Abraham y Liza. Una empresa sin nadie marcado sigue como antes (cualquier rol contable reabre). Quitar la marca al último la regresa a esa regla.
+- **L4-8:** el mes cerrado ahora también bloquea editar proveedor, concepto, referencia y notas de por pagar; cliente, concepto y notas de por cobrar; y abrir o contar un corte. El vencimiento de por pagar y por cobrar sigue editable.
+- **L4-8, sin cambiar (a confirmar con Abraham):** cancelar un pendiente de un mes cerrado; datos CFDI de una por cobrar; confirmar la recepción de un corte; borradores de recurrentes.
+- **L4-2:** en pantalla se llama «Unidad», como en el resto de la app. Vale también para ingresos. Con CFDI timbrado vigente no cambia el contribuyente (hay que cancelar el CFDI).
+- **L4-6:** el efectivo siempre se importa pagado. Lo que se importa sin estado sigue entrando como pagado.
+
+#### Después del despliegue de la 4a
+
+- El dueño de La Fe (o quien tenga acceso a la cuenta «Laboratorios La Fe») marca a Abraham y a Liza en Configuración → Equipo → «Reabre periodos». Mientras nadie esté marcado, Jessica también puede reabrir.
 
 ### Calendario indicativo
 
@@ -215,7 +249,8 @@ Ola 4 ─ P* │ NP4* │ E2* │ I6*         (* bloqueado por decisión o archi
 |---|---|---|
 | 1–6 dic | 1 y 2 | ✅ En producción (2026.12.06) |
 | 9 dic ✅ | 3 | Corregir cuentas por cobrar y refechar pólizas (JATCO); procesador en $0 al corte; comisión editable y «Comisiones bancarias»; Disponible sin cuentas de control; subcategorías |
-| 4–15 ene | 4 | Préstamos completos; liquidar contra depósito existente; renglones y XML (según decisiones) |
+| 10–11 dic | 4a | Archivar cuentas; sucursal y contribuyente en Corregir; importar gastos pendientes; solo Abraham y Liza reabren periodos; avisos de mantenimiento |
+| 4–15 ene | 4b y bloqueados | Préstamos completos; liquidar contra depósito existente; renglones y XML (según decisiones) |
 
 Del 21-dic al 1-ene no se despliegan funciones nuevas, porque es el cierre de año: solo hotfix con motivo.
 
@@ -236,6 +271,7 @@ El head actual es `20261214_03` (ola 2 en producción). Se reserva el orden para
 | `20261215_01` | D | `financial_accounts.counts_as_available` (default true) |
 | `20261215_02` | NP | Cuenta 5910 Comisiones bancarias por empresa; `processor_cutoff_closes` (procesador, fecha, monto, póliza) |
 | `20261215_03` | E1 | `categories.parent_id` |
+| `20261216_01` | 4a | `organization_members.can_reopen_periods` |
 | `20270105_01` | P | Columnas de préstamo y de pago (dinero con default 0) |
 | `20270112_01` | E2 | `expense_lines`; UUID y RFC del emisor en el gasto |
 
@@ -243,41 +279,56 @@ El head actual es `20261214_03` (ola 2 en producción). Se reserva el orden para
 
 ## 7. Bloqueos y preguntas
 
+_Reestructurado el 10-dic. Las listas 3 y 4 las pidió Abraham: lo de producto va con él; lo contable con Jessica; los datos y archivos con Liza. Cada pregunta dice qué lote destraba._
+
+### Abraham (dueño de las listas)
+
+| Pregunta | Destraba | Mientras tanto |
+|---|---|---|
+| **L4-5** ¿Qué asiento contra patrimonio quieren hacer? Un ejemplo: ¿aportación de socio al banco, retiro, traspaso entre capital y resultados? | 4b | Las pólizas manuales ya aceptan 3100, 3200 y 3901 |
+| **L4-9** ¿Débito y crédito van a procesadores distintos con comisión distinta, o solo quieren verlos separados en el reporte? | 4b | Se siguen sumando como «tarjeta» |
+| **L4-12** ¿Basta con excluir por proyecto (ya existe), o necesitan excluir ingresos sueltos? ¿Cuáles, con un ejemplo? | 4b | Excluir por proyecto |
+| **L4-12** ¿Quién recibe los avisos de mantenimiento además de verlos en la app, y por qué medio? ¿Confirman la ventana martes y jueves de 7:00 a 8:00? | 4a (aviso) | Banda en la app |
+| **L4-1** ¿Archivar solo con saldo $0, o también con saldo y un aviso? | 4a | Solo con $0 |
+| **L4-8** ¿Qué lograron mover con un mes cerrado? Con el caso concreto confirmamos que quedó cubierto | 4a | Auditamos los caminos de escritura |
+| **L4-3/L4-4** ¿La categoría y la sucursal van por renglón de la factura o por factura completa? | E2 | — |
+| ¿Quién puede corregir monto y fecha de lo pagado: cualquier capturista o solo dueño, administrador y contador? | — | Hoy: roles de escritura con motivo obligatorio |
+| ¿Un ingreso con CFDI timbrado puede cambiar de monto? Propuesta: no; se cancela el CFDI | — | No se permite |
+
 ### Jessica (contabilidad)
-- ¿Acepta tres pólizas (original, espejo y reemisión) como forma de corregir? ¿O prefiere anular conservando el folio?
-- Corregir la tasa de IVA en un mes ya declarado: ¿se permite o se resuelve con complementaria?
-- Si cambia la base de un gasto con retenciones, ¿cómo se recalculan las retenciones?
-- Comisión de NetPay: ¿con IVA desglosado? ¿Abrimos una cuenta 5910 Comisiones bancarias?
-- IVA de intereses: ¿sobre el interés nominal o el real? El seguro del préstamo: ¿gasto del mes o pago anticipado?
-- Subcategorías: ¿llevan subcuenta propia (5300-01) o la cuenta del padre?
-- **(L3-3)** Las ventas con tarjeta de ago-oct ya están en la apertura de los bancos. ¿Cancelamos el saldo del procesador al corte contra 3901 (apertura) y dejamos las ventas como están?
-- **(L3-4)** «Diferencias de efectivo por identificar» (−$271,356.00): ¿qué la originó y contra qué se va a depurar? Mientras tanto la sacamos del Disponible.
-- **(L3-6)** ¿Abrimos la cuenta 5910 Comisiones bancarias? ¿La comisión de NetPay trae IVA desglosado?
 
-### Liza
-- ¿Por qué quieren el corte al 1-dic? ¿Qué caja da negativo y por cuánto? (R3-01)
-- Un ejemplo del concepto cortado a 30 caracteres y de dónde vino. (R3-05)
-- ¿Las cuentas por pagar y los préstamos a importar ya existían antes del corte o son nuevos?
-- ¿Las ventas con tarjeta se capturan en NetPay o directo en el banco?
-- «Depósitos de nómina»: ¿es ingreso real o dinero de paso?
-- **(L3-2)** ¿Los depósitos de NetPay de nov-dic ya se capturaron en el banco (como ingreso o depósito), o solo están en el estado de cuenta?
-- **(L3-5)** La lista de subcategorías que quieren. La función ya no espera la lista: ustedes las dan de alta.
+| Pregunta | Destraba | Mientras tanto |
+|---|---|---|
+| **L3-3** ¿Cancelamos el saldo de NetPay anterior al corte contra 3901 y dejamos las ventas de ago-oct como están? | Cerrar NetPay al corte en producción | Desplegado; no se ha ejecutado |
+| **L3-6** ¿La comisión de NetPay trae IVA desglosado? | Ajuste de NP3 hacia adelante | Ya va a 5910 sin IVA desde el 9-dic |
+| **L3-4** ¿Qué originó «Diferencias de efectivo por identificar» (−$271,356.00) y contra qué se depura? | Depuración | Fuera del Disponible como cuenta de control |
+| IVA de intereses: ¿sobre el interés nominal o el real? El seguro: ¿gasto del mes o pago anticipado? | P | — |
+| Subcategorías: ¿subcuenta propia (5300-01) o la cuenta del padre? | — | Heredan la del padre; se puede elegir otra |
+| ¿Acepta tres pólizas (original, espejo y reemisión) como forma de corregir? | — | Así funciona Corregir |
+| Corregir la tasa de IVA en un mes ya declarado: ¿se permite o va con complementaria? | — | Se permite con el mes abierto |
+| Si cambia la base de un gasto con retenciones, ¿cómo se recalculan? | — | — |
 
-### Dirección (Liza y Abraham)
-- ¿Quién puede corregir monto y fecha de lo pagado: cualquier capturista o solo dueño, administrador y contador? (decisión 2)
-- ¿Un ingreso con CFDI timbrado puede cambiar de monto? Nuestra propuesta: no; se cancela el CFDI.
-- La ventana de despliegue. Propuesta: martes y jueves de 7:00 a 8:00. ¿Quién recibe los avisos y por qué medio?
-- Subcategorías que quieren y si la categoría va por renglón o por factura. (decisión 11)
+### Liza (datos y archivos)
+
+| Pregunta | Destraba |
+|---|---|
+| **L3-2** ¿Los depósitos de NetPay de nov-dic ya se capturaron en el banco, o solo están en el estado de cuenta? | NP4 |
+| ¿La apertura capturada de NetPay es $0? | Cerrar NetPay al corte |
+| ¿Las cuentas por pagar y los préstamos a importar ya existían antes del corte o son nuevos? | Importación |
+| ¿Las ventas con tarjeta se capturan en NetPay o directo en el banco? | NP4 |
+| «Depósitos de nómina»: ¿ingreso real o dinero de paso? | L4-12 |
+
+**Resueltas:** quién marca una cuenta de control (dueño, administrador o contador, 9-dic); la lista de subcategorías (La Fe las da de alta); quién reabre periodos (Abraham y Liza, 10-dic); por qué el corte al 1-dic (se atendió con «Cuadrar con el saldo de hoy»).
 
 ### Archivos que necesitamos
 Que los manden tal como salen del sistema, sin abrirlos ni volver a guardarlos:
 1. Gastos con IVA, proveedor y proyecto (1 a 2 semanas).
 2. Cuentas por pagar.
-3. Préstamos con su tabla del banco.
+3. Préstamos con su tabla del banco (P).
 4. Cortes de un día.
-5. El reporte de ventas de Toronja y el cierre de caja por sucursal del mismo día.
+5. El reporte de ventas de Toronja y el cierre de caja por sucursal del mismo día (I6, L4-10).
 6. La lista de proveedores y proyectos con las abreviaturas que usan.
-7. Un estado de cuenta real con depósitos de NetPay.
+7. Un estado de cuenta real con depósitos de NetPay (NP4).
 
 ---
 

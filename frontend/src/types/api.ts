@@ -953,6 +953,8 @@ export interface Membership {
   role: string
   /** Facultad efectiva de autorizar (el dueño siempre la tiene). */
   can_authorize: boolean
+  /** Facultad efectiva de reabrir periodos (punto 8 de La Fe). */
+  can_reopen_periods: boolean
 }
 
 export interface MeResponse {
@@ -1470,6 +1472,19 @@ export interface ReleaseGroup {
   fecha: string
   unseen: boolean
   notas: ReleaseNote[]
+}
+
+/** Lista 4 · 12: aviso previo (mantenimiento) vigente. */
+export interface Notice {
+  id: string
+  titulo: string
+  mensaje: string
+  desde: string
+  hasta: string
+}
+
+export interface NoticesResponse {
+  items: Notice[]
 }
 
 export interface ReleasesResponse {

@@ -340,7 +340,9 @@ export function RecurringPanel() {
                 : '¿Con qué se paga? (opcional)'
             }
             placeholder="Se decide al aprobar"
-            options={(accounts ?? []).map((a) => ({ value: a.id, label: a.name }))}
+            options={(accounts ?? [])
+              .filter((a) => a.active || a.id === form.financial_account_id)
+              .map((a) => ({ value: a.id, label: a.name }))}
             value={form.financial_account_id}
             onChange={(event) => setForm({ ...form, financial_account_id: event.target.value })}
           />

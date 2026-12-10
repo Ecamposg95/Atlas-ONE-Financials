@@ -20,6 +20,7 @@ from app.domains.expenses.schemas import ExpenseCreate
 from app.domains.expenses.service import cancel_expense, create_expense
 from app.domains.income.schemas import IncomeCreate
 from app.domains.income.service import cancel_income, create_income
+from app.domains.periods.service import assert_month_open
 from app.domains.transactions.service import create_transfer, reverse_transfer
 from app.models.cash_cut import CashCut
 from app.models.category import Category
@@ -209,6 +210,7 @@ def create_cut(db: Session, organization_id: str, account_id: str, day: date_typ
     account = get_cash_account(db, organization_id, account_id)
     if day > organization_today(db, organization_id):
         raise ValueError("El corte es de hoy o de un día que ya pasó.")
+    assert_month_open(db, organization_id, day, "hacer el corte de ese día")
     if _live_cut(db, organization_id, account.id, day) is not None:
         raise CashCutConflictError("Esa caja ya tiene corte de ese día.")
     cut = CashCut(
@@ -307,6 +309,8 @@ def count_cut(
     """
     if cut.status not in ("OPEN", "COUNTED"):
         raise ValueError("Este corte ya se entregó; para corregirlo, cancélalo.")
+    # Contar sin diferencia no genera póliza: el cierre se respeta aquí.
+    assert_month_open(db, organization_id, cut.date, "contar el corte de ese día")
     account = get_cash_account(db, organization_id, cut.financial_account_id)
     counted = _quantize(counted_amount)
     explanation = (explanation or "").strip() or None

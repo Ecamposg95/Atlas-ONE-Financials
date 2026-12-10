@@ -55,6 +55,10 @@ class ExpenseUpdate(BaseModel):
     retention_iva_rate: Decimal | None = Field(default=None, ge=0, le=Decimal("0.16"), allow_inf_nan=False)
     category_id: str | None = None
     project_id: str | None = None
+    # Sucursal y contribuyente (punto 2 de La Fe). Nulo los quita. En lo
+    # pagado o cobrado se corrige con reverso y reemisión.
+    business_unit_id: str | None = None
+    fiscal_entity_id: str | None = None
     financial_account_id: str | None = None
     payment_method: str | None = Field(default=None, max_length=30)
     reference: str | None = Field(default=None, max_length=100)

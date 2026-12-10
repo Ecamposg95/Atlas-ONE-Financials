@@ -48,6 +48,8 @@ COPY --from=frontend --chown=app:app /frontend/dist ./frontend/dist
 # Ya entran con `COPY . .` (el README no: .dockerignore deja fuera *.md); la copia explícita evita que un
 # .dockerignore futuro las deje fuera sin que nadie lo note.
 COPY --chown=app:app novedades/ ./novedades/
+# Avisos previos (avisos/README.md): misma razón. `.gitkeep` asegura que la carpeta exista aunque no haya avisos.
+COPY --chown=app:app avisos/ ./avisos/
 
 # Versión: CalVer AAAA.MM.DD + SHA corto (pie de la app y /api/health). CI los pasa como build-args; si el build
 # no los trae (deploy.sh del servidor), la versión es la fecha del build y el SHA queda vacío. Se escribe también

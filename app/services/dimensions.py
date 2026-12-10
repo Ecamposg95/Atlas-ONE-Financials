@@ -79,6 +79,35 @@ def validate_dimensions(
             raise ValueError(f"El contribuyente {entity.name} está inactivo: no acepta operaciones nuevas.")
 
 
+DIMENSION_FIELDS = ("business_unit_id", "fiscal_entity_id")
+
+
+def dimension_changes(operation, changes: dict) -> list[str]:
+    """Las dimensiones que una edición cambia de verdad (vacío o nulo las quita)."""
+    return [
+        field
+        for field in DIMENSION_FIELDS
+        if field in changes and (changes[field] or None) != getattr(operation, field)
+    ]
+
+
+def apply_dimension_changes(db: Session, organization_id: str, operation, changes: dict) -> list[str]:
+    """Punto 2 de La Fe: cambia sucursal y contribuyente de una operación ya
+    guardada. Valida sólo el valor nuevo: reenviar el que ya tiene no exige que
+    siga activo. No toca pólizas; si la operación ya tiene una, el caller la
+    revierte y la reemite con las dimensiones nuevas."""
+    changed = dimension_changes(operation, changes)
+    validate_dimensions(
+        db,
+        organization_id,
+        changes["business_unit_id"] if "business_unit_id" in changed else None,
+        changes["fiscal_entity_id"] if "fiscal_entity_id" in changed else None,
+    )
+    for field in changed:
+        setattr(operation, field, changes[field] or None)
+    return changed
+
+
 def inherit_business_unit(
     db: Session,
     organization_id: str,

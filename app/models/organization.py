@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from sqlalchemy import JSON, Boolean, Column, Date, ForeignKey, Integer, Numeric, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Column, Date, ForeignKey, Integer, Numeric, String, UniqueConstraint, false
 
 from app.database import Base
 from app.models.mixins import AuditMixin, UUIDPKMixin
@@ -81,3 +81,7 @@ class OrganizationMember(Base, UUIDPKMixin, AuditMixin):
     # Facultad de autorizar lo que alcanza el umbral. El OWNER autoriza siempre,
     # diga lo que diga esta bandera: `services.approvals.can_authorize` decide.
     can_authorize = Column(Boolean, nullable=False, default=False)
+    # Facultad de reabrir meses y ejercicios cerrados (punto 8 de La Fe). Si en
+    # la empresa nadie la tiene, reabre cualquier rol contable: ver
+    # `periods.service.can_reopen`.
+    can_reopen_periods = Column(Boolean, nullable=False, default=False, server_default=false())

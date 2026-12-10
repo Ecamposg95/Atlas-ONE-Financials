@@ -2,7 +2,8 @@
  *
  *  Pendiente no tiene movimiento ni póliza, así que se corrige directo. De un gasto
  *  pagado o un ingreso cobrado (R3-02, G5) se corrigen fecha, monto, cuenta,
- *  concepto, IVA 16/8 (R3-03, G8), categoría, notas y, en ingresos, cliente, siempre
+ *  concepto, IVA 16/8 (R3-03, G8), categoría, notas, unidad y contribuyente (punto 2
+ *  de La Fe) y, en ingresos, cliente, siempre
  *  con motivo y mientras los meses estén abiertos. Antes de guardar se ven las
  *  pólizas que nacerían: el reverso con la fecha original y la reemisión, o la
  *  reclasificación cuando el dinero no se mueve. Cada cambio queda en el historial
@@ -19,10 +20,12 @@ import { Modal } from '@/components/ui/Modal'
 import { Money } from '@/components/ui/Money'
 import { Segmented } from '@/components/ui/Segmented'
 import { StatusBadge } from '@/components/ui/StatusBadge'
+import { DimensionSelects, type DimensionValues } from '@/components/ui/DimensionFields'
 import { CfdiFields, EMPTY_CFDI, cfdiChanges, cfdiFrom } from '@/features/fiscal/CfdiOperationFields'
 import { ProvenanceLine } from '@/features/imports/ProvenanceLine'
 import { categoryOptions } from '@/lib/categories'
 import { formatDate, formatMoney } from '@/lib/format'
+import { useDimensions } from '@/lib/hooks'
 import { TaxSelect } from '@/components/ui/TaxSelect'
 import { TREATMENT_LABELS, defaultTreatment } from '@/lib/taxes'
 import type { CfdiOperationFields, Contact, CorrectionPreview, TaxTreatment } from '@/types/api'
@@ -43,6 +46,8 @@ interface Operation extends CfdiOperationFields {
   tax_treatment?: TaxTreatment
   retention_isr?: string
   retention_iva?: string
+  business_unit_id?: string | null
+  fiscal_entity_id?: string | null
 }
 
 type Tab = 'detail' | 'history'
@@ -96,7 +101,10 @@ export function OperationDetailModal({
     customer_id: '',
     tax_rate: '0',
     tax_treatment: 'UNCLASSIFIED' as TaxTreatment,
+    business_unit_id: '',
+    fiscal_entity_id: '',
   })
+  const { units, entities } = useDimensions()
   const [reason, setReason] = useState('')
   const [cfdi, setCfdi] = useState(EMPTY_CFDI)
   // La vista previa vale para el payload con el que se pidió; cualquier cambio la invalida.
@@ -126,6 +134,8 @@ export function OperationDetailModal({
       customer_id: operation.customer_id ?? '',
       tax_rate: operation.tax_rate ?? '0',
       tax_treatment: operation.tax_treatment ?? defaultTreatment(operation.tax_rate ?? '0'),
+      business_unit_id: operation.business_unit_id ?? '',
+      fiscal_entity_id: operation.fiscal_entity_id ?? '',
     })
     setCfdi(cfdiFrom(operation))
   }, [operation])
@@ -146,7 +156,19 @@ export function OperationDetailModal({
     if (form.category_id !== operation.category_id) payload.category_id = form.category_id
     if (form.notes !== (operation.notes ?? '')) payload.notes = form.notes || null
     if (customers && form.customer_id !== (operation.customer_id ?? '')) payload.customer_id = form.customer_id || null
+    Object.assign(payload, dimensionChanges())
     return payload
+  }
+
+  /** Unidad y contribuyente que cambiaron; vacío los quita. */
+  function dimensionChanges(): Record<string, string | null> {
+    if (!operation) return {}
+    const changes: Record<string, string | null> = {}
+    if (form.business_unit_id !== (operation.business_unit_id ?? ''))
+      changes.business_unit_id = form.business_unit_id || null
+    if (form.fiscal_entity_id !== (operation.fiscal_entity_id ?? ''))
+      changes.fiscal_entity_id = form.fiscal_entity_id || null
+    return changes
   }
 
   const saveMutation = useMutation({
@@ -184,6 +206,7 @@ export function OperationDetailModal({
       if (form.financial_account_id !== (operation.financial_account_id ?? ''))
         payload.financial_account_id = form.financial_account_id || null
       if (form.notes !== (operation.notes ?? '')) payload.notes = form.notes || null
+      Object.assign(payload, dimensionChanges())
       if (Object.keys(payload).length === 0) return
       await api.patch(`${endpoint}/${operation.id}`, payload)
     },
@@ -205,6 +228,16 @@ export function OperationDetailModal({
   const pendingChanges = correctionKey !== '{}'
   const previewFresh = preview !== null && preview.key === correctionKey
   const noun = customers ? 'ingreso' : 'gasto'
+  const dimensions: DimensionValues = {
+    business_unit_id: form.business_unit_id,
+    fiscal_entity_id: form.fiscal_entity_id,
+  }
+  const currentDimensions: DimensionValues = {
+    business_unit_id: operation.business_unit_id ?? '',
+    fiscal_entity_id: operation.fiscal_entity_id ?? '',
+  }
+  const unitName = units.find((unit) => unit.id === operation.business_unit_id)?.name
+  const entityName = entities.find((entity) => entity.id === operation.fiscal_entity_id)?.name
   const paidWord = customers ? 'cobro' : 'pago'
   /** Cualquier cambio del formulario de corrección invalida la vista previa. */
   function setCorrection(next: typeof form) {
@@ -293,6 +326,11 @@ export function OperationDetailModal({
             value={form.financial_account_id}
             onChange={(event) => setForm({ ...form, financial_account_id: event.target.value })}
           />
+          <DimensionSelects
+            value={dimensions}
+            current={currentDimensions}
+            onChange={(next) => setForm({ ...form, ...next })}
+          />
           <TextInput
             label="Notas (opcional)"
             value={form.notes}
@@ -358,6 +396,18 @@ export function OperationDetailModal({
             <dd>{categoryName(operation.category_id)}</dd>
             <dt className="text-muted">Cuenta</dt>
             <dd>{accountName(operation.financial_account_id)}</dd>
+            {unitName ? (
+              <>
+                <dt className="text-muted">Unidad</dt>
+                <dd>{unitName}</dd>
+              </>
+            ) : null}
+            {entityName ? (
+              <>
+                <dt className="text-muted">Contribuyente</dt>
+                <dd>{entityName}</dd>
+              </>
+            ) : null}
             {operation.notes ? (
               <>
                 <dt className="text-muted">Notas</dt>
@@ -385,8 +435,8 @@ export function OperationDetailModal({
               <div>
                 <h3 className="text-sm font-semibold">Corregir</h3>
                 <p className="text-xs text-muted">
-                  Fecha, monto, cuenta o concepto: se revierte el {paidWord} con su fecha original y se registra el
-                  corregido. Categoría o IVA solos: una póliza de reclasificación, sin mover dinero. Los meses
+                  Fecha, monto, cuenta, concepto, unidad o contribuyente: se revierte el {paidWord} con su fecha
+                  original y se registra el corregido. Categoría o IVA solos: una póliza de reclasificación, sin mover dinero. Los meses
                   involucrados deben estar abiertos.
                 </p>
               </div>
@@ -446,6 +496,11 @@ export function OperationDetailModal({
                 options={categoryChoices}
                 value={form.category_id}
                 onChange={(event) => setCorrection({ ...form, category_id: event.target.value })}
+              />
+              <DimensionSelects
+                value={dimensions}
+                current={currentDimensions}
+                onChange={(next) => setCorrection({ ...form, ...next })}
               />
               {customers ? (
                 <SelectInput

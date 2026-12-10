@@ -158,6 +158,38 @@ export function AccountsPage() {
     if (ok) controlMutation.mutate({ id: account.id, control })
   }
 
+  // Punto 1 de La Fe (ola 4): archivar oculta la cuenta, sin tocar sus
+  // movimientos ni los reportes. Sólo con saldo en cero.
+  const archiveMutation = useMutation({
+    mutationFn: async ({ id, active }: { id: string; active: boolean }) => {
+      await api.patch(`/accounts/${id}`, { active })
+    },
+    onSuccess: (_data, { active }) => {
+      void queryClient.invalidateQueries({ queryKey: ['accounts'] })
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+      toast(active ? 'La cuenta está activa de nuevo.' : 'Cuenta archivada. Sus movimientos se conservan.', 'pos')
+    },
+    onError: (err) => toast(errorMessage(err), 'neg'),
+  })
+
+  async function archive(account: FinancialAccount) {
+    if (Number(account.current_balance) !== 0) {
+      toast(
+        `«${account.name}» tiene saldo de ${formatMoney(account.current_balance)}. Déjala en $0.00 con un traspaso o un ajuste para archivarla.`,
+        'neg',
+      )
+      return
+    }
+    const ok = await confirmDialog({
+      title: `¿Archivar «${account.name}»?`,
+      message:
+        'Deja de aparecer en Cuentas y en los selectores de captura, y ya no recibe movimientos. Sus movimientos se conservan y los reportes siguen igual. La puedes reactivar cuando quieras desde «Archivadas».',
+      confirmLabel: 'Archivar',
+    })
+    if (ok) archiveMutation.mutate({ id: account.id, active: false })
+  }
+
+  const archivadas = (accounts ?? []).filter((account) => !account.active)
   const activos = (accounts ?? []).filter((account) => account.active && account.available)
   // Activo en los libros, no dinero gastable: va aparte y no suma al Disponible.
   const control = (accounts ?? []).filter(
@@ -309,6 +341,19 @@ export function AccountsPage() {
                               {account.counts_as_available === false ? 'Contar en el Disponible' : 'Es cuenta de control'}
                             </button>
                           ) : null}
+                          {canWrite ? (
+                            <button
+                              type="button"
+                              className="text-xs text-muted underline-offset-2 hover:text-ink hover:underline"
+                              disabled={archiveMutation.isPending}
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                void archive(account)
+                              }}
+                            >
+                              Archivar
+                            </button>
+                          ) : null}
                         </span>
                         {account.type === 'PROCESSOR' ? (
                           <div className="flex items-center gap-2">
@@ -361,6 +406,51 @@ export function AccountsPage() {
                 </div>
               </div>
             ))}
+
+          {archivadas.length > 0 ? (
+            <details className="mb-6">
+              <summary className="mb-2 cursor-pointer text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+                Archivadas ({archivadas.length})
+              </summary>
+              <div className="grid gap-4 sm:grid-cols-2">
+                {archivadas.map((account) => (
+                  <Card
+                    key={account.id}
+                    className="cursor-pointer transition-colors hover:border-accent/40"
+                    onClick={() => navigate(`/movimientos?cuenta=${account.id}`)}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <span className="truncate font-medium text-muted">{account.name}</span>
+                        <div className="mt-0.5 text-xs text-muted">
+                          {TYPE_LABELS[account.type] ?? account.type}
+                          {account.institution ? ` · ${account.institution}` : ''}
+                          {' · archivada'}
+                        </div>
+                      </div>
+                      <Money value={account.current_balance} size="lg" tone="muted" />
+                    </div>
+                    <div className="mt-3 flex items-center justify-between border-t border-border pt-2.5">
+                      <span className="text-xs text-muted">Ver movimientos →</span>
+                      {canWrite ? (
+                        <Button
+                          variant="secondary"
+                          className="!px-2.5 !py-1 text-xs"
+                          disabled={archiveMutation.isPending}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            archiveMutation.mutate({ id: account.id, active: true })
+                          }}
+                        >
+                          Reactivar
+                        </Button>
+                      ) : null}
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            </details>
+          ) : null}
         </>
       )}
 

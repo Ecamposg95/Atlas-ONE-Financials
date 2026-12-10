@@ -50,6 +50,10 @@ class IncomeUpdate(CfdiOperationFields):
     tax_treatment: TaxTreatment | None = None
     category_id: str | None = None
     project_id: str | None = None
+    # Sucursal y contribuyente (punto 2 de La Fe). Nulo los quita. En lo
+    # pagado o cobrado se corrige con reverso y reemisión.
+    business_unit_id: str | None = None
+    fiscal_entity_id: str | None = None
     financial_account_id: str | None = None
     notes: str | None = Field(default=None, max_length=1000)
     # Obligatorio para corregir un ingreso cobrado (R2·HU-02.d); queda en el historial.
