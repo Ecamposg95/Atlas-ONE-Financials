@@ -74,7 +74,7 @@ def test_preview_classifies_every_row(client):
         "duplicates": 0,
         "skipped": 2,
         "created": 0,
-        "operations": 8,
+        "operations": 9,
         "from": "2026-10-15",
         "to": "2026-10-16",
     }
@@ -164,14 +164,14 @@ def test_confirm_creates_grouped_incomes_and_receivables(client):
     confirmed = response.json()
     assert confirmed["status"] == "CONFIRMED"
     assert confirmed["confirmed_at"]
-    assert confirmed["summary"]["created"] == 8
+    assert confirmed["summary"]["created"] == 9
     assert confirmed["summary"]["ok"] == 0
     assert confirmed["summary"]["errors"] == 1
     assert confirmed["summary"]["skipped"] == 2
 
     incomes = client.get("/api/income?limit=100", headers=headers).json()["items"]
     by_desc = {i["description"]: i for i in incomes}
-    assert len(incomes) == 6
+    assert len(incomes) == 7
     morelos_cash = by_desc["Ventas Toronja · Morelos · efectivo · 2 tickets"]
     assert Decimal(morelos_cash["amount"]) == Decimal("1240.00")  # 500 + 740, sin el descuento
     assert morelos_cash["financial_account_id"] == ctx["cash"][UNIT_MORELOS]["id"]
@@ -180,15 +180,19 @@ def test_confirm_creates_grouped_incomes_and_receivables(client):
     assert morelos_cash["date"] == "2026-10-15"
     assert morelos_cash["paid_at"].startswith("2026-10-15")
     assert Decimal(morelos_cash["tax_amount"]) == 0
-    morelos_card = by_desc["Ventas Toronja · Morelos · tarjeta · 2 tickets"]
-    assert Decimal(morelos_card["amount"]) == Decimal("1500.00")
-    assert morelos_card["financial_account_id"] == ctx["processor"]["id"]
+    # L4-9: débito y crédito por separado, los dos al mismo procesador.
+    morelos_debit = by_desc["Ventas Toronja · Morelos · tarjeta de débito · 1 ticket"]
+    assert Decimal(morelos_debit["amount"]) == Decimal("1200.00")
+    assert morelos_debit["financial_account_id"] == ctx["processor"]["id"]
+    morelos_credit = by_desc["Ventas Toronja · Morelos · tarjeta de crédito · 1 ticket"]
+    assert Decimal(morelos_credit["amount"]) == Decimal("300.00")
+    assert morelos_credit["financial_account_id"] == ctx["processor"]["id"]
     morelos_transfer = by_desc["Ventas Toronja · Morelos · transferencia · 1 ticket"]
     assert Decimal(morelos_transfer["amount"]) == Decimal("950.00")
     assert morelos_transfer["financial_account_id"] == ctx["bank"]["id"]
     assert Decimal(by_desc["Ventas Toronja · Villas · efectivo · 2 tickets"]["amount"]) == Decimal("600.00")
     assert Decimal(by_desc["Ventas Toronja · Centro Móvil · efectivo · 1 ticket"]["amount"]) == Decimal("150.00")
-    assert Decimal(by_desc["Ventas Toronja · Centro Móvil · tarjeta · 1 ticket"]["amount"]) == Decimal("350.00")
+    assert Decimal(by_desc["Ventas Toronja · Centro Móvil · tarjeta de débito · 1 ticket"]["amount"]) == Decimal("350.00")
 
     receivables = client.get("/api/receivables?limit=100", headers=headers).json()["items"]
     assert len(receivables) == 2
@@ -226,8 +230,8 @@ def test_confirm_creates_grouped_incomes_and_receivables(client):
     movements = client.get(
         f"/api/transactions?account_id={ctx['processor']['id']}", headers=headers
     ).json()["items"]
-    assert {m["payment_method"] for m in movements} == {"TARJETA"}
-    assert any(m["reference"] == "toronja:2026-10-15:MORELOS:tarjeta" for m in movements)
+    assert {m["payment_method"] for m in movements} == {"TARJETA_DEBITO", "TARJETA_CREDITO"}
+    assert any(m["reference"] == "toronja:2026-10-15:MORELOS:tarjeta de débito" for m in movements)
 
 
 def test_reimporting_the_same_file_creates_nothing(client):
@@ -249,7 +253,7 @@ def test_reimporting_the_same_file_creates_nothing(client):
     response = client.post(f"/api/imports/{second['id']}/confirm", headers=headers)
     assert response.status_code == 200
     assert response.json()["summary"]["created"] == 0
-    assert client.get("/api/income?limit=100", headers=headers).json()["total"] == 6
+    assert client.get("/api/income?limit=100", headers=headers).json()["total"] == 7
     assert client.get("/api/receivables?limit=100", headers=headers).json()["total"] == 2
 
 
@@ -297,7 +301,7 @@ def test_confirm_twice_or_after_discard_is_refused(client):
     assert discarded.json()["status"] == "DISCARDED"
     refused = client.post(f"/api/imports/{other['id']}/confirm", headers=headers)
     assert refused.status_code == 400
-    assert client.get("/api/income?limit=100", headers=headers).json()["total"] == 6
+    assert client.get("/api/income?limit=100", headers=headers).json()["total"] == 7
 
 
 # --- Aislamiento y permisos ---------------------------------------------------

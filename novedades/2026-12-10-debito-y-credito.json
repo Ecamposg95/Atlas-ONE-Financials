@@ -1,0 +1,11 @@
+{
+  "fecha": "2026-12-10",
+  "titulo": "Débito y crédito por separado, por sucursal",
+  "modulo": "Reportes",
+  "cambios": [
+    "Al importar el reporte de ventas de Toronja, las ventas con tarjeta de débito y de crédito se registran por separado. Las dos siguen entrando a NetPay: su saldo y sus liquidaciones no cambian.",
+    "Al capturar un ingreso cobrado pueden elegir «¿Cómo te pagaron?»: efectivo, transferencia, tarjeta de débito, tarjeta de crédito, liga de pago u otra. Con tarjeta o liga, el dinero cae en NetPay.",
+    "Nuevo en Reportes: «Ventas por forma de cobro», con lo cobrado por unidad en efectivo, débito, crédito, transferencia y liga de pago. Se filtra por unidad y se descarga en Excel.",
+    "Lo importado de Toronja antes de hoy aparece como «Tarjeta sin distinguir»: no se modificó."
+  ]
+}

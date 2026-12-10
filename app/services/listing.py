@@ -48,10 +48,10 @@ PAYMENT_METHOD_LABELS = {
     "TRANSFERENCIA": "Transferencia",
     "TARJETA_DEBITO": "Tarjeta de débito",
     "TARJETA_CREDITO": "Tarjeta de crédito",
-    "TARJETA": "Tarjeta",
+    "TARJETA": "Tarjeta sin distinguir",
     "DOMICILIACION": "Domiciliación",
     "CHEQUE": "Cheque",
-    "PASARELA": "Pasarela de pago",
+    "PASARELA": "Liga o pasarela de pago",
     "OTRO": "Otro",
 }
 

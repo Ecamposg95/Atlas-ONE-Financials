@@ -792,7 +792,7 @@ function RowsTable({ batch, onOffset }: { batch: ImportBatchDetail; onOffset: (o
   }
 
   const headers = isToronja
-    ? ['Folio', 'Fecha', 'Unidad', 'Efectivo', 'Tarjeta', 'Transferencia', 'Adeudo', 'Estado', 'Detalle']
+    ? ['Folio', 'Fecha', 'Unidad', 'Efectivo', 'Débito', 'Crédito', 'Transferencia', 'Adeudo', 'Estado', 'Detalle']
     : mapped
       ? ['Fila', 'Fecha', 'Concepto', 'Monto', 'Categoría / Cuenta', 'Estado', 'Detalle']
       : ['Fila', ...rawColumns, 'Estado']
@@ -800,7 +800,7 @@ function RowsTable({ batch, onOffset }: { batch: ImportBatchDetail; onOffset: (o
   return (
     <Table
       headers={headers}
-      secondary={isToronja ? [5, 6, 9] : mapped ? [5, 7] : []}
+      secondary={isToronja ? [5, 6, 7, 10] : mapped ? [5, 7] : []}
       footer={<TableFooter page={rows} onOffsetChange={onOffset} noun="filas" />}
     >
       {rows.items.map((row) =>
@@ -812,7 +812,6 @@ function RowsTable({ batch, onOffset }: { batch: ImportBatchDetail; onOffset: (o
 
 function ToronjaRow({ row }: { row: ImportRow }) {
   const p = row.payload
-  const card = p.card ?? Number(p.debit_card ?? 0) + Number(p.credit_card ?? 0)
   const owed = p.owed ?? Number(p.debt ?? 0) + Number(p.credit ?? 0)
   return (
     <tr className={row.status === 'ERROR' ? 'bg-neg/5' : undefined}>
@@ -820,7 +819,8 @@ function ToronjaRow({ row }: { row: ImportRow }) {
       <td className="px-4 py-2.5 text-muted">{p.date ? formatDate(String(p.date)) : '—'}</td>
       <td className="px-4 py-2.5">{text(p.unit_name) || <span className="text-muted">{text(p.vendor)}</span>}</td>
       <td className="figures px-4 py-2.5 text-right">{money(p.cash)}</td>
-      <td className="figures px-4 py-2.5 text-right">{money(card)}</td>
+      <td className="figures px-4 py-2.5 text-right">{money(p.debit_card)}</td>
+      <td className="figures px-4 py-2.5 text-right">{money(p.credit_card)}</td>
       <td className="figures px-4 py-2.5 text-right">{money(p.transfer)}</td>
       <td className="figures px-4 py-2.5 text-right">{money(owed)}</td>
       <td className="px-4 py-2.5">

@@ -25,13 +25,14 @@ import type {
   ProfitLoss,
   ProfitLossExclusion,
   ReportLine,
+  SalesByMethod,
   VatReport,
 } from '@/types/api'
 import { toast } from '@/stores/toastStore'
 import { DateInput } from '@/components/ui/DateInput'
 import { previousPeriod, rangeLabel } from '@/features/dashboard/period'
 
-type Tab = 'pl' | 'balance' | 'flow' | 'iva' | 'cartera' | 'patrimonio'
+type Tab = 'pl' | 'balance' | 'flow' | 'ventas' | 'iva' | 'cartera' | 'patrimonio'
 
 function rangeForPeriod(period: string): { start: string; end: string } {
   const now = new Date()
@@ -200,11 +201,12 @@ function DsoDelta({
 const EXPORT_REPORTS: Partial<Record<Tab, string>> = {
   pl: 'profit-loss',
   balance: 'balance-sheet',
+  ventas: 'sales-by-method',
   iva: 'iva',
   cartera: 'aging',
 }
 
-const TAB_KEYS: Tab[] = ['pl', 'balance', 'flow', 'iva', 'cartera', 'patrimonio']
+const TAB_KEYS: Tab[] = ['pl', 'balance', 'flow', 'ventas', 'iva', 'cartera', 'patrimonio']
 
 /** R3-12: cuánto se quitó de ingresos por proyectos marcados, para cuadrar
  *  contra la balanza, y el atajo para verlo todo. */
@@ -320,6 +322,12 @@ export function ReportsPage() {
         .data,
     enabled: tab === 'flow',
   })
+  const salesQuery = useQuery({
+    queryKey: ['reports', 'ventas', start, end, dims, includeExcluded],
+    queryFn: async () =>
+      (await api.get<SalesByMethod>(withExclusion(`/reports/sales-by-method?start=${start}&end=${end}`))).data,
+    enabled: tab === 'ventas',
+  })
   const [agingKind, setAgingKind] = useState<'receivable' | 'payable'>('receivable')
   const agingQuery = useQuery({
     queryKey: ['reports', 'aging', agingKind],
@@ -349,6 +357,7 @@ export function ReportsPage() {
     { key: 'pl', label: 'Estado de resultados' },
     { key: 'balance', label: 'Balance general' },
     { key: 'flow', label: 'Flujo de efectivo' },
+    { key: 'ventas', label: 'Ventas por forma de cobro' },
     { key: 'iva', label: 'IVA' },
     { key: 'cartera', label: 'Cartera' },
     { key: 'patrimonio', label: 'Patrimonio' },
@@ -624,6 +633,8 @@ export function ReportsPage() {
           </div>
         </Card>
       ) : null}
+
+      {tab === 'ventas' && salesQuery.data ? <SalesByMethodTable report={salesQuery.data} /> : null}
 
       {tab === 'cartera' && agingQuery.data ? (
         <div className="space-y-4">
@@ -917,6 +928,73 @@ function VatDetails({ report, start, end }: { report: VatReport; start: string; 
         Base de lo pagado y cobrado de contado en el periodo. Los abonos a cuentas por pagar y por
         cobrar entran en el IVA de arriba, no en este desglose.
       </p>
+    </div>
+  )
+}
+
+/** Columnas que siempre se ven; las demás sólo si tienen algo en el periodo. */
+const ALWAYS_SHOWN = new Set(['cash', 'debit_card', 'credit_card', 'transfer'])
+
+/** L4-9: ventas cobradas por unidad y forma de cobro. Débito y crédito pasan por
+ *  el mismo procesador (NetPay); aquí se separan por la forma de cobro. */
+function SalesByMethodTable({ report }: { report: SalesByMethod }) {
+  const columns = report.columns.filter(
+    (column) => ALWAYS_SHOWN.has(column.key) || Number(report.totals[column.key] ?? 0) !== 0,
+  )
+  if (!report.units.length) {
+    return (
+      <Card>
+        <p className="text-sm text-muted">No hay ventas cobradas en este periodo.</p>
+      </Card>
+    )
+  }
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-muted">
+        Ingresos cobrados por fecha del ingreso. Débito y crédito llegan al mismo procesador y se liquidan juntos: el
+        saldo del procesador no cambia. «Tarjeta sin distinguir» es lo importado de Toronja antes del 10-dic.
+      </p>
+      <Table
+        headers={[
+          'Unidad',
+          ...columns.map((column) => (
+            <span key={column.key} className="block text-right">
+              {column.label}
+            </span>
+          )),
+          <span key="t" className="block text-right">
+            Total
+          </span>,
+        ]}
+      >
+        {report.units.map((unit) => (
+          <tr key={unit.business_unit_id ?? 'sin-unidad'} className="hover:bg-surface-2/50">
+            <td className="px-4 py-2.5 font-medium">{unit.name}</td>
+            {columns.map((column) => {
+              const amount = Number(unit[column.key] ?? 0)
+              return (
+                <td key={column.key} className="figures px-4 py-2.5 text-right">
+                  {amount !== 0 ? formatMoney(amount) : <span className="text-muted">—</span>}
+                </td>
+              )
+            })}
+            <td className="px-4 py-2.5 text-right">
+              <Money value={unit.total} />
+            </td>
+          </tr>
+        ))}
+        <tr className="border-t-2 border-ink/70 font-semibold">
+          <td className="px-4 py-2.5">Total</td>
+          {columns.map((column) => (
+            <td key={column.key} className="figures px-4 py-2.5 text-right">
+              {formatMoney(report.totals[column.key] ?? 0)}
+            </td>
+          ))}
+          <td className="px-4 py-2.5 text-right">
+            <Money value={report.totals.total} />
+          </td>
+        </tr>
+      </Table>
     </div>
   )
 }

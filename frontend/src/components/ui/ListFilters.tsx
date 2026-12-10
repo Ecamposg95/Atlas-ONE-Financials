@@ -20,10 +20,10 @@ export const PAYMENT_METHOD_FILTER_OPTIONS = [
   { value: 'TRANSFERENCIA', label: 'Transferencia' },
   { value: 'TARJETA_DEBITO', label: 'Tarjeta de débito' },
   { value: 'TARJETA_CREDITO', label: 'Tarjeta de crédito' },
-  { value: 'TARJETA', label: 'Tarjeta' },
+  { value: 'TARJETA', label: 'Tarjeta sin distinguir' },
   { value: 'DOMICILIACION', label: 'Domiciliación' },
   { value: 'CHEQUE', label: 'Cheque' },
-  { value: 'PASARELA', label: 'Pasarela de pago' },
+  { value: 'PASARELA', label: 'Liga o pasarela de pago' },
   { value: 'OTRO', label: 'Otro' },
 ]
 

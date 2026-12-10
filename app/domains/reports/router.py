@@ -195,6 +195,19 @@ def _export_table(
     if report == "iva":
         return _vat_table(service.vat_report(db, org_id, start, end, **dims), start, end)
 
+    if report == "sales-by-method":
+        from app.domains.reports.sales_by_method import sales_by_unit_and_method
+
+        data = sales_by_unit_and_method(db, org_id, start, end, exclude_project_ids=excluded, **dims)
+        keys = [column["key"] for column in data["columns"]]
+        headers = ["Unidad", *[column["label"] for column in data["columns"]], "Total"]
+        from decimal import Decimal
+
+        rows = [[unit["name"], *[Decimal(unit[key]) for key in keys], Decimal(unit["total"])] for unit in data["units"]]
+        rows.append(["Total", *[Decimal(data["totals"][key]) for key in keys], Decimal(data["totals"]["total"])])
+        money = set(range(1, len(headers)))
+        return headers, rows, f"ventas-por-forma-de-cobro-{start}-a-{end}", "Ventas por forma", money
+
     raise HTTPException(status_code=404, detail="Ese reporte no se puede exportar.")
 
 
@@ -277,6 +290,24 @@ def export_report(
         content=to_csv(headers, rows),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{name}.csv"'},
+    )
+
+
+@router.get("/sales-by-method")
+def sales_by_method(
+    start: date_type | None = Query(default=None),
+    end: date_type | None = Query(default=None),
+    dims: dict = Depends(dimension_params),
+    excluded: list[str] = Depends(project_exclusion),
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+):
+    """L4-9: ventas cobradas por unidad y forma de cobro (débito, crédito, efectivo…)."""
+    from app.domains.reports.sales_by_method import sales_by_unit_and_method
+
+    default_start, default_end = _default_month_range(db, org_id)
+    return sales_by_unit_and_method(
+        db, org_id, start or default_start, end or default_end, exclude_project_ids=excluded, **dims
     )
 
 

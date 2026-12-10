@@ -83,6 +83,15 @@ const PAYMENT_OPTIONS = [
   { value: 'TARJETA_CREDITO', label: 'Tarjeta de crédito' },
 ]
 
+// L4-9: la forma de cobro identifica débito, crédito y liga aunque todo caiga
+// en el mismo procesador; el reporte «Ventas por forma de cobro» la suma por unidad.
+const INCOME_PAYMENT_OPTIONS = [
+  ...PAYMENT_OPTIONS,
+  { value: 'PASARELA', label: 'Liga de pago' },
+  { value: 'OTRO', label: 'Otra' },
+]
+const PROCESSOR_METHODS = new Set(['TARJETA_DEBITO', 'TARJETA_CREDITO', 'PASARELA'])
+
 const normalized = (text: string) =>
   text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
 
@@ -1439,22 +1448,23 @@ export function OperationsPage({ config }: { config: Config }) {
             />
             {config.kind === 'income' ? 'Ya me pagaron' : 'Ya lo pagué'}
           </label>
-          {form.paid && config.kind === 'income' && processor ? (
-            // Sólo si hay terminal: con tarjeta, el dinero cae al procesador (no
-            // está en el banco todavía). La cuenta se puede cambiar después.
+          {form.paid && config.kind === 'income' ? (
+            // Con terminal, tarjeta y liga caen al procesador (no están en el
+            // banco todavía). La cuenta se puede cambiar después.
             <SelectInput
               label="¿Cómo te pagaron?"
               placeholder="Elige cómo"
-              options={PAYMENT_OPTIONS}
+              options={INCOME_PAYMENT_OPTIONS}
               value={form.payment_method}
               onChange={(event) => {
                 const method = event.target.value
-                const isCard = method === 'TARJETA_DEBITO' || method === 'TARJETA_CREDITO'
+                const isCard = Boolean(processor) && PROCESSOR_METHODS.has(method)
                 setForm({
                   ...form,
                   payment_method: method,
-                  financial_account_id: isCard ? processor.id : form.financial_account_id,
-                  business_unit_id: isCard ? processor.business_unit_id ?? form.business_unit_id : form.business_unit_id,
+                  financial_account_id: isCard && processor ? processor.id : form.financial_account_id,
+                  business_unit_id:
+                    isCard && processor ? processor.business_unit_id ?? form.business_unit_id : form.business_unit_id,
                 })
               }}
             />

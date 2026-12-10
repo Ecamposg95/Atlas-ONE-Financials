@@ -43,7 +43,7 @@ def test_exempt_setting_applies_to_imported_sales(client):
     assert response.json()["toronja"]["bank_account_id"] == ctx["bank"]["id"]
     _confirm(client, headers)
     incomes = _incomes(client, headers)
-    assert len(incomes) == 6
+    assert len(incomes) == 7
     assert {income["tax_treatment"] for income in incomes} == {"EXEMPT"}
     assert all(float(income["tax_amount"]) == 0 for income in incomes)
 
