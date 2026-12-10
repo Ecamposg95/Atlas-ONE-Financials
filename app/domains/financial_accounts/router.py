@@ -6,11 +6,15 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.domains.financial_accounts import equity_regularization, settlements
+from app.domains.financial_accounts import equity_regularization, linked_settlements, settlements
 from app.domains.financial_accounts.schemas import (
     FinancialAccountCreate,
     FinancialAccountRead,
     FinancialAccountUpdate,
+    LinkedSettlementPreview,
+    LinkedSettlementPreviewRequest,
+    LinkedSettlementRequest,
+    SettlementCandidates,
     SettlementCreate,
     SettlementFeeTaxUpdate,
     SettlementRead,
@@ -332,6 +336,94 @@ def create_settlement(
         )
     except settlements.SettlementConflictError as error:
         raise HTTPException(status_code=409, detail=str(error))
+    db.commit()
+    db.refresh(settlement)
+    return _settlement_read(db, settlement)
+
+
+@router.get("/{account_id}/settlement-candidates", response_model=SettlementCandidates)
+def settlement_candidates(
+    account_id: str,
+    start: date_type = Query(),
+    end: date_type = Query(),
+    bank_account_id: str | None = Query(default=None, max_length=36),
+    amount: Decimal | None = Query(default=None, gt=0, max_digits=14, decimal_places=2, allow_inf_nan=False),
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+):
+    """NP4 · Cruce de sólo lectura: las entradas del banco del rango y qué es
+    cada una (ya ligada, traspaso desde el procesador, venta que podría ser el
+    depósito duplicado u otra)."""
+    processor = _processor_or_404(db, org_id, account_id)
+    try:
+        return linked_settlements.candidates(
+            db, org_id, processor, bank_account_id=bank_account_id, start=start, end=end, amount=amount
+        )
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+
+
+@router.post("/{account_id}/settlements/linked/preview", response_model=LinkedSettlementPreview)
+def preview_linked_settlement(
+    account_id: str,
+    payload: LinkedSettlementPreviewRequest,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    _membership=Depends(require_role(SETTLEMENT_ROLES)),
+):
+    """NP4: lo que haría liquidar contra un movimiento que ya está en el banco. No guarda nada."""
+    processor = _processor_or_404(db, org_id, account_id)
+    try:
+        return linked_settlements.plan(
+            db,
+            org_id,
+            processor,
+            transaction_id=payload.transaction_id,
+            fee_amount=payload.fee_amount,
+            fee_tax_rate=payload.fee_tax_rate,
+            bank_account_id=payload.bank_account_id,
+        )
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    except settlements.SettlementConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error))
+
+
+@router.post("/{account_id}/settlements/linked", response_model=SettlementRead, status_code=201)
+def create_linked_settlement(
+    account_id: str,
+    payload: LinkedSettlementRequest,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _membership=Depends(require_role(SETTLEMENT_ROLES)),
+):
+    """NP4: la liquidación del depósito que ya está en el banco, sin crear otro."""
+    processor = _processor_or_404(db, org_id, account_id)
+    try:
+        settlement = linked_settlements.create_linked_settlement(
+            db,
+            org_id,
+            processor,
+            transaction_id=payload.transaction_id,
+            fee_amount=payload.fee_amount,
+            user_id=user.id,
+            fee_tax_rate=payload.fee_tax_rate,
+            bank_account_id=payload.bank_account_id,
+            reference=payload.reference,
+            notes=payload.notes,
+            reason=payload.reason,
+            confirm_duplicate_income=payload.confirm_duplicate_income,
+        )
+    except LookupError as error:
+        db.rollback()
+        raise HTTPException(status_code=404, detail=str(error))
+    except (settlements.SettlementConflictError, linked_settlements.DuplicateIncomeConfirmationRequired) as error:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(error))
+    except ValueError:
+        db.rollback()
+        raise
     db.commit()
     db.refresh(settlement)
     return _settlement_read(db, settlement)

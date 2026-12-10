@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.domains.financial_accounts.schemas import FeeTaxRate
+from app.domains.financial_accounts.schemas import FeeTaxRate, SettlementCandidate
 
 
 class TransactionBrief(BaseModel):
@@ -126,6 +126,10 @@ class SettlementFromLineRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
     # NP3b: IVA de la comisión según su comprobante (0, 0.08, 0.16); sin valor, el del procesador.
     fee_tax_rate: FeeTaxRate | None = None
+    # NP4: el depósito ya está en el banco (traspaso o venta duplicada): se liga.
+    existing_transaction_id: str | None = Field(default=None, max_length=36)
+    reason: str | None = Field(default=None, max_length=500)
+    confirm_duplicate_income: bool = False
 
 
 class SettlementPreview(BaseModel):
@@ -143,6 +147,8 @@ class SettlementPreview(BaseModel):
     gross_amount: Decimal
     available: Decimal
     enough: bool
+    # NP4: movimientos del banco del mismo monto que podrían ser este depósito.
+    existing_candidates: list[SettlementCandidate] = []
 
 
 class BalanceRequest(BaseModel):

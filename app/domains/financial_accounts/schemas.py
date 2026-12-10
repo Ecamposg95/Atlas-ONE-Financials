@@ -119,6 +119,99 @@ class SettlementCreate(BaseModel):
     fee_tax_rate: FeeTaxRate | None = None
 
 
+class LinkedSettlementRequest(BaseModel):
+    """NP4: liquidar contra un movimiento que ya está en el banco."""
+
+    transaction_id: str = Field(min_length=1, max_length=36)
+    fee_amount: Decimal = Field(default=Decimal("0"), ge=0, allow_inf_nan=False, max_digits=14, decimal_places=2)
+    fee_tax_rate: FeeTaxRate | None = None
+    bank_account_id: str | None = None
+    reference: str | None = Field(default=None, max_length=100)
+    notes: str | None = Field(default=None, max_length=1000)
+    # Sólo para una venta duplicada: se cancela, así que se confirma con motivo.
+    reason: str | None = Field(default=None, max_length=500)
+    confirm_duplicate_income: bool = False
+
+
+class LinkedSettlementPreviewRequest(BaseModel):
+    transaction_id: str = Field(min_length=1, max_length=36)
+    fee_amount: Decimal = Field(default=Decimal("0"), ge=0, allow_inf_nan=False, max_digits=14, decimal_places=2)
+    fee_tax_rate: FeeTaxRate | None = None
+    bank_account_id: str | None = None
+
+
+class PreviewLine(BaseModel):
+    code: str
+    name: str
+    debit: Decimal
+    credit: Decimal
+
+
+class PreviewEntry(BaseModel):
+    title: str
+    action: Literal["CREATE", "REVERSE"]
+    lines: list[PreviewLine]
+
+
+class PreviewCancel(BaseModel):
+    type: str
+    id: str
+    date: date_type
+    amount: Decimal
+    description: str
+
+
+class LinkedSettlementPreview(BaseModel):
+    kind: Literal["TRANSFER", "DUPLICATE_INCOME"]
+    transaction_id: str
+    date: date_type
+    description: str
+    processor_account_id: str
+    processor_name: str
+    bank_account_id: str
+    bank_name: str
+    net_amount: Decimal
+    fee_amount: Decimal
+    gross_amount: Decimal
+    fee_tax_rate: Decimal
+    entries: list[PreviewEntry]
+    cancels: list[PreviewCancel]
+    processor_balance_before: Decimal
+    processor_balance_after: Decimal
+    bank_balance_before: Decimal
+    bank_balance_after: Decimal
+    enough: bool
+    requires_confirmation: bool
+    explanation: str
+
+
+class SettlementCandidate(BaseModel):
+    transaction_id: str
+    date: date_type
+    amount: Decimal
+    description: str
+    reference: str | None = None
+    transaction_type: str
+    # PROCESSOR_TRANSFER: traspaso desde el procesador; INCOME: venta cobrada en
+    # el banco (posible depósito duplicado); OTHER: no se liga.
+    kind: Literal["PROCESSOR_TRANSFER", "INCOME", "OTHER"]
+    linked_settlement_id: str | None = None
+    income_id: str | None = None
+    origin_name: str | None = None
+    reconciled: bool = False
+    linkable: bool
+    note: str | None = None
+
+
+class SettlementCandidates(BaseModel):
+    processor_account_id: str
+    bank_account_id: str
+    bank_name: str
+    start: date_type
+    end: date_type
+    items: list[SettlementCandidate]
+
+
 class SettlementFeeTaxUpdate(BaseModel):
     """Corrige el IVA de la comisión de una liquidación ya registrada."""
 
@@ -148,3 +241,9 @@ class SettlementRead(BaseModel):
     fee_tax_rate: Decimal = Decimal("0")
     fee_subtotal: Decimal | None = None
     fee_tax_amount: Decimal = Decimal("0")
+    # NP4: liquidación ligada a un movimiento que ya estaba en el banco.
+    linked_transaction_id: str | None = None
+    link_kind: str | None = None
+    cancelled_income_id: str | None = None
+    restored_income_id: str | None = None
+    link_reason: str | None = None

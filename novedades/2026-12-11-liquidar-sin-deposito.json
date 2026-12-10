@@ -1,0 +1,14 @@
+{
+  "fecha": "2026-12-11",
+  "titulo": "Registrar la liquidación de NetPay cuando el depósito ya está en el banco",
+  "modulo": "Cuentas",
+  "cambios": [
+    "En Cuentas → NetPay → Liquidaciones está la casilla «El depósito ya está registrado en el banco». Muestra las entradas del banco cinco días antes y después de la fecha que elijan, con qué es cada una: traspaso de NetPay, venta en el banco, ya ligada u otra.",
+    "Si el depósito ya es un traspaso desde NetPay, sólo se registra la comisión. El banco no cambia y el depósito no se duplica.",
+    "Si el depósito se capturó como venta en el banco, la venta contaba dos veces porque ya estaba al bruto en NetPay. Al ligarla se cancela esa venta en su fecha y en su lugar queda el traspaso de NetPay al banco. El banco queda igual y NetPay baja. Antes de guardar ven qué se crea y qué se cancela, y tienen que confirmarlo con un motivo.",
+    "Antes de guardar, «Ver qué se registra» muestra cómo quedan los saldos. Cualquier otro movimiento no se puede ligar, y un movimiento ya ligado tampoco.",
+    "Desde el estado de cuenta, al marcar un depósito como liquidación, se ofrecen los movimientos del mismo monto que ya están registrados para ligarlos en vez de crear otro.",
+    "Si cancelan una liquidación ligada, sólo se deshace lo que ella hizo: la comisión y, si cambió una venta, el traspaso. La venta vuelve a registrarse como estaba, en su fecha.",
+    "Lo registran el dueño o el administrador, igual que las liquidaciones de siempre. El mes tiene que estar abierto."
+  ]
+}

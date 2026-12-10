@@ -33,6 +33,21 @@ class ProcessorSettlement(Base, UUIDPKMixin, TenantMixin, AuditMixin):
     created_by = Column(String(36), ForeignKey("users.id"), nullable=True)
     cancelled_at = Column(DateTime(timezone=True), nullable=True)
     cancelled_by = Column(String(36), ForeignKey("users.id"), nullable=True)
+    # NP4 · Liquidar contra un movimiento que ya está en el banco. Sin liga, la
+    # liquidación creó su traspaso (lo de siempre). Con liga:
+    #   TRANSFER: el traspaso procesador → banco ya existía; sólo se asentó la comisión.
+    #   DUPLICATE_INCOME: el depósito se había capturado como venta en el banco
+    #   (contada dos veces: ya estaba al bruto en el procesador). La venta se
+    #   canceló con su reverso y se registró el traspaso en su lugar.
+    linked_transaction_id = Column(String(36), ForeignKey("financial_transactions.id"), nullable=True, index=True)
+    link_kind = Column(String(30), nullable=True)  # LINK_KINDS
+    cancelled_income_id = Column(String(36), ForeignKey("incomes.id"), nullable=True)
+    link_reason = Column(String(500), nullable=True)
+    # Al cancelar una DUPLICATE_INCOME la venta se reemite (nunca se "descancela").
+    restored_income_id = Column(String(36), ForeignKey("incomes.id"), nullable=True)
+
+
+LINK_KINDS = ("TRANSFER", "DUPLICATE_INCOME")
 
 
 CUTOFF_CLOSE_STATUSES = ("ACTIVE", "REVERSED")

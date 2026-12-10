@@ -25,6 +25,7 @@ from app.domains.bank_reconciliation.schemas import (
     TransactionBrief,
     TransferFromLineRequest,
 )
+from app.domains.financial_accounts.linked_settlements import DuplicateIncomeConfirmationRequired
 from app.domains.financial_accounts.settlements import SettlementConflictError
 from app.models.bank_reconciliation import BankStatement, BankStatementLine
 from app.models.financial_account import FinancialAccount
@@ -46,7 +47,8 @@ SETTLEMENT_ROLES = (ROLE_OWNER, ROLE_ADMIN)
 def _fail(error: Exception) -> HTTPException:
     if isinstance(error, LookupError):
         return HTTPException(status_code=404, detail=str(error))
-    if isinstance(error, (service.ReconciliationConflictError, SettlementConflictError)):
+    conflicts = (service.ReconciliationConflictError, SettlementConflictError, DuplicateIncomeConfirmationRequired)
+    if isinstance(error, conflicts):
         return HTTPException(status_code=409, detail=str(error))
     return HTTPException(status_code=400, detail=str(error))
 
@@ -471,6 +473,9 @@ def settlement_from_line(
             payload.notes,
             user.id,
             fee_tax_rate=payload.fee_tax_rate,
+            existing_transaction_id=payload.existing_transaction_id,
+            reason=payload.reason,
+            confirm_duplicate_income=payload.confirm_duplicate_income,
         ),
     )
 

@@ -213,6 +213,67 @@ export interface Settlement {
   fee_tax_rate: string
   fee_subtotal: string | null
   fee_tax_amount: string
+  /** NP4 · Ligada a un movimiento que ya estaba en el banco. */
+  linked_transaction_id: string | null
+  link_kind: 'TRANSFER' | 'DUPLICATE_INCOME' | null
+  cancelled_income_id: string | null
+  restored_income_id: string | null
+  link_reason: string | null
+}
+
+/** NP4 · Una entrada del banco en el cruce con el procesador. */
+export interface SettlementCandidate {
+  transaction_id: string
+  date: string
+  amount: string
+  description: string
+  reference: string | null
+  transaction_type: string
+  /** PROCESSOR_TRANSFER: traspaso desde el procesador · INCOME: venta cobrada en el banco · OTHER: no se liga. */
+  kind: 'PROCESSOR_TRANSFER' | 'INCOME' | 'OTHER'
+  linked_settlement_id: string | null
+  income_id: string | null
+  origin_name: string | null
+  reconciled: boolean
+  linkable: boolean
+  note: string | null
+}
+
+export interface SettlementCandidates {
+  processor_account_id: string
+  bank_account_id: string
+  bank_name: string
+  start: string
+  end: string
+  items: SettlementCandidate[]
+}
+
+export interface LinkedSettlementPreview {
+  kind: 'TRANSFER' | 'DUPLICATE_INCOME'
+  transaction_id: string
+  date: string
+  description: string
+  processor_account_id: string
+  processor_name: string
+  bank_account_id: string
+  bank_name: string
+  net_amount: string
+  fee_amount: string
+  gross_amount: string
+  fee_tax_rate: string
+  entries: {
+    title: string
+    action: 'CREATE' | 'REVERSE'
+    lines: { code: string; name: string; debit: string; credit: string }[]
+  }[]
+  cancels: { type: string; id: string; date: string; amount: string; description: string }[]
+  processor_balance_before: string
+  processor_balance_after: string
+  bank_balance_before: string
+  bank_balance_after: string
+  enough: boolean
+  requires_confirmation: boolean
+  explanation: string
 }
 
 /** Cierre de un procesador al corte (L3-3): lo anterior al corte ya está en el banco. */
@@ -1718,6 +1779,8 @@ export interface BankSettlementPreview {
   gross_amount: string
   available: string
   enough: boolean
+  /** NP4 · Movimientos del banco del mismo monto que ya podrían ser este depósito. */
+  existing_candidates: SettlementCandidate[]
 }
 
 // --- Ronda 3 · R2+R3: reportes ------------------------------------------------
