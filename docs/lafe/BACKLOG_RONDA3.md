@@ -227,7 +227,7 @@ El 10-dic La Fe mandó doce pendientes «para el proveedor». Todos los pidió *
 | **4b** · Respondida por Abraham el 10-dic | L4-5 regularizar una cuenta de control contra patrimonio · L4-9 débito y crédito identificados por sucursal · L4-12 excluir un ingreso suelto | S–M | ✅ Integrada el 10-dic |
 | **P** · Préstamos completos | Folio del contrato, acreedor, IVA de intereses (1190), seguro, número de cuota, tabla con `payment_day`, cuotas próximas en Por pagar (solo lectura), revertir un pago y cancelar con póliza espejo | L | Jessica: IVA sobre interés y seguro |
 | **NP4** · Liquidar contra depósito existente | El renglón del estado de cuenta liga el depósito ya capturado en vez de crear otro | M | Liza: ¿los depósitos de NetPay de nov-dic ya se capturaron? |
-| **E2** · Renglones y XML recibido | `expense_lines` con sucursal por renglón (L4-3), lectura del CFDI recibido: UUID, RFC, conceptos, IVA (L4-4), póliza con varias bases | L | Abraham: categoría por renglón o por factura |
+| **E2** · Renglones y XML recibido | `expense_lines` con sucursal por renglón (L4-3), lectura del CFDI recibido: UUID, RFC, conceptos, IVA (L4-4), póliza con varias bases | L | ✅ Ola 4d: conviven factura completa y renglones, sin esperar la decisión |
 | **I6** · Cierre de caja de Toronja | Kind propio y comparación del corte por sucursal (L4-10) | M | Archivo real del mismo día que el de ventas |
 
 #### Respuestas de Abraham (10-dic) que destraban la 4b
@@ -260,7 +260,8 @@ El 10-dic La Fe mandó doce pendientes «para el proveedor». Todos los pidió *
 | **NP1 en producción** | «Cerrar al corte» de NetPay: Dr-2026-11-0132 del 1-nov, Cargo 3901 / Abono 1110 por $1,006,555.93. NetPay queda en $145,119.93 (nov-dic) | ✅ Ejecutado el 10-dic con la función del producto, a nombre de la cuenta dueña, con respaldo `/srv/backups/atlas_financials_pre_netpay_corte_20261210_201126.dump` |
 | **Reabrir periodos** | Abraham y Liza marcados; Jessica y la cuenta dueña ya no reabren | ✅ 10-dic, en el historial |
 | **JATCO** | La Fe lo corrigió el 9-dic: reverso Dr-2026-12-0084, reemisión Dr-2026-11-0131 del 30-nov | ✅ |
-| **NP4** | Liquidar contra depósito existente | Espera el cruce de diciembre |
+| **NP4** | Liquidar contra el movimiento que ya está en el banco: si es traspaso desde NetPay sólo se asienta la comisión; si es una venta capturada en el banco (contada dos veces) se cancela con reverso y queda el traspaso. Cruce de solo lectura de entradas del banco (`/settlement-candidates`) para trabajar diciembre | ✅ Ola 4d (11-dic) |
+| **E2** | Puntos 3 y 4: gasto repartido en renglones (categoría, unidad, proyecto por renglón; póliza por unidad) conviviendo con el gasto de factura completa; XML del CFDI recibido (UUID, RFC, folio, conceptos, IVA, retenciones), «Cargar XML», UUID duplicado → 409 | ✅ Ola 4d (11-dic) |
 
 #### Decisiones por defecto de la 4a (se confirman con Abraham)
 
@@ -313,6 +314,8 @@ El head actual es `20261214_03` (ola 2 en producción). Se reserva el orden para
 | `20261216_01` | 4a | `organization_members.can_reopen_periods` |
 | `20261217_01` | 4b | `incomes.exclude_from_revenue`, `exclude_reason` |
 | `20261218_01` | NP3b | `financial_accounts.fee_tax_rate` |
+| `20261219_01` | E2 | CFDI recibido en `expenses` (UUID con índice único parcial en PostgreSQL) y `expense_lines` |
+| `20261219_02` | NP4 | Liga de la liquidación con el movimiento bancario existente |
 | `20261218_02` | P | Préstamos completos (modos de IVA y seguro, cuotas, devengos); cuentas 1350 y 5920 |
 | ~~`20270105_01`~~ | P | Columnas de préstamo y de pago (dinero con default 0) |
 | `20270112_01` | E2 | `expense_lines`; UUID y RFC del emisor en el gasto |
