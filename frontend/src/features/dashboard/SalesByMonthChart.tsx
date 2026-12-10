@@ -213,7 +213,7 @@ export function SalesByMonthChart({
         <div className="mt-3 min-w-0 overflow-x-auto">
           <div className="min-w-[640px]">
             <ResponsiveContainer width="100%" height={240}>
-              <ComposedChart data={rows} margin={{ top: 18, right: 12, bottom: 0, left: 0 }}>
+              <ComposedChart accessibilityLayer={false} data={rows} margin={{ top: 18, right: 12, bottom: 0, left: 0 }}>
                 <CartesianGrid vertical={false} stroke="var(--color-border)" />
                 <XAxis dataKey="month" {...axis} interval={0} />
                 <YAxis {...axis} tickFormatter={formatCompact} width={54} />
