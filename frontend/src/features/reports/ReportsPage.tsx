@@ -663,6 +663,17 @@ export function ReportsPage() {
               <span>− Salidas</span>
               <Money value={flowQuery.data.outflows} tone="neg" />
             </div>
+            {flowQuery.data.equity_adjustments ? (
+              <div className="flex items-center justify-between py-3">
+                <span>
+                  ± Ajustes contra patrimonio
+                  <span className="block text-xs text-muted">
+                    Diferencias de la apertura regularizadas por la contadora: no son entradas ni salidas.
+                  </span>
+                </span>
+                <Money value={flowQuery.data.equity_adjustments} />
+              </div>
+            ) : null}
             <div className="flex items-center justify-between py-3 font-semibold">
               <span>Dinero al cierre</span>
               <Money value={flowQuery.data.closing_cash} size="lg" />

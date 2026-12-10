@@ -648,6 +648,8 @@ export interface CashFlow {
   opening_cash: number
   inflows: number
   outflows: number
+  /** L4-5: regularizaciones contra patrimonio del periodo (neto, con signo); no son entradas ni salidas. */
+  equity_adjustments: number
   closing_cash: number
 }
 
@@ -1647,4 +1649,32 @@ export interface SalesByMethod {
   columns: { key: string; label: string }[]
   units: ({ business_unit_id: string | null; name: string; total: string } & Record<string, string | null>)[]
   totals: Record<string, string>
+}
+
+/** L4-5 · Regularizar una cuenta de dinero contra patrimonio: vista previa de la póliza. */
+export interface EquityRegularizationPreview {
+  account_id: string
+  account_name: string
+  equity_account_id: string
+  equity_account_code: string
+  equity_account_name: string
+  date: string
+  balance_before: string
+  /** Cambio del saldo de la cuenta de dinero: positivo sube, negativo baja. */
+  delta: string
+  balance_after: string
+  lines: { code: string; name: string; debit: string; credit: string }[]
+  explanation: string
+}
+
+export interface EquityRegularization {
+  id: string
+  date: string
+  delta: string
+  equity_code: string | null
+  description: string
+  folio: string
+  journal_entry_id: string
+  reversed: boolean
+  reversal_folio: string | null
 }
