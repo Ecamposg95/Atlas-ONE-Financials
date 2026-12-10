@@ -14,9 +14,10 @@ from app.domains.income.schemas import (
     IncomePay,
     IncomeRead,
     IncomeUpdate,
+    RevenueExclusionUpdate,
 )
 from app.models.income import Income
-from app.models.organization import WRITE_ROLES
+from app.models.organization import ACCOUNTING_ROLES, WRITE_ROLES
 from app.models.user import User
 from app.schemas.common import apply_sort, paginate
 from app.security.deps import get_current_org_id, get_current_user, require_role
@@ -139,6 +140,25 @@ def cancel_income(
     income = service.cancel_income(
         db, income, user.id, payload.reason, on_original_date=payload.reversal_date == "original"
     )
+    return IncomeRead.model_validate(income)
+
+
+@router.post("/{income_id}/exclude-from-revenue", response_model=IncomeRead)
+def set_revenue_exclusion(
+    income_id: str,
+    payload: RevenueExclusionUpdate,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _membership=Depends(require_role(ACCOUNTING_ROLES)),
+):
+    """L4-12: excluir un ingreso suelto de ventas e ingresos operativos, o
+    volver a incluirlo. No toca pólizas ni saldos; queda en el historial."""
+    income = _get_income(db, org_id, income_id)
+    try:
+        income = service.set_revenue_exclusion(db, org_id, income, payload.exclude, payload.reason, user.id)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
     return IncomeRead.model_validate(income)
 
 

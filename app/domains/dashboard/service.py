@@ -281,6 +281,7 @@ def summary(
     fiscal_entity_id: str | None = None,
     period: Period | None = None,
     exclude_project_ids: list[str] | None = None,
+    exclude_flagged_incomes: bool = False,
 ) -> dict:
     """El tablero de Inicio. Con unidad o contribuyente, cada cifra es sólo de
     esa dimensión; sin ellos, el negocio completo, como siempre.
@@ -315,11 +316,15 @@ def summary(
         db, organization_id, "EXPENSE", start=period.previous_start, end=previous_end, **dims
     )
     # R3-12: lo de proyectos fuera de ingresos no es venta del negocio.
+    # L4-12: tampoco los ingresos sueltos marcados «Excluido de ventas».
     excluded = list(exclude_project_ids or [])
-    excluded_revenue = excluded_revenue_total(db, organization_id, excluded, period.start, period.end, **dims)
+    flagged = exclude_flagged_incomes
+    excluded_revenue = excluded_revenue_total(
+        db, organization_id, excluded, period.start, period.end, flagged_incomes=flagged, **dims
+    )
     monthly_revenue -= excluded_revenue
     previous_revenue -= excluded_revenue_total(
-        db, organization_id, excluded, period.previous_start, previous_end, **dims
+        db, organization_id, excluded, period.previous_start, previous_end, flagged_incomes=flagged, **dims
     )
 
     # Series de 6 meses desde movimientos
@@ -361,7 +366,7 @@ def summary(
             operations[key]["revenue"] += amount
         elif transaction_type == "EXPENSE":
             operations[key]["expenses"] += amount
-    if excluded:
+    if excluded or flagged:
         excluded_rows = (
             db.query(FinancialTransaction.date, FinancialTransaction.amount)
             .filter(
@@ -370,7 +375,7 @@ def summary(
                 FinancialTransaction.transaction_type == "INCOME",
                 FinancialTransaction.date >= series_start,
                 not_opening_adjustment(),
-                project_transaction_match(excluded),
+                project_transaction_match(excluded, flagged_incomes=flagged),
                 *transaction_filters(business_unit_id, fiscal_entity_id),
             )
             .all()

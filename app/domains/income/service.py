@@ -762,3 +762,34 @@ def bulk_update_incomes(
         db.commit()
     counts = {outcome: sum(1 for item in items if item["outcome"] == outcome) for outcome in ("updated", "unchanged", "rejected")}
     return {"dry_run": dry_run, **counts, "items": items}
+
+
+def set_revenue_exclusion(
+    db: Session, org_id: str, income: Income, exclude: bool, reason: str | None, user_id: str
+) -> Income:
+    """L4-12: marca o desmarca un ingreso como fuera de ventas e ingresos
+    operativos. Es una etiqueta de reporte: no toca pólizas, saldos ni el
+    movimiento, y por eso no depende de que el mes esté abierto."""
+    if income.status == "CANCELLED":
+        raise ValueError("Un ingreso cancelado ya no cuenta en ventas: no hace falta excluirlo.")
+    reason = (reason or "").strip() or None
+    if exclude and reason is None:
+        raise ValueError("Escribe el motivo para excluir este ingreso de ventas.")
+    if bool(income.exclude_from_revenue) == exclude:
+        return income
+    before = snapshot(income)
+    income.exclude_from_revenue = exclude
+    income.exclude_reason = reason if exclude else None
+    record_change(
+        db,
+        org_id,
+        income,
+        "UPDATE",
+        user_id,
+        before=before,
+        after=snapshot(income),
+        reason=reason or "Volver a incluir en ventas",
+    )
+    db.commit()
+    db.refresh(income)
+    return income

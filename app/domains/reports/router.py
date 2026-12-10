@@ -40,18 +40,32 @@ def project_exclusion(
     return excluded_project_ids(db, org_id, exclude_project_ids, include_flagged=not include_excluded)
 
 
+def income_exclusion(include_excluded: bool = Query(default=False)) -> bool:
+    """L4-12: los ingresos sueltos marcados «Excluido de ventas» salen de los
+    ingresos, salvo que se pida verlo todo (`include_excluded`, el mismo
+    parámetro que devuelve los proyectos)."""
+    return not include_excluded
+
+
 @router.get("/profit-loss")
 def profit_loss(
     start: date_type | None = Query(default=None),
     end: date_type | None = Query(default=None),
     dims: dict = Depends(dimension_params),
     excluded: list[str] = Depends(project_exclusion),
+    flagged_incomes: bool = Depends(income_exclusion),
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
 ):
     default_start, default_end = _default_month_range(db, org_id)
     report = service.profit_loss(
-        db, org_id, start or default_start, end or default_end, exclude_project_ids=excluded, **dims
+        db,
+        org_id,
+        start or default_start,
+        end or default_end,
+        exclude_project_ids=excluded,
+        exclude_flagged_incomes=flagged_incomes,
+        **dims,
     )
     # Desde cuándo la empresa lleva sus números aquí: la UI no compara contra
     # un periodo anterior a esa fecha (sólo diría que antes no se registraba).
@@ -134,18 +148,21 @@ def _export_table(
     end: date_type,
     dims: dict,
     excluded: list[str] | None = None,
+    flagged_incomes: bool = False,
 ) -> tuple[list[str], list[list], str, str, set[int]]:
     """Arma la tabla exportable de un reporte: (encabezados, filas, nombre de
     archivo, título de hoja, columnas de dinero). La usan el CSV y el XLSX, así
     las dos descargas dicen exactamente lo mismo."""
     if report == "profit-loss":
-        data = service.profit_loss(db, org_id, start, end, exclude_project_ids=excluded, **dims)
+        data = service.profit_loss(
+            db, org_id, start, end, exclude_project_ids=excluded, exclude_flagged_incomes=flagged_incomes, **dims
+        )
         rows = [["INGRESOS", "", ""]]
         rows += [[line["code"], line["name"], line["amount"]] for line in data["revenue"]]
         rows.append(["", "Total de ingresos", data["total_revenue"]])
         if data["total_excluded"]:
             # Para que el contador cuadre contra la balanza.
-            rows.append(["", "Excluido (proyectos fuera de ingresos)", data["total_excluded"]])
+            rows.append(["", "Excluido (proyectos e ingresos fuera de ventas)", data["total_excluded"]])
         rows.append(["GASTOS", "", ""])
         rows += [[line["code"], line["name"], line["amount"]] for line in data["expenses"]]
         rows.append(["", "Total de gastos", data["total_expenses"]])
@@ -255,6 +272,7 @@ def export_report(
     end: date_type | None = Query(default=None),
     dims: dict = Depends(dimension_params),
     excluded: list[str] = Depends(project_exclusion),
+    flagged_incomes: bool = Depends(income_exclusion),
     db: Session = Depends(get_db),
     org_id: str = Depends(get_current_org_id),
 ):
@@ -265,7 +283,9 @@ def export_report(
     default_start, default_end = _default_month_range(db, org_id)
     start = start or default_start
     end = end or default_end
-    headers, rows, name, sheet_title, money = _export_table(db, org_id, report, start, end, dims, excluded)
+    headers, rows, name, sheet_title, money = _export_table(
+        db, org_id, report, start, end, dims, excluded, flagged_incomes
+    )
 
     if file_format == "xlsx":
         return Response(

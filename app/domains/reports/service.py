@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.models.accounting import Account, DEBIT_NORMAL_TYPES, JournalEntry, JournalEntryLine
 from app.models.financial_account import FinancialAccount
+from app.models.income import Income
 from app.models.transaction import INFLOW_TYPES, FinancialTransaction, not_opening_adjustment
 from app.services.accounting.engine import account_type_balance, not_year_close
 from app.models.organization import Organization
@@ -77,11 +78,19 @@ def profit_loss(
     business_unit_id: str | None = None,
     fiscal_entity_id: str | None = None,
     exclude_project_ids: list[str] | None = None,
+    exclude_flagged_incomes: bool = False,
 ) -> dict:
     dims = {"business_unit_id": business_unit_id, "fiscal_entity_id": fiscal_entity_id}
     ledger_revenue = _lines_by_account(db, organization_id, ("REVENUE",), start, end, **dims)
     expense_lines = _lines_by_account(db, organization_id, ("EXPENSE",), start, end, **dims)
-    excluded_lines = excluded_revenue_lines(db, organization_id, exclude_project_ids or [], start, end, **dims)
+    excluded_lines = excluded_revenue_lines(
+        db, organization_id, exclude_project_ids or [], start, end, flagged_incomes=exclude_flagged_incomes, **dims
+    )
+    excluded_incomes = (
+        excluded_income_summary(db, organization_id, start, end, **dims)
+        if exclude_flagged_incomes
+        else {"count": 0, "total": Decimal("0")}
+    )
     revenue_lines = _subtract_lines(ledger_revenue, excluded_lines)
     total_revenue = sum((row["amount"] for row in revenue_lines), Decimal("0"))
     total_excluded = sum((row["amount"] for row in excluded_lines), Decimal("0"))
@@ -98,6 +107,9 @@ def profit_loss(
         "excluded_project_ids": list(exclude_project_ids or []),
         "excluded_revenue": excluded_lines,
         "total_excluded": total_excluded,
+        # L4-12: ingresos sueltos marcados fuera de ventas (ya van en `excluded_revenue`).
+        "excluded_incomes_count": excluded_incomes["count"],
+        "excluded_incomes_total": excluded_incomes["total"],
     }
 
 
@@ -109,10 +121,12 @@ def excluded_revenue_lines(
     end: date_type | None,
     business_unit_id: str | None = None,
     fiscal_entity_id: str | None = None,
+    flagged_incomes: bool = False,
 ) -> list[dict]:
     """Ingresos por cuenta que vienen de esos proyectos (ingresos y cuentas por
-    cobrar, con sus reversos). Sin proyectos, nada."""
-    if not project_ids:
+    cobrar, con sus reversos) y, con `flagged_incomes`, de los ingresos marcados
+    fuera de ventas (L4-12). Sin nada que excluir, nada."""
+    if not project_ids and not flagged_incomes:
         return []
     return _lines_by_account(
         db,
@@ -122,8 +136,35 @@ def excluded_revenue_lines(
         end,
         business_unit_id=business_unit_id,
         fiscal_entity_id=fiscal_entity_id,
-        conditions=[project_entry_match(project_ids)],
+        conditions=[project_entry_match(project_ids, flagged_incomes=flagged_incomes)],
     )
+
+
+def excluded_income_summary(
+    db: Session,
+    organization_id: str,
+    start: date_type | None,
+    end: date_type | None,
+    business_unit_id: str | None = None,
+    fiscal_entity_id: str | None = None,
+) -> dict:
+    """Cuántos ingresos cobrados del periodo están marcados fuera de ventas y
+    por cuánto (subtotal, lo que llega a ingresos). Para la nota del reporte."""
+    query = db.query(func.count(Income.id), func.coalesce(func.sum(Income.subtotal), 0)).filter(
+        Income.organization_id == organization_id,
+        Income.exclude_from_revenue.is_(True),
+        Income.status == "PAID",
+    )
+    if start is not None:
+        query = query.filter(Income.date >= start)
+    if end is not None:
+        query = query.filter(Income.date <= end)
+    if business_unit_id:
+        query = query.filter(Income.business_unit_id == business_unit_id)
+    if fiscal_entity_id:
+        query = query.filter(Income.fiscal_entity_id == fiscal_entity_id)
+    count, total = query.one()
+    return {"count": int(count or 0), "total": Decimal(total or 0)}
 
 
 def excluded_revenue_total(
@@ -134,9 +175,17 @@ def excluded_revenue_total(
     end: date_type | None,
     business_unit_id: str | None = None,
     fiscal_entity_id: str | None = None,
+    flagged_incomes: bool = False,
 ) -> Decimal:
     lines = excluded_revenue_lines(
-        db, organization_id, project_ids, start, end, business_unit_id=business_unit_id, fiscal_entity_id=fiscal_entity_id
+        db,
+        organization_id,
+        project_ids,
+        start,
+        end,
+        business_unit_id=business_unit_id,
+        fiscal_entity_id=fiscal_entity_id,
+        flagged_incomes=flagged_incomes,
     )
     return sum((row["amount"] for row in lines), Decimal("0"))
 

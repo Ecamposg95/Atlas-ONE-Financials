@@ -205,13 +205,29 @@ def excluded_project_ids(
     return sorted({project_id for (project_id,) in query.filter(or_(*conditions)).all()})
 
 
-def project_entry_match(project_ids: list[str]):
+def project_entry_match(project_ids: list[str], flagged_incomes: bool = False):
     """Condición sobre `JournalEntry`: la póliza viene de un ingreso o una
-    cuenta por cobrar de esos proyectos. Los reversos conservan `source_type` y
+    cuenta por cobrar de esos proyectos, o (con `flagged_incomes`) de un ingreso
+    marcado fuera de ventas (L4-12). Los reversos conservan `source_type` y
     `source_id`, así que una cancelación sale junto con su original."""
+    conditions = []
+    if flagged_incomes:
+        conditions.append(
+            and_(
+                JournalEntry.source_type == "income",
+                exists(
+                    select(Income.id).where(
+                        Income.id == JournalEntry.source_id,
+                        Income.organization_id == JournalEntry.organization_id,
+                        Income.exclude_from_revenue.is_(True),
+                    )
+                ),
+            )
+        )
     if not project_ids:
-        return false()
+        return or_(*conditions) if conditions else false()
     return or_(
+        *conditions,
         *(
             and_(
                 JournalEntry.source_type == source_type,
@@ -228,12 +244,27 @@ def project_entry_match(project_ids: list[str]):
     )
 
 
-def project_transaction_match(project_ids: list[str]):
+def project_transaction_match(project_ids: list[str], flagged_incomes: bool = False):
     """Lo mismo sobre `FinancialTransaction`: el movimiento cobra un ingreso o
-    una cuenta por cobrar de esos proyectos."""
+    una cuenta por cobrar de esos proyectos, o un ingreso marcado fuera de ventas."""
+    conditions = []
+    if flagged_incomes:
+        conditions.append(
+            and_(
+                FinancialTransaction.source_type == "income",
+                exists(
+                    select(Income.id).where(
+                        Income.id == FinancialTransaction.source_id,
+                        Income.organization_id == FinancialTransaction.organization_id,
+                        Income.exclude_from_revenue.is_(True),
+                    )
+                ),
+            )
+        )
     if not project_ids:
-        return false()
+        return or_(*conditions) if conditions else false()
     return or_(
+        *conditions,
         *(
             and_(
                 FinancialTransaction.source_type == source_type,

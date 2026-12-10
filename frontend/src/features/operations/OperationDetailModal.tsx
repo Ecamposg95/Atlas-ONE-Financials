@@ -23,6 +23,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge'
 import { DimensionSelects, type DimensionValues } from '@/components/ui/DimensionFields'
 import { CfdiFields, EMPTY_CFDI, cfdiChanges, cfdiFrom } from '@/features/fiscal/CfdiOperationFields'
 import { ProvenanceLine } from '@/features/imports/ProvenanceLine'
+import { RevenueExclusion } from '@/features/operations/RevenueExclusion'
 import { categoryOptions } from '@/lib/categories'
 import { formatDate, formatMoney } from '@/lib/format'
 import { useDimensions } from '@/lib/hooks'
@@ -48,6 +49,9 @@ interface Operation extends CfdiOperationFields {
   retention_iva?: string
   business_unit_id?: string | null
   fiscal_entity_id?: string | null
+  /** L4-12, sólo ingresos. */
+  exclude_from_revenue?: boolean
+  exclude_reason?: string | null
 }
 
 type Tab = 'detail' | 'history'
@@ -573,6 +577,15 @@ export function OperationDetailModal({
           ) : null}
         </div>
       )}
+      {tab === 'detail' && customers ? (
+        <RevenueExclusion
+          incomeId={operation.id}
+          status={operation.status}
+          excluded={Boolean(operation.exclude_from_revenue)}
+          reason={operation.exclude_reason}
+          onSaved={onSaved}
+        />
+      ) : null}
     </Modal>
   )
 }

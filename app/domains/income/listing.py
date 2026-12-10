@@ -84,6 +84,8 @@ def filter_incomes(db: Session, org_id: str, filters: OperationFilters):
                 FinancialTransaction.payment_method == filters.payment_method,
             )
         )
+    if filters.excluded_from_revenue is not None:
+        query = query.filter(Income.exclude_from_revenue.is_(filters.excluded_from_revenue))
     if filters.created_by:
         query = query.filter(Income.created_by == filters.created_by)
     if filters.contact:

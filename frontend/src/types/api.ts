@@ -401,6 +401,9 @@ export interface Income extends Dimensioned, CfdiOperationFields, TaxFields {
   notes: string | null
   paid_at: string | null
   created_at: string
+  /** L4-12: fuera de ventas e ingresos operativos (no toca el libro). */
+  exclude_from_revenue?: boolean
+  exclude_reason?: string | null
 }
 
 export interface Expense extends Dimensioned, TaxFields {
@@ -1587,6 +1590,9 @@ export interface ProfitLossExclusion {
   excluded_project_ids: string[]
   excluded_revenue: ReportLine[]
   total_excluded: number
+  /** L4-12: ingresos sueltos marcados «Excluido de ventas» (ya van en `total_excluded`). */
+  excluded_incomes_count?: number
+  excluded_incomes_total?: number
 }
 
 /** Los saldos iniciales existen desde la fecha de corte: un periodo que empieza

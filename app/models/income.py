@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Date, DateTime, ForeignKey, Numeric, String
+from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Numeric, String, false
 
 from app.database import Base
 from app.models.dimensions import BusinessUnitDimension, FiscalEntityDimension
@@ -33,6 +33,10 @@ class Income(Base, UUIDPKMixin, TenantMixin, AuditMixin, BusinessUnitDimension, 
     cfdi_use = Column(String(4), nullable=True)  # c_UsoCFDI
     cfdi_payment_form = Column(String(2), nullable=True)  # c_FormaPago
     cfdi_payment_method = Column(String(3), nullable=True)  # c_MetodoPago
+    # L4-12: fuera de ventas e ingresos operativos (un ingreso suelto, sin
+    # proyecto). Etiqueta de reporte: no toca pólizas, saldos ni el mes.
+    exclude_from_revenue = Column(Boolean, nullable=False, default=False, server_default=false())
+    exclude_reason = Column(String(500), nullable=True)
     paid_at = Column(DateTime(timezone=True), nullable=True)
     cancelled_at = Column(DateTime(timezone=True), nullable=True)
     cancelled_by = Column(String(36), ForeignKey("users.id"), nullable=True)
