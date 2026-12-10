@@ -1,0 +1,10 @@
+{
+  "fecha": "2026-12-10",
+  "titulo": "Archiva las cuentas que ya no usas, sin perder sus movimientos",
+  "modulo": "Cuentas",
+  "cambios": [
+    "En Cuentas, cada cuenta trae «Archivar». Una cuenta archivada deja de aparecer en Cuentas y en los selectores de captura, y ya no recibe movimientos. Sus movimientos se conservan y los reportes siguen igual.",
+    "Para archivarla, la cuenta debe estar en $0.00: si tiene saldo, primero haz un traspaso o un ajuste. Un banco donde liquida un procesador tampoco se archiva hasta cambiar el banco de liquidación.",
+    "Las archivadas quedan al final de Cuentas, en «Archivadas», con su botón «Reactivar»."
+  ]
+}

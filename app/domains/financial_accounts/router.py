@@ -81,6 +81,39 @@ def _assert_can_mark_control(membership) -> None:
         raise HTTPException(status_code=403, detail=CONTROL_DENIED)
 
 
+def _assert_can_archive(db: Session, org_id: str, account: FinancialAccount) -> None:
+    """Archivar sólo oculta la cuenta: sus movimientos y reportes se conservan.
+    Con saldo no se archiva, porque ese dinero (o deuda) desaparecería de la
+    vista sin dejar de existir en el libro (punto 1 de La Fe, ola 4)."""
+    balance = Decimal(account.current_balance or 0)
+    if balance != 0:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"«{account.name}» tiene saldo de ${balance:,.2f}. Para archivarla déjala en $0.00 "
+                "con un traspaso a otra cuenta o con un ajuste, y vuelve a intentarlo."
+            ),
+        )
+    processor = (
+        db.query(FinancialAccount)
+        .filter(
+            FinancialAccount.organization_id == org_id,
+            FinancialAccount.settlement_account_id == account.id,
+            FinancialAccount.active.is_(True),
+            FinancialAccount.deleted_at.is_(None),
+        )
+        .first()
+    )
+    if processor is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"«{processor.name}» liquida en «{account.name}». Cambia su banco de liquidación "
+                "antes de archivar esta cuenta."
+            ),
+        )
+
+
 @router.post("", response_model=FinancialAccountRead, status_code=201)
 def create_account(
     payload: FinancialAccountCreate,
@@ -146,6 +179,10 @@ def update_account(
         changes.pop("counts_as_available", None)
     if "counts_as_available" in changes and changes["counts_as_available"] != account.counts_as_available:
         _assert_can_mark_control(_membership)
+    if changes.get("active") is None:
+        changes.pop("active", None)
+    elif changes["active"] is False and account.active:
+        _assert_can_archive(db, org_id, account)
     for field, value in changes.items():
         setattr(account, field, value)
     record_change(db, org_id, account, "UPDATE", user.id, before=before, after=snapshot(account))
