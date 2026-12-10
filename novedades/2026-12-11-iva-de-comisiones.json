@@ -1,0 +1,11 @@
+{
+  "fecha": "2026-12-11",
+  "titulo": "El IVA de la comisión de NetPay, según su comprobante",
+  "modulo": "Cuentas",
+  "cambios": [
+    "Al registrar una liquidación (en Cuentas o desde el estado de cuenta) eligen el IVA de la comisión: «Sin desglose», «IVA 16 % desglosado» o «IVA 8 % desglosado». Con IVA, la comisión es el total del comprobante: la base va a Comisiones bancarias y el IVA al IVA acreditable.",
+    "En la configuración del procesador hay un IVA de la comisión por omisión. Empieza en «Sin desglose», así que nada de lo ya registrado cambia.",
+    "Si una comisión ya registrada traía IVA (o no lo traía), en el historial de liquidaciones está «IVA» para corregirlo con motivo. El dinero no se mueve: el banco y NetPay quedan igual y queda una póliza de reclasificación de IVA. El mes tiene que estar abierto.",
+    "Lo corrige quien tiene rol de dueño, administrador o contador."
+  ]
+}

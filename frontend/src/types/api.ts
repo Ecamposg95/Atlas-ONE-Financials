@@ -129,6 +129,8 @@ export interface FinancialAccount {
   fee_rate: string | null
   settlement_days: number | null
   settlement_account_id: string | null
+  /** NP3b · IVA de la comisión por omisión al liquidar: "0" sin desglose, "0.08" o "0.16". */
+  fee_tax_rate?: string
   /** Apertura ajustable: null = nunca revisada. */
   opening_status?: OpeningStatus | null
   opening_note?: string | null
@@ -207,6 +209,10 @@ export interface Settlement {
   created_by: string | null
   cancelled_at: string | null
   created_at: string
+  /** NP3b · IVA de la comisión según su comprobante: base en 5910 e IVA acreditable. */
+  fee_tax_rate: string
+  fee_subtotal: string | null
+  fee_tax_amount: string
 }
 
 /** Cierre de un procesador al corte (L3-3): lo anterior al corte ya está en el banco. */
@@ -1578,6 +1584,8 @@ export interface BankSettlementPreview {
   reference: string | null
   net_amount: string
   fee_rate: string | null
+  /** NP3b · IVA de la comisión por omisión del procesador. */
+  fee_tax_rate: string
   suggested_fee: string
   gross_amount: string
   available: string

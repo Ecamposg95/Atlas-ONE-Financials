@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.domains.financial_accounts.schemas import FeeTaxRate
+
 
 class TransactionBrief(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -122,6 +124,8 @@ class SettlementFromLineRequest(BaseModel):
     fee_amount: Decimal = Field(ge=0, allow_inf_nan=False, max_digits=14, decimal_places=2)
     reference: str | None = Field(default=None, max_length=100)
     notes: str | None = Field(default=None, max_length=1000)
+    # NP3b: IVA de la comisión según su comprobante (0, 0.08, 0.16); sin valor, el del procesador.
+    fee_tax_rate: FeeTaxRate | None = None
 
 
 class SettlementPreview(BaseModel):
@@ -133,6 +137,8 @@ class SettlementPreview(BaseModel):
     reference: str | None = None
     net_amount: Decimal
     fee_rate: Decimal | None = None
+    # NP3b: IVA de la comisión por omisión del procesador.
+    fee_tax_rate: Decimal = Decimal("0")
     suggested_fee: Decimal
     gross_amount: Decimal
     available: Decimal
