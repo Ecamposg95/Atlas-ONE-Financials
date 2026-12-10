@@ -66,6 +66,15 @@ import { AttachmentsPanel, PendingAttachments, uploadAttachment } from './Attach
 import { PayableMatchNotice } from './PayableMatchNotice'
 import { BulkCorrectionModal } from './BulkCorrectionModal'
 import {
+  CfdiXmlButton,
+  ExpenseLinesEditor,
+  attachCfdi,
+  emptyLine,
+  linesPayload,
+  linesReady,
+  type LineDraft,
+} from './ExpenseLines'
+import {
   CfdiFields,
   EMPTY_CFDI,
   cfdiCreatePayload,
@@ -183,6 +192,10 @@ export function OperationsPage({ config }: { config: Config }) {
   const [error, setError] = useState<string | null>(null)
   // Datos para la factura: sólo en ingresos, opcionales.
   const [cfdi, setCfdi] = useState(EMPTY_CFDI)
+  // Puntos 3 y 4 de La Fe: el XML de la factura recibida y el reparto en renglones.
+  const [xmlFile, setXmlFile] = useState<File | null>(null)
+  const [xmlNotes, setXmlNotes] = useState<string[]>([])
+  const [lines, setLines] = useState<LineDraft[]>([])
   const [form, setForm] = useState({
     date: today(),
     description: '',
@@ -363,6 +376,10 @@ export function OperationsPage({ config }: { config: Config }) {
 
   const createMutation = useMutation({
     mutationFn: async () => {
+      const split = config.kind === 'expense' && lines.length > 0
+      if (split && !linesReady(form.amount, lines)) {
+        throw new Error('Los renglones deben ser al menos dos, cada uno con categoría, y sumar el total al centavo.')
+      }
       const payload: Record<string, unknown> = {
         date: form.date,
         description: form.description,
@@ -385,13 +402,30 @@ export function OperationsPage({ config }: { config: Config }) {
       if (form.fiscal_entity_id) payload.fiscal_entity_id = form.fiscal_entity_id
       if (form.notes) payload.notes = form.notes
       if (config.kind === 'income') Object.assign(payload, cfdiCreatePayload(cfdi))
+      if (split) {
+        payload.lines = linesPayload(lines)
+        // La categoría del encabezado la fija el servidor (la del renglón mayor).
+        payload.category_id = form.category_id || lines[0].category_id
+        delete payload.project_id
+        delete payload.business_unit_id
+      }
       // 202: alcanzó el umbral y espera autorización. El formulario se cierra igual.
       const response = await api.post<Operation>(config.endpoint, payload)
       if (handlePendingApproval(response)) {
-        if (pendingFiles.length > 0) {
+        if (pendingFiles.length > 0 || xmlFile) {
           toast('Los adjuntos no se subieron: el gasto espera autorización. Súbelos cuando quede registrado.')
         }
         return false
+      }
+      if (xmlFile) {
+        // La factura se liga ya creado el gasto: XML como adjunto y sus datos.
+        try {
+          const notes = await attachCfdi(response.data.id, xmlFile)
+          if (notes.length > 0) toast(notes.join(' '))
+        } catch (err) {
+          toast(`El gasto se guardó, pero no se ligó la factura: ${errorMessage(err)}`, 'neg')
+          return false
+        }
       }
       // Los adjuntos necesitan el id del gasto: se suben ya creado. Si uno
       // falla, el gasto queda y el aviso dice cuál faltó.
@@ -460,6 +494,9 @@ export function OperationsPage({ config }: { config: Config }) {
     setError(null)
     setPendingFiles([])
     setCfdi(EMPTY_CFDI)
+    setXmlFile(null)
+    setXmlNotes([])
+    setLines([])
     setAccountProposed(false)
     setForm({
       date: today(),
@@ -1330,6 +1367,63 @@ export function OperationsPage({ config }: { config: Config }) {
           }}
           className="space-y-4"
         >
+          {config.kind === 'expense' ? (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <CfdiXmlButton
+                  onError={setError}
+                  onRead={(proposal, file) => {
+                    setError(null)
+                    setXmlFile(file)
+                    setXmlNotes([
+                      ...(proposal.vendor_is_new
+                        ? [`${proposal.vendor_name} (${proposal.issuer_rfc}) se dará de alta como proveedor al guardar.`]
+                        : []),
+                      ...proposal.warnings,
+                    ])
+                    const isr = Number(proposal.retention_isr) > 0 ? proposal.retention_isr : ''
+                    const iva = Number(proposal.retention_iva) > 0 ? proposal.retention_iva : ''
+                    setForm((current) => ({
+                      ...current,
+                      date: proposal.date,
+                      description: proposal.description,
+                      amount: proposal.amount,
+                      tax_rate: proposal.tax_rate,
+                      tax_treatment: defaultTreatment(proposal.tax_rate),
+                      retention_isr: isr,
+                      retention_iva: iva,
+                      retention_isr_rate: '',
+                      retention_iva_rate: '',
+                      contact_id: proposal.vendor_id ?? current.contact_id,
+                    }))
+                    setLines(
+                      proposal.lines.length > 1
+                        ? proposal.lines.map((line) => ({
+                            ...emptyLine(form.category_id),
+                            description: line.description ?? '',
+                            amount: line.amount,
+                          }))
+                        : [],
+                    )
+                  }}
+                />
+                {xmlFile ? (
+                  <span className="text-xs text-muted">
+                    {xmlFile.name} · se guarda como adjunto del gasto
+                  </span>
+                ) : (
+                  <span className="text-xs text-muted">Llena el gasto con el XML de la factura.</span>
+                )}
+              </div>
+              {xmlNotes.length > 0 ? (
+                <ul className="space-y-1 rounded-lg border border-warn/40 bg-warn/10 p-2 text-xs">
+                  {xmlNotes.map((note) => (
+                    <li key={note}>{note}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
           <div className="grid grid-cols-2 gap-4">
             <TextInput
               label="Fecha"
@@ -1366,14 +1460,21 @@ export function OperationsPage({ config }: { config: Config }) {
             onChange={(event) => setForm({ ...form, description: event.target.value })}
           />
           <div className="grid grid-cols-2 gap-4">
-            <SelectInput
-              label="Categoría"
-              required
-              placeholder="Elige una"
-              options={categoryOptions(categories)}
-              value={form.category_id}
-              onChange={(event) => setForm({ ...form, category_id: event.target.value })}
-            />
+            {lines.length > 0 ? (
+              <div className="space-y-1 text-sm">
+                <p className="text-muted">Categoría</p>
+                <p>Por renglón</p>
+              </div>
+            ) : (
+              <SelectInput
+                label="Categoría"
+                required
+                placeholder="Elige una"
+                options={categoryOptions(categories)}
+                value={form.category_id}
+                onChange={(event) => setForm({ ...form, category_id: event.target.value })}
+              />
+            )}
             <SelectInput
               label={config.contactLabel}
               placeholder="Sin asignar"
@@ -1459,7 +1560,7 @@ export function OperationsPage({ config }: { config: Config }) {
               ) : null}
             </details>
           ) : null}
-          {(projects ?? []).length > 0 ? (
+          {(projects ?? []).length > 0 && lines.length === 0 ? (
             <SelectInput
               label="Proyecto (opcional)"
               placeholder="Sin proyecto"
@@ -1470,6 +1571,40 @@ export function OperationsPage({ config }: { config: Config }) {
               value={form.project_id}
               onChange={(event) => setForm({ ...form, project_id: event.target.value })}
             />
+          ) : null}
+          {config.kind === 'expense' ? (
+            lines.length > 0 ? (
+              <div className="space-y-2">
+                <ExpenseLinesEditor
+                  lines={lines}
+                  onChange={setLines}
+                  total={form.amount}
+                  taxRate={form.tax_rate}
+                  categoryChoices={categoryOptions(categories)}
+                  projects={projects ?? []}
+                />
+                <Button variant="ghost" onClick={() => setLines([])}>
+                  No repartir: una sola categoría y unidad
+                </Button>
+              </div>
+            ) : (
+              <Button
+                variant="secondary"
+                onClick={() =>
+                  setLines([
+                    {
+                      ...emptyLine(form.category_id),
+                      amount: form.amount,
+                      business_unit_id: form.business_unit_id,
+                      project_id: form.project_id,
+                    },
+                    emptyLine(form.category_id),
+                  ])
+                }
+              >
+                Repartir en renglones
+              </Button>
+            )
           ) : null}
           <label className="flex items-center gap-2 text-sm">
             <input
@@ -1555,7 +1690,13 @@ export function OperationsPage({ config }: { config: Config }) {
           <DimensionSelects
             value={form}
             onChange={(next) => setForm({ ...form, ...next })}
-            unitHint={form.paid ? 'Si no eliges, se toma la de la cuenta.' : undefined}
+            unitHint={
+              lines.length > 0
+                ? 'Repartido: cuenta la unidad de cada renglón.'
+                : form.paid
+                  ? 'Si no eliges, se toma la de la cuenta.'
+                  : undefined
+            }
           />
           <TextInput
             label="Notas (opcional)"
