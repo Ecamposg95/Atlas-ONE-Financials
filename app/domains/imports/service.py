@@ -60,7 +60,10 @@ MONEY_ACCOUNT_TYPES = tuple(ASSET_ACCOUNT_TYPES) + ("PROCESSOR",)
 # Forma de pago de Toronja → (clave del payload con la cuenta, método del movimiento, etiqueta)
 TORONJA_FORMS = (
     ("cash", "cash_account_id", "EFECTIVO", "efectivo"),
-    ("card", "processor_account_id", "TARJETA", "tarjeta"),
+    # L4-9: débito y crédito van al mismo procesador, pero cada uno con su forma
+    # de cobro para reportarlos por separado. Antes del 10-dic se sumaban en «TARJETA».
+    ("debit_card", "processor_account_id", "TARJETA_DEBITO", "tarjeta de débito"),
+    ("credit_card", "processor_account_id", "TARJETA_CREDITO", "tarjeta de crédito"),
     ("transfer", "bank_account_id", "TRANSFERENCIA", "transferencia"),
 )
 class ImportNotFoundError(LookupError):

@@ -1633,3 +1633,12 @@ export interface ImportKindInfo {
   required: string[]
   defaults: ImportKindDefault[]
 }
+
+/** L4-9: ventas cobradas por unidad y forma de cobro (`/reports/sales-by-method`). */
+export interface SalesByMethod {
+  start: string
+  end: string
+  columns: { key: string; label: string }[]
+  units: ({ business_unit_id: string | null; name: string; total: string } & Record<string, string | null>)[]
+  totals: Record<string, string>
+}
