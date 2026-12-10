@@ -29,7 +29,7 @@ import { formatDate, formatMoney } from '@/lib/format'
 import { useDimensions } from '@/lib/hooks'
 import { TaxSelect } from '@/components/ui/TaxSelect'
 import { TREATMENT_LABELS, defaultTreatment } from '@/lib/taxes'
-import type { CfdiOperationFields, Contact, CorrectionPreview, TaxTreatment } from '@/types/api'
+import type { CfdiOperationFields, Contact, CorrectionPreview, CorrectionTaxes, TaxTreatment } from '@/types/api'
 
 interface Operation extends CfdiOperationFields {
   id: string
@@ -113,6 +113,8 @@ export function OperationDetailModal({
   const [cfdi, setCfdi] = useState(EMPTY_CFDI)
   // La vista previa vale para el payload con el que se pidió; cualquier cambio la invalida.
   const [preview, setPreview] = useState<{ key: string; data: CorrectionPreview } | null>(null)
+  // Abraham (10-dic): impuestos que cambian se confirman a la vista, nunca en silencio.
+  const [taxConfirmed, setTaxConfirmed] = useState(false)
   const categoryChoices = categoryOptions(
     categories.filter((category) => category.active !== false || category.id === operation?.category_id),
     (category) => (category.active === false ? `${category.name} (desactivada)` : category.name),
@@ -124,6 +126,7 @@ export function OperationDetailModal({
     setError(null)
     setReason('')
     setPreview(null)
+    setTaxConfirmed(false)
   }, [operation?.id])
 
   useEffect(() => {
@@ -187,11 +190,19 @@ export function OperationDetailModal({
         if (preview?.key !== key) {
           const response = await api.post<CorrectionPreview>(`${endpoint}/${operation.id}/correction-preview`, payload)
           setPreview({ key, data: response.data })
+          setTaxConfirmed(false)
           return 'previewed'
         }
-        await api.patch(`${endpoint}/${operation.id}`, { ...payload, reason: reason.trim() })
+        const review = preview.data.tax_review
+        await api.patch(`${endpoint}/${operation.id}`, {
+          ...payload,
+          reason: reason.trim(),
+          ...(review?.retention_review_required && taxConfirmed ? { recalculate_retentions: true } : {}),
+          ...(review?.prior_month && taxConfirmed ? { confirm_prior_month_tax: true } : {}),
+        })
         setReason('')
         setPreview(null)
+        setTaxConfirmed(false)
         return
       }
       // Sólo lo que cambió: el historial registra exactamente lo que se tocó.
@@ -227,7 +238,6 @@ export function OperationDetailModal({
   const editable = operation.status === 'PENDING' && canWrite
   const correctable = operation.status === 'PAID' && paidCorrections && canWrite
   const customer = customers?.find((item) => item.id === operation.customer_id)
-  const withheld = Number(operation.retention_isr ?? 0) + Number(operation.retention_iva ?? 0) > 0
   const correctionKey = correctable ? JSON.stringify(correctionPayload()) : '{}'
   const pendingChanges = correctionKey !== '{}'
   const previewFresh = preview !== null && preview.key === correctionKey
@@ -477,22 +487,13 @@ export function OperationDetailModal({
                 onChange={(event) => setCorrection({ ...form, financial_account_id: event.target.value })}
               />
               {operation.tax_rate !== undefined ? (
-                withheld ? (
-                  <p className="text-xs text-muted">
-                    IVA {formatRate(operation.tax_rate)}: este {noun} tiene retenciones, así que su tasa la corrige
-                    contabilidad.
-                  </p>
-                ) : (
-                  <TaxSelect
-                    total={form.amount}
-                    rate={form.tax_rate}
-                    treatment={form.tax_treatment}
-                    onRateChange={(rate) => setCorrection({ ...form, tax_rate: rate })}
-                    onTaxChange={(rate, treatment) =>
-                      setCorrection({ ...form, tax_rate: rate, tax_treatment: treatment })
-                    }
-                  />
-                )
+                <TaxSelect
+                  total={form.amount}
+                  rate={form.tax_rate}
+                  treatment={form.tax_treatment}
+                  onRateChange={(rate) => setCorrection({ ...form, tax_rate: rate })}
+                  onTaxChange={(rate, treatment) => setCorrection({ ...form, tax_rate: rate, tax_treatment: treatment })}
+                />
               ) : null}
               <SelectInput
                 label="Categoría"
@@ -530,6 +531,25 @@ export function OperationDetailModal({
                 onChange={(event) => setReason(event.target.value)}
               />
               {previewFresh && preview ? <PreviewPanel preview={preview.data} noun={noun} /> : null}
+              {previewFresh && preview?.data.tax_review ? (
+                <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-warn/40 bg-warn/10 p-3 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={taxConfirmed}
+                    onChange={(event) => setTaxConfirmed(event.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[hsl(var(--accent))]"
+                  />
+                  <span>
+                    {preview.data.tax_review.message}{' '}
+                    <span className="font-medium">
+                      {preview.data.tax_review.retention_review_required
+                        ? 'Revisé la base y las retenciones nuevas'
+                        : 'Lo revisé'}
+                      {preview.data.tax_review.prior_month ? ' y lo confirmé con la contadora' : ''}.
+                    </span>
+                  </span>
+                </label>
+              ) : null}
               {error ? <p className="text-sm text-neg">{error}</p> : null}
               <div className="flex justify-end gap-2">
                 {previewFresh ? (
@@ -540,7 +560,10 @@ export function OperationDetailModal({
                 <Button
                   type="submit"
                   disabled={
-                    saveMutation.isPending || !pendingChanges || (previewFresh && preview?.data.needs_authorization)
+                    saveMutation.isPending ||
+                    !pendingChanges ||
+                    (previewFresh && preview?.data.needs_authorization) ||
+                    (previewFresh && !!preview?.data.tax_review && !taxConfirmed)
                   }
                 >
                   {saveMutation.isPending
@@ -608,6 +631,7 @@ export function PreviewPanel({ preview, noun }: { preview: CorrectionPreview; no
           ? ` · IVA ${formatRate(operation.tax_rate)} ${formatMoney(operation.tax_amount)}`
           : ' · Sin IVA'}
       </p>
+      {preview.taxes ? <TaxesPanel taxes={preview.taxes} /> : null}
       {preview.needs_authorization ? (
         <p className="text-xs text-neg">
           Este monto llega al umbral de autorización: pide a quien autoriza que haga la corrección.
@@ -661,6 +685,47 @@ export function PreviewPanel({ preview, noun }: { preview: CorrectionPreview; no
         <p className="text-xs text-muted">El dinero no se mueve: los saldos quedan igual.</p>
       )}
       <p className="text-xs text-muted">Los folios son provisionales: se asignan al confirmar.</p>
+    </div>
+  )
+}
+
+/** Abraham (10-dic): lo fiscal antes → después, para revisarlo antes de guardar. */
+function TaxesPanel({ taxes }: { taxes: CorrectionTaxes }) {
+  const rate = (value: string | null) => (value === null ? 'importe fijo' : formatRate(value))
+  const rows: { label: string; before: string; after: string }[] = [
+    { label: 'Base', before: formatMoney(taxes.base.before), after: formatMoney(taxes.base.after) },
+    {
+      label: 'IVA',
+      before: `${formatRate(taxes.tax_rate.before)} · ${formatMoney(taxes.tax_amount.before)}`,
+      after: `${formatRate(taxes.tax_rate.after)} · ${formatMoney(taxes.tax_amount.after)}`,
+    },
+    ...taxes.retentions.map((item) => ({
+      label: `Retención ${item.kind}`,
+      before: `${rate(item.before.rate)} sobre ${formatMoney(item.before.base)} · ${formatMoney(item.before.amount)}`,
+      after: `${rate(item.after.rate)} sobre ${formatMoney(item.after.base)} · ${formatMoney(item.after.amount)}`,
+    })),
+  ]
+  return (
+    <div className="rounded border border-border bg-surface px-3 py-2">
+      <p className="text-xs font-medium text-ink">Impuestos</p>
+      <table className="mt-1 w-full text-xs">
+        <thead>
+          <tr className="text-muted">
+            <th className="py-0.5 text-left font-normal" />
+            <th className="py-0.5 text-right font-normal">Antes</th>
+            <th className="py-0.5 text-right font-normal">Después</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.label} className={row.before !== row.after ? 'text-ink' : 'text-muted'}>
+              <td className="py-0.5">{row.label}</td>
+              <td className="figures py-0.5 text-right">{row.before}</td>
+              <td className="figures py-0.5 text-right">{row.after}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }

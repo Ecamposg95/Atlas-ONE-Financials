@@ -29,6 +29,7 @@ from app.schemas.common import apply_sort, paginate
 from app.security.deps import get_current_org_id, get_current_user, require_role
 from app.services import approvals
 from app.services.operation_dates import assert_not_future
+from app.services import tax_review
 from app.services.listing import (
     OperationFilters,
     check_export_size,
@@ -253,13 +254,15 @@ def preview_expense_correction(
     needs_authorization = new_amount is not None and correction_needs_authorization(
         db, membership, expense.amount, new_amount
     )
+    # Se muestra como quedaría al confirmar; `tax_review` dice qué confirmar.
+    preview_changes, review = tax_review.for_preview(db, org_id, expense, changes)
     result = preview_correction(
         db,
         org_id,
         expense,
-        lambda: service.apply_expense_update(db, org_id, expense, changes, user.id, reason),
+        lambda: service.apply_expense_update(db, org_id, expense, preview_changes, user.id, reason),
     )
-    return CorrectionPreview(**result, needs_authorization=needs_authorization)
+    return CorrectionPreview(**result, needs_authorization=needs_authorization, tax_review=review)
 
 
 @router.patch("/{expense_id}", response_model=ExpenseRead)

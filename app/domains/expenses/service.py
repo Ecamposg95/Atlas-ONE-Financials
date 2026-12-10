@@ -20,6 +20,7 @@ from app.services.accounting.rules import (
 )
 from app.services.change_log import record_change, snapshot
 from app.services.operation_dates import assert_not_future, company_today
+from app.services import tax_review
 from app.services.taxes import resolve_treatment, retention_from_rate, split_total
 from app.services.reversals import (
     assert_correctable,
@@ -297,6 +298,10 @@ PAID_CORRECTABLE = (
     *DIMENSION_FIELDS,
 )
 RETENTION_FIELDS = ("retention_isr", "retention_iva", "retention_isr_rate", "retention_iva_rate")
+# Abraham (10-dic): las retenciones de lo pagado se corrigen junto con su base,
+# explícitas o recalculadas a la vista del usuario; nunca en silencio. Viajan
+# en el pago (lo retenido no sale del banco), así que se reemite.
+PAID_CORRECTABLE = (*PAID_CORRECTABLE, *RETENTION_FIELDS)
 PENDING_EDITABLE = (
     "date",
     "description",
@@ -366,16 +371,21 @@ def _pct(rate) -> str:
 
 
 def assert_paid_rate_correctable(expense: Expense, changes: dict) -> None:
-    """V1 de R3-03: con retenciones no se corrige la tasa de lo pagado, porque
-    cambiar la base cambia lo retenido y eso lo decide contabilidad."""
+    """R3-03: la tasa nueva de lo pagado tiene que ser una de las permitidas. Con
+    retenciones, la revisión de `tax_review` decide antes (sin recálculo silencioso)."""
     if expense.status != "PAID" or not rate_changes(expense, changes):
         return
     assert_allowed_rate(changes["tax_rate"])
-    if Decimal(expense.retention_isr) > 0 or Decimal(expense.retention_iva) > 0:
-        raise ValueError(
-            "Este gasto tiene retenciones: por ahora su tasa de IVA no se corrige aquí, porque cambiaría "
-            "lo retenido. Pide a contabilidad que lo revise."
-        )
+
+
+def _retention_changes(expense: Expense, changes: dict) -> bool:
+    for field in RETENTION_FIELDS:
+        if field not in changes:
+            continue
+        old, new = getattr(expense, field), changes[field]
+        if (old is None) != (new is None) or (old is not None and Decimal(old) != Decimal(new)):
+            return True
+    return False
 
 
 def update_expense(
@@ -389,8 +399,13 @@ def update_expense(
 
 
 def _needs_repost(expense: Expense, changes: dict) -> bool:
+    # Las retenciones viven en la póliza de pago: cambiarlas (o la tasa de un
+    # gasto que las tiene) reemite el pago.
     return expense.status == "PAID" and bool(
-        repost_fields(expense, changes, PAID_REPOST) or dimension_changes(expense, changes)
+        repost_fields(expense, changes, PAID_REPOST)
+        or dimension_changes(expense, changes)
+        or _retention_changes(expense, changes)
+        or (tax_review.has_retentions(expense) and rate_changes(expense, changes))
     )
 
 
@@ -399,6 +414,10 @@ def apply_expense_update(
 ) -> Expense:
     """La edición sin commit: la usan la corrección individual y la masiva."""
     reason = (reason or "").strip() or None
+    # Sin recálculo silencioso de retenciones ni cambios fiscales callados de
+    # un mes anterior: faltando una confirmación, 409 con la propuesta.
+    review = tax_review.enforce(db, org_id, expense, changes)
+    fiscal_before = tax_review.tax_state(expense)
     touched = [field for field in changes if field in PENDING_EDITABLE]
     if _needs_repost(expense, changes):
         # Antes de tocar nada: la fila queda bloqueada hasta el commit.
@@ -410,14 +429,13 @@ def apply_expense_update(
         if locked:
             raise ValueError(
                 "De un gasto pagado se corrigen fecha, monto, cuenta, concepto, categoría, proveedor, "
-                "referencia, notas, IVA, sucursal y contribuyente. Las retenciones de lo pagado no se "
-                "cambian aquí."
+                "referencia, notas, IVA, retenciones, sucursal y contribuyente."
             )
         if not reason or len(reason) < 3:
             raise ValueError("Explica el motivo de la corrección: queda en el historial.")
         assert_paid_rate_correctable(expense, changes)
     if _needs_repost(expense, changes):
-        _correct_paid(db, org_id, expense, changes, user_id, reason)
+        _correct_paid(db, org_id, expense, changes, user_id, reason, fiscal_before=fiscal_before, review=review)
         return expense
     if touched or "project_id" in changes:
         # Sin póliza no hay candado del motor: el mes cerrado se respeta aquí.
@@ -485,12 +503,21 @@ def apply_expense_update(
         _reclassify_vat(db, org_id, expense, old_tax, old_category_id, user_id)
         if expense.category_id != old_category_id:
             _reclassify(db, org_id, expense, old_category_id, user_id)
+        reason = tax_review.fiscal_reason(reason, fiscal_before, expense, review)
     record_change(db, org_id, expense, "UPDATE", user_id, before=before, after=snapshot(expense), reason=reason)
     return expense
 
 
 def _correct_paid(
-    db: Session, org_id: str, expense: Expense, changes: dict, user_id: str, reason: str | None
+    db: Session,
+    org_id: str,
+    expense: Expense,
+    changes: dict,
+    user_id: str,
+    reason: str | None,
+    *,
+    fiscal_before: dict | None = None,
+    review=None,
 ) -> None:
     """R3-02 (G2): corrige fecha, monto, cuenta o concepto de un gasto pagado.
 
@@ -559,14 +586,20 @@ def _correct_paid(
         expense.subtotal = tax.subtotal
         expense.tax_rate = tax.tax_rate
         expense.tax_amount = tax.tax_amount
-        # Con tasa, la retención se recalcula sobre la base nueva; capturada
-        # como importe fijo, se conserva.
+    # Retenciones: las que trae la corrección (explícitas o las propuestas que
+    # el usuario aceptó con `recalculate_retentions`). `tax_review` ya exigió
+    # que vinieran si la base cambió; sin cambio de base se conservan.
+    if any(field in changes for field in RETENTION_FIELDS):
         for kind in ("isr", "iva"):
-            rate = getattr(expense, f"retention_{kind}_rate")
-            if rate is not None:
-                setattr(expense, f"retention_{kind}", retention_from_rate(expense.subtotal, rate, None))
-        if Decimal(expense.retention_isr) + Decimal(expense.retention_iva) >= Decimal(expense.amount):
-            raise ValueError("Las retenciones no pueden ser iguales o mayores que el total.")
+            rate_field, amount_field = f"retention_{kind}_rate", f"retention_{kind}"
+            rate = changes[rate_field] if rate_field in changes else getattr(expense, rate_field)
+            amount = changes.get(amount_field) if amount_field in changes else (
+                None if rate is not None else getattr(expense, amount_field)
+            )
+            setattr(expense, rate_field, rate)
+            setattr(expense, amount_field, retention_from_rate(expense.subtotal, rate, amount))
+    if Decimal(expense.retention_isr) + Decimal(expense.retention_iva) >= Decimal(expense.amount):
+        raise ValueError("Las retenciones no pueden ser iguales o mayores que el total.")
     if "tax_treatment" in changes or changes.get("tax_rate") is not None:
         expense.tax_treatment = resolve_treatment(
             expense.tax_rate, changes.get("tax_treatment"), current=expense.tax_treatment
@@ -577,6 +610,8 @@ def _correct_paid(
     entry = _post_payment(db, org_id, expense, account_id, paid_date, user_id)
     original = next((e for e in live_entries if e.kind == "EGRESO"), live_entries[0] if live_entries else None)
     record_reissue(db, org_id, entry, original, user_id, reason)
+    if fiscal_before is not None:
+        reason = tax_review.fiscal_reason(reason, fiscal_before, expense, review)
     record_change(db, org_id, expense, "UPDATE", user_id, before=before, after=snapshot(expense), reason=reason)
 
 
@@ -601,7 +636,7 @@ def bulk_update_expenses(
     con su motivo y no detiene a los demás. Con `dry_run` todo se deshace al
     final y la respuesta es la vista previa exacta de lo que pasaría.
     """
-    unknown = [field for field in changes if field not in BULK_FIELDS]
+    unknown = [field for field in changes if field not in (*BULK_FIELDS, "confirm_prior_month_tax")]
     if unknown:
         raise ValueError("En lote sólo se corrigen categoría, IVA, proveedor y proyecto.")
     if not changes:

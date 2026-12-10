@@ -89,6 +89,8 @@ export function BulkCorrectionModal({
   const [preview, setPreview] = useState<BulkResult | null>(null)
   const [result, setResult] = useState<BulkResult | null>(null)
   const [busy, setBusy] = useState(false)
+  // Abraham (10-dic): cambiar el IVA de un mes anterior se confirma con la contadora.
+  const [confirmPriorMonth, setConfirmPriorMonth] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   function changes(): Record<string, string | null> {
@@ -110,6 +112,7 @@ export function BulkCorrectionModal({
   function reset() {
     setForm(EMPTY_FORM)
     setReason('')
+    setConfirmPriorMonth(false)
     setPreview(null)
     setResult(null)
     setError(null)
@@ -129,7 +132,12 @@ export function BulkCorrectionModal({
     try {
       const response = await api.post<BulkResult>(
         words.endpoint,
-        { ids, changes: changes(), reason: reason.trim(), dry_run: dryRun },
+        {
+          ids,
+          changes: { ...changes(), ...(confirmPriorMonth ? { confirm_prior_month_tax: true } : {}) },
+          reason: reason.trim(),
+          dry_run: dryRun,
+        },
         { timeout: 120_000 },
       )
       if (dryRun) setPreview(response.data)
@@ -170,8 +178,8 @@ export function BulkCorrectionModal({
           <p className="text-sm text-muted">
             Sólo se cambia lo que elijas; lo demás se queda igual. Monto, fecha y cuenta no se corrigen en
             lote. En un {words.singular} {words.paid}, cambiar la categoría o el IVA registra su póliza de
-            reclasificación (el total y el dinero no cambian); con retenciones o CFDI timbrado, el IVA no se
-            cambia aquí.
+            reclasificación (el total y el dinero no cambian). Con retenciones, el IVA se corrige uno por uno
+            desde «Corregir», para revisar las retenciones; con CFDI timbrado no se cambia.
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <SelectInput
@@ -221,6 +229,23 @@ export function BulkCorrectionModal({
               />
             ) : null}
           </div>
+          {form.tax_treatment !== KEEP ? (
+            <label className="flex cursor-pointer items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={confirmPriorMonth}
+                onChange={(event) => {
+                  setConfirmPriorMonth(event.target.checked)
+                  setPreview(null)
+                }}
+                className="mt-0.5 h-4 w-4 accent-[hsl(var(--accent))]"
+              />
+              <span>
+                Si alguno es de un mes anterior, ya confirmé con la contadora si el cambio de IVA requiere
+                complementaria.
+              </span>
+            </label>
+          ) : null}
           <TextInput
             label="Motivo"
             hint={`Queda en el historial de cada ${words.singular}.`}

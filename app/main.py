@@ -22,6 +22,7 @@ from app.core.company_date import CompanyDayMiddleware
 from app.database import engine
 from app.services.approvals import CaptureLimitExceeded, NotAnAuthorizer
 from app.services.dimensions import DimensionNotFoundError
+from app.services.tax_review import TaxReviewRequired
 
 logging.basicConfig(
     level=logging.INFO,
@@ -78,6 +79,11 @@ def create_app() -> FastAPI:
             allow_methods=["*"],
             allow_headers=["*"],
         )
+
+    @app.exception_handler(TaxReviewRequired)
+    async def tax_review_handler(_request: Request, exc: TaxReviewRequired):
+        # Una corrección cambia impuestos y falta una confirmación: la propuesta viaja en el cuerpo.
+        return JSONResponse(status_code=409, content=exc.body())
 
     @app.exception_handler(ValueError)
     async def value_error_handler(_request: Request, exc: ValueError):

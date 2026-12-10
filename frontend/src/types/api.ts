@@ -1569,6 +1569,35 @@ export interface CorrectionPreview {
   }[]
   /** Corregir el monto llega al umbral y quien corrige no tiene facultad. */
   needs_authorization: boolean
+  /** Lo fiscal antes → después (base, IVA, retenciones); null si no cambia. */
+  taxes?: CorrectionTaxes | null
+  /** Lo que hay que confirmar antes de guardar; null si nada. */
+  tax_review?: CorrectionTaxReview | null
+}
+
+export interface TaxPair {
+  before: string
+  after: string
+}
+
+export interface RetentionState {
+  base: string
+  rate: string | null
+  amount: string
+}
+
+export interface CorrectionTaxes {
+  base: TaxPair
+  tax_rate: TaxPair
+  tax_amount: TaxPair
+  retentions: { kind: string; before: RetentionState; after: RetentionState }[]
+}
+
+export interface CorrectionTaxReview {
+  retention_review_required: boolean
+  /** «noviembre de 2026», o null si no toca un mes anterior. */
+  prior_month: string | null
+  message: string | null
 }
 
 /** Cómo se resolvió un renglón conciliado (R3-14): ligado a lo que ya existía

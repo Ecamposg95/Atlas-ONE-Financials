@@ -21,6 +21,7 @@ from app.services.accounting.rules import (
     income_vat_reclassification_entry,
 )
 from app.services.taxes import resolve_treatment, split_total, with_treatment
+from app.services import tax_review
 from app.services.change_log import record_change, snapshot
 from app.services.operation_dates import assert_not_future, company_today
 from app.services.reversals import (
@@ -486,6 +487,9 @@ def apply_income_update(
 ) -> Income:
     """La edición sin commit: la usan la corrección individual y la masiva."""
     reason = (reason or "").strip() or None
+    # Un cambio de IVA de un mes anterior no pasa en silencio (Abraham, 10-dic).
+    review = tax_review.enforce(db, org_id, income, changes)
+    fiscal_before = tax_review.tax_state(income)
     touched = [field for field in changes if field in PENDING_EDITABLE]
     assert_issuer_changeable(db, org_id, income, changes)
     if _needs_repost(income, changes):
@@ -504,7 +508,7 @@ def apply_income_update(
             raise ValueError("Explica el motivo de la corrección: queda en el historial.")
         assert_paid_tax_correctable(db, org_id, income, changes)
     if _needs_repost(income, changes):
-        _correct_paid(db, org_id, income, changes, user_id, reason)
+        _correct_paid(db, org_id, income, changes, user_id, reason, fiscal_before=fiscal_before, review=review)
         return income
     if touched or "project_id" in changes:
         # Sin póliza no hay candado del motor: el mes cerrado se respeta aquí.
@@ -563,6 +567,7 @@ def apply_income_update(
         _reclassify_vat(db, org_id, income, old_tax, old_category_id, user_id)
         if income.category_id != old_category_id:
             _reclassify(db, org_id, income, old_category_id, user_id)
+        reason = tax_review.fiscal_reason(reason, fiscal_before, income, review)
     _refresh_cfdi_draft(db, org_id, income, new_dimensions)
     record_change(db, org_id, income, "UPDATE", user_id, before=before, after=snapshot(income), reason=reason)
     return income
@@ -587,7 +592,15 @@ def repost_fields(operation, changes: dict, candidates: tuple[str, ...]) -> list
 
 
 def _correct_paid(
-    db: Session, org_id: str, income: Income, changes: dict, user_id: str, reason: str | None
+    db: Session,
+    org_id: str,
+    income: Income,
+    changes: dict,
+    user_id: str,
+    reason: str | None,
+    *,
+    fiscal_before: dict | None = None,
+    review=None,
 ) -> None:
     """R3-02 (G3): corrige fecha, monto, cuenta o concepto de un ingreso cobrado.
 
@@ -683,6 +696,8 @@ def _correct_paid(
     reissued_from = next((e for e in live_entries if e.kind == "INGRESO"), live_entries[0] if live_entries else None)
     record_reissue(db, org_id, entry, reissued_from, user_id, reason)
     _refresh_cfdi_draft(db, org_id, income, new_dimensions)
+    if fiscal_before is not None:
+        reason = tax_review.fiscal_reason(reason, fiscal_before, income, review)
     record_change(db, org_id, income, "UPDATE", user_id, before=before, after=snapshot(income), reason=reason)
 
 
@@ -707,7 +722,7 @@ def bulk_update_incomes(
     con su motivo y no detiene a los demás. Con `dry_run` todo se deshace al
     final y la respuesta es la vista previa exacta de lo que pasaría.
     """
-    unknown = [field for field in changes if field not in BULK_FIELDS]
+    unknown = [field for field in changes if field not in (*BULK_FIELDS, "confirm_prior_month_tax")]
     if unknown:
         raise ValueError("En lote sólo se corrigen categoría, IVA, cliente y proyecto.")
     if not changes:

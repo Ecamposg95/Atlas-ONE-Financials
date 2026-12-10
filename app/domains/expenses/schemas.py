@@ -65,6 +65,12 @@ class ExpenseUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=1000)
     # Obligatorio para corregir un gasto pagado (R2·HU-02); queda en el historial.
     reason: str | None = Field(default=None, max_length=500)
+    # Abraham (10-dic): con retenciones, si la base cambia el usuario acepta las
+    # retenciones recalculadas que vio en la vista previa (o manda las suyas).
+    recalculate_retentions: bool | None = None
+    # La corrección cambia el IVA o las retenciones de un mes anterior: quien
+    # corrige confirma que lo revisó con su contadora.
+    confirm_prior_month_tax: bool | None = None
 
 
 class ExpenseBulkChanges(BaseModel):
@@ -78,6 +84,7 @@ class ExpenseBulkChanges(BaseModel):
     tax_treatment: TaxTreatment | None = None
     vendor_id: str | None = None
     project_id: str | None = None
+    confirm_prior_month_tax: bool | None = None
 
 
 class ExpenseBulkUpdate(BaseModel):
