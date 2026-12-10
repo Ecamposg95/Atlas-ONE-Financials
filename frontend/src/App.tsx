@@ -150,7 +150,12 @@ function SuspenseOutlet() {
 
 export function App() {
   return (
-    <BrowserRouter>
+    /* useTransitions={false}: desde v7 el router envuelve cada cambio de URL en
+     * React.startTransition. Aquí eso rompe dos cosas: los inputs controlados
+     * por la URL (buscador y montos de Movimientos) pierden letras al teclear
+     * rápido, y el cambio de ruta deja la página anterior en vez del esqueleto
+     * de SuspenseOutlet. Sin transiciones se comporta como v6. */
+    <BrowserRouter useTransitions={false}>
       <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
