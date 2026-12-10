@@ -254,9 +254,9 @@ El 10-dic La Fe mandó doce pendientes «para el proveedor». Todos los pidió *
 
 | Lote 4c | Qué | Estado |
 |---|---|---|
-| **NP3b** | Tratamiento de IVA de la comisión por liquidación (sin desglose / 16 % desglosado), default por procesador, corrección con reverso | En curso |
-| **P** | Préstamos con modos configurables (IVA del interés, seguro gasto o anticipado), folio, acreedor, cuota, tabla con `payment_day`, revertir pago, cancelar con espejo, cuotas próximas en Por pagar (solo lectura) | En curso |
-| **R4** | Corregir: comparación de impuestos antes/después, sin recálculo silencioso de retenciones, confirmación al tocar impuestos de un mes anterior | En curso |
+| **NP3b** | IVA de la comisión por liquidación (sin desglose, 16 %, 8 %), default por procesador (`fee_tax_rate`), corrección por reclasificación 5910↔1190 sin mover saldos | ✅ 11-dic |
+| **P** | Préstamos con modos configurables (IVA del interés, seguro gasto o anticipado), folio, acreedor, cuota, tabla con `payment_day`, revertir pago, cancelar con espejo, cuotas próximas en Por pagar (solo lectura). Cuentas nuevas 1350 Pagos anticipados y 5920 Seguros (SAT por confirmar con Jessica) | ✅ 11-dic |
+| **R4** | Corregir: comparación de impuestos antes/después, sin recálculo silencioso de retenciones, confirmación al tocar impuestos de un mes anterior | ✅ 11-dic |
 | **NP1 en producción** | Ejecutar «Cerrar al corte» de NetPay ($1,006,555.93 contra 3901, 1-nov) | Autorizado por Abraham; pendiente de ejecutar |
 | **NP4** | Liquidar contra depósito existente | Espera el cruce de diciembre |
 
@@ -309,7 +309,10 @@ El head actual es `20261214_03` (ola 2 en producción). Se reserva el orden para
 | `20261215_02` | NP | Cuenta 5910 Comisiones bancarias por empresa; `processor_cutoff_closes` (procesador, fecha, monto, póliza) |
 | `20261215_03` | E1 | `categories.parent_id` |
 | `20261216_01` | 4a | `organization_members.can_reopen_periods` |
-| `20270105_01` | P | Columnas de préstamo y de pago (dinero con default 0) |
+| `20261217_01` | 4b | `incomes.exclude_from_revenue`, `exclude_reason` |
+| `20261218_01` | NP3b | `financial_accounts.fee_tax_rate` |
+| `20261218_02` | P | Préstamos completos (modos de IVA y seguro, cuotas, devengos); cuentas 1350 y 5920 |
+| ~~`20270105_01`~~ | P | Columnas de préstamo y de pago (dinero con default 0) |
 | `20270112_01` | E2 | `expense_lines`; UUID y RFC del emisor en el gasto |
 
 ---
