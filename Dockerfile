@@ -7,7 +7,7 @@
 #   3. alembic upgrade head (antes del cambio de contenedor) y uvicorn app.main:app (sirve la SPA desde frontend/dist)
 
 # --- Etapa 1: la SPA de React ------------------------------------------------
-FROM node:20-alpine AS frontend
+FROM node:24-alpine AS frontend
 
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
@@ -17,7 +17,7 @@ RUN npm run build
 
 
 # --- Etapa 2: dependencias de Python en un venv ------------------------------
-FROM python:3.11-slim AS pydeps
+FROM python:3.15-slim AS pydeps
 
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
@@ -28,7 +28,7 @@ RUN pip install --no-cache-dir --upgrade pip \
 
 
 # --- Etapa 3: ejecución -------------------------------------------------------
-FROM python:3.11-slim AS runtime
+FROM python:3.15-slim AS runtime
 
 RUN apt-get update && apt-get install -y --no-install-recommends tzdata \
  && rm -rf /var/lib/apt/lists/* \
