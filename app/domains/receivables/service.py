@@ -13,6 +13,7 @@ from app.models.category import Category
 from app.models.contact import Customer
 from app.models.receivable import Receivable
 from app.domains.income.service import resolve_tax, validate_project
+from app.domains.periods.service import assert_month_open
 from app.domains.fiscal_mx.documentos import rearmar_tras_correccion
 from app.models.fiscal_document import FD_CANCELADO, FD_CON_UUID, ORIGEN_CXC, FiscalDocument
 from app.services.accounting.engine import _quantize
@@ -297,6 +298,9 @@ def update_receivable_fiscal(db: Session, org_id: str, receivable: Receivable, c
 # Lo que reemite el devengo y lo que sólo cambia el dato.
 REPOST_FIELDS = ("amount", "date", "tax_rate")
 PLAIN_FIELDS = ("customer_id", "description", "due_date", "notes")
+# Lo que describe la operación del mes y por eso respeta su cierre. El
+# vencimiento no: renegociar cuándo se cobra no cambia lo declarado.
+CLOSED_MONTH_FIELDS = ("customer_id", "description", "notes")
 # Con un CFDI timbrado vigente, lo que el comprobante ya dice no se cambia aquí.
 STAMPED_LOCKED = ("amount", "tax_rate", "customer_id")
 
@@ -394,6 +398,9 @@ def apply_receivable_update(
         )
     if clean.get("customer_id"):
         _validate_customer(db, org_id, clean["customer_id"])
+    if any(field in clean for field in CLOSED_MONTH_FIELDS):
+        # Sin póliza no hay candado del motor: el mes cerrado se respeta aquí.
+        assert_month_open(db, org_id, receivable.date, "corregir esta cuenta por cobrar")
     before = snapshot(receivable)
     if reposting:
         _repost_accrual(db, org_id, receivable, clean, user_id, reason)

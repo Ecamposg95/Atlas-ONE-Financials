@@ -59,6 +59,7 @@ export interface OrgMember {
   role: string
   is_you: boolean
   can_authorize: boolean
+  can_reopen_periods: boolean
 }
 
 /** Quienes registran en la empresa: el filtro "Registró" de las listas. */

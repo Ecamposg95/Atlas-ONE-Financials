@@ -30,6 +30,34 @@ interface Period {
   can_close: boolean
 }
 
+/** Punto 8 de La Fe: si la empresa nombró a quién reabre, sólo ellos ven «Reabrir». */
+interface Reopeners {
+  restricted: boolean
+  names: string[]
+  can_reopen: boolean
+}
+
+function useReopeners() {
+  return useQuery({
+    queryKey: ['periods', 'reopeners'],
+    queryFn: async () => (await api.get<Reopeners>('/periods/reopeners')).data,
+  })
+}
+
+function joinNames(names: string[]) {
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}` : names[0]
+}
+
+function ReopenersNote() {
+  const { data } = useReopeners()
+  if (!data?.restricted) return null
+  return (
+    <p className="text-xs text-muted">
+      Solo pueden reabrir: {joinNames(data.names)}. Se cambia en Configuración → Equipo.
+    </p>
+  )
+}
+
 function monthName(label: string) {
   const [year, month] = label.split('-').map(Number)
   const name = new Date(year, month - 1, 1).toLocaleDateString('es-MX', {
@@ -109,6 +137,7 @@ function FiscalYears({ onShowEntry }: { onShowEntry?: (id: string) => void }) {
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
   const currentYear = new Date().getFullYear()
+  const canReopen = useReopeners().data?.can_reopen ?? false
 
   const { data, isLoading, isError, error: loadError } = useQuery({
     queryKey: ['periods', 'years'],
@@ -223,9 +252,11 @@ function FiscalYears({ onShowEntry }: { onShowEntry?: (id: string) => void }) {
                       Ver póliza
                     </Button>
                   ) : null}
-                  <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => startReopen(item)}>
-                    Reabrir
-                  </Button>
+                  {canReopen ? (
+                    <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => startReopen(item)}>
+                      Reabrir
+                    </Button>
+                  ) : null}
                 </>
               ) : item.can_close ? (
                 <Button
@@ -302,6 +333,7 @@ export function PeriodsPanel({ onShowEntry }: { onShowEntry?: (id: string) => vo
   const [exporting, setExporting] = useState<Period | null>(null)
   const [satPeriod, setSatPeriod] = useState<Period | null>(null)
 
+  const canReopen = useReopeners().data?.can_reopen ?? false
   const { data, isLoading } = useQuery({
     queryKey: ['periods'],
     queryFn: async () => (await api.get<{ items: Period[] }>('/periods')).data.items,
@@ -344,10 +376,13 @@ export function PeriodsPanel({ onShowEntry }: { onShowEntry?: (id: string) => vo
 
       <FiscalYears onShowEntry={onShowEntry} />
 
-      <p className="text-sm text-muted">
-        Cierra los meses que ya declaraste. Un mes cerrado no acepta operaciones nuevas ni
-        correcciones hasta que lo reabras a propósito.
-      </p>
+      <div className="space-y-1">
+        <p className="text-sm text-muted">
+          Cierra los meses que ya declaraste. Un mes cerrado no acepta operaciones nuevas ni
+          correcciones hasta que lo reabras a propósito.
+        </p>
+        <ReopenersNote />
+      </div>
 
       <Table
         headers={[
@@ -399,13 +434,15 @@ export function PeriodsPanel({ onShowEntry }: { onShowEntry?: (id: string) => vo
                 </>
               ) : null}
               {period.closed ? (
-                <Button
-                  variant="ghost"
-                  className="!px-2 !py-1 text-xs"
-                  onClick={() => setReopening(period)}
-                >
-                  Reabrir
-                </Button>
+                canReopen ? (
+                  <Button
+                    variant="ghost"
+                    className="!px-2 !py-1 text-xs"
+                    onClick={() => setReopening(period)}
+                  >
+                    Reabrir
+                  </Button>
+                ) : null
               ) : period.can_close ? (
                 <Button
                   variant="secondary"

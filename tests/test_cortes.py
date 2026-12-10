@@ -349,9 +349,9 @@ def test_closed_month_blocks_count_and_delivery(client):
     response = _count(client, headers, cut["id"], "900", explanation="Faltante")
     assert response.status_code == 400
     assert "cerrado" in response.json()["detail"].lower()
-    # Sin diferencia no hay póliza, así que sí se puede contar...
-    assert _count(client, headers, cut["id"], "1000").status_code == 200
-    # ...pero la entrega es un traspaso y el candado la detiene.
-    response = _deliver(client, headers, cut["id"], "1000", central["id"])
+    # Sin diferencia no hay póliza, pero el cierre se respeta igual (punto 8 de La Fe).
+    response = _count(client, headers, cut["id"], "1000")
     assert response.status_code == 400
     assert "cerrado" in response.json()["detail"].lower()
+    # Sin contar no hay entrega.
+    assert _deliver(client, headers, cut["id"], "1000", central["id"]).status_code == 400

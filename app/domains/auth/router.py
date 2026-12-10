@@ -17,6 +17,7 @@ from app.models.organization import Organization, OrganizationMember
 from app.models.user import User
 from app.security.deps import get_current_user
 from app.security.rate_limit import limit_by_ip
+from app.domains.periods.service import can_reopen
 from app.services import approvals
 from app.security.tokens import TokenError, create_access_token, create_refresh_token, decode_token
 
@@ -114,7 +115,10 @@ def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
         user=UserRead.model_validate(user),
         memberships=[
             MembershipRead(
-                organization_id=m.organization_id, role=m.role, can_authorize=approvals.can_authorize(m)
+                organization_id=m.organization_id,
+                role=m.role,
+                can_authorize=approvals.can_authorize(m),
+                can_reopen_periods=can_reopen(db, m),
             )
             for m in memberships
         ],

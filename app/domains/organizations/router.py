@@ -10,6 +10,7 @@ from app.domains.fiscal_mx.schemas import SatKey
 from app.domains.fiscal_mx.service import check_emisor
 from app.domains.imports.schemas import ImportSettingsRead, ImportSettingsUpdate
 from app.models.organization import (
+    ACCOUNTING_ROLES,
     Organization,
     OrganizationMember,
     ROLE_ADMIN,
@@ -268,6 +269,9 @@ class MemberRoleUpdate(BaseModel):
     role: str | None = None
     # Facultad de autorizar lo que alcanza el umbral. El dueño la tiene fija.
     can_authorize: bool | None = None
+    # Facultad de reabrir meses y ejercicios (punto 8 de La Fe). La da el dueño
+    # o quien ya la tiene.
+    can_reopen_periods: bool | None = None
 
 
 class MemberRead(BaseModel):
@@ -278,6 +282,7 @@ class MemberRead(BaseModel):
     role: str
     is_you: bool
     can_authorize: bool = False
+    can_reopen_periods: bool = False
 
 
 def _member_read(member: OrganizationMember, account: User, viewer_id: str) -> MemberRead:
@@ -289,6 +294,7 @@ def _member_read(member: OrganizationMember, account: User, viewer_id: str) -> M
         role=member.role,
         is_you=account.id == viewer_id,
         can_authorize=approvals.can_authorize(member),
+        can_reopen_periods=bool(member.can_reopen_periods),
     )
 
 
@@ -352,6 +358,20 @@ def invite_member(
     return _member_read(member, account, viewer_id="")
 
 
+def _assert_can_grant_reopen(db: Session, org_id: str, user_id: str) -> None:
+    """La marca de reabrir la da el dueño o quien ya la tiene."""
+    granter = (
+        db.query(OrganizationMember)
+        .filter(OrganizationMember.organization_id == org_id, OrganizationMember.user_id == user_id)
+        .first()
+    )
+    if granter is None or not (granter.role == ROLE_OWNER or granter.can_reopen_periods):
+        raise HTTPException(
+            status_code=403,
+            detail="Sólo el dueño o quien ya reabre periodos puede dar o quitar ese permiso.",
+        )
+
+
 @router.patch("/current/members/{member_id}", response_model=MemberRead)
 def update_member_role(
     member_id: str,
@@ -374,15 +394,27 @@ def update_member_role(
     )
     if member is None:
         raise HTTPException(status_code=404, detail="Esa persona no está en tu equipo.")
-    if member.role == ROLE_OWNER:
+    if member.role == ROLE_OWNER and set(changes) - {"can_reopen_periods"}:
         detail = "El dueño siempre autoriza." if "can_authorize" in changes else "No puedes cambiar el permiso del dueño."
         raise HTTPException(status_code=400, detail=detail)
+    if "can_reopen_periods" in changes:
+        _assert_can_grant_reopen(db, org_id, user.id)
+        new_role = changes.get("role") or member.role
+        if payload.can_reopen_periods and new_role not in ACCOUNTING_ROLES:
+            raise HTTPException(
+                status_code=400,
+                detail="Sólo el dueño, un administrador o un contador pueden reabrir periodos.",
+            )
 
     before = snapshot(member)
     if "role" in changes:
         member.role = payload.role
     if "can_authorize" in changes:
         member.can_authorize = bool(payload.can_authorize)
+    if "can_reopen_periods" in changes:
+        # Quitarla al último que la tiene no deja a la empresa sin salida:
+        # vuelve a reabrir cualquier rol contable (periods.service.can_reopen).
+        member.can_reopen_periods = bool(payload.can_reopen_periods)
     record_change(db, org_id, member, "UPDATE", user.id, before=before, after=snapshot(member), entity_id=member.user_id)
     db.commit()
     db.refresh(member)
