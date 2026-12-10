@@ -13,6 +13,7 @@ from app.models.category import Category
 from app.models.contact import Vendor
 from app.models.payable import Payable
 from app.domains.income.service import resolve_tax, validate_project
+from app.domains.periods.service import assert_month_open
 from app.services.accounting.engine import _quantize
 from app.services.taxes import proportional_tax, split_total
 from app.services.accounting.rules import (
@@ -323,6 +324,9 @@ def cancel_payable(
 # R3-04 (G4): lo que reemite el registro (devengo) y lo que sólo cambia datos.
 REPOST_FIELDS = ("amount", "date")
 PLAIN_FIELDS = ("due_date", "vendor_id", "description", "reference", "notes")
+# Lo que describe la operación del mes y por eso respeta su cierre. El
+# vencimiento no: renegociar cuándo se paga no cambia lo declarado.
+CLOSED_MONTH_FIELDS = ("vendor_id", "description", "reference", "notes")
 
 
 def _is_accrual(entry: JournalEntry) -> bool:
@@ -359,6 +363,11 @@ def update_payable(
     if changes.get("vendor_id") and changes["vendor_id"] != payable.vendor_id:
         _validate_vendor(db, org_id, changes["vendor_id"])
 
+    if any(
+        field in changes and changes[field] != getattr(payable, field) for field in CLOSED_MONTH_FIELDS
+    ):
+        # Sin póliza no hay candado del motor: el mes cerrado se respeta aquí.
+        assert_month_open(db, org_id, payable.date, "corregir esta cuenta por pagar")
     before = snapshot(payable)
     if reposting:
         _repost_accrual(db, org_id, payable, changes, user_id, reason)

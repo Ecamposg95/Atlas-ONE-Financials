@@ -1,0 +1,12 @@
+{
+  "fecha": "2026-12-10",
+  "titulo": "Ustedes eligen quién puede reabrir un mes cerrado",
+  "modulo": "Contabilidad",
+  "cambios": [
+    "En Configuración → Equipo, el dueño marca «Reabre periodos» a las personas que pueden reabrir un mes o un ejercicio cerrado. En cuanto marquen a alguien, solo esas personas lo pueden hacer. Quien ya tiene la marca también se la puede dar a otro.",
+    "Mientras no marquen a nadie, todo sigue como antes: reabre el dueño, un administrador o el contador.",
+    "En Contabilidad → Periodos se ve quiénes pueden reabrir, y el botón «Reabrir» solo les aparece a esas personas.",
+    "Un mes cerrado ahora también protege lo que antes se podía cambiar sin tocar la contabilidad: el proveedor, el concepto, la referencia y las notas de una cuenta por pagar; el cliente, el concepto y las notas de una cuenta por cobrar; y los cortes de caja de ese mes. El vencimiento sí se puede mover, porque cambiar cuándo se paga o se cobra no altera lo declarado.",
+    "Si intentan cambiar algo de un mes cerrado, el aviso dice a quién pedirle que lo reabra."
+  ]
+}
