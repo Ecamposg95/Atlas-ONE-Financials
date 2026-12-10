@@ -33,7 +33,14 @@ from app.services.reversals import (
     reverse_for_edit,
     reverse_operation,
 )
-from app.services.dimensions import inherit_business_unit, tag_entry, validate_dimensions
+from app.services.dimensions import (
+    DIMENSION_FIELDS,
+    apply_dimension_changes,
+    dimension_changes,
+    inherit_business_unit,
+    tag_entry,
+    validate_dimensions,
+)
 from app.services.transactions import account_ledger_code, record_transaction
 
 
@@ -348,7 +355,18 @@ def validate_money_account(db: Session, org_id: str, account_id: str | None) -> 
 # referencia del cobro vive en el movimiento, no en el ingreso. El proyecto y
 # los datos para el CFDI no tocan el libro y se editan en cualquier estado.
 PAID_REPOST = ("date", "amount", "financial_account_id", "description")
-PAID_CORRECTABLE = ("category_id", "customer_id", "notes", "tax_treatment", "tax_rate", *PAID_REPOST)
+# Sucursal y contribuyente (punto 2 de La Fe) viajan en la póliza: cambiarlos
+# en lo cobrado revierte y reemite. Con CFDI timbrado el contribuyente emisor
+# no cambia.
+PAID_CORRECTABLE = (
+    "category_id",
+    "customer_id",
+    "notes",
+    "tax_treatment",
+    "tax_rate",
+    *PAID_REPOST,
+    *DIMENSION_FIELDS,
+)
 PENDING_EDITABLE = (
     "date",
     "description",
@@ -359,6 +377,7 @@ PENDING_EDITABLE = (
     "financial_account_id",
     "notes",
     "tax_treatment",
+    *DIMENSION_FIELDS,
 )
 
 
@@ -435,13 +454,41 @@ def update_income(
     return income
 
 
+def _needs_repost(income: Income, changes: dict) -> bool:
+    return income.status == "PAID" and bool(
+        repost_fields(income, changes, PAID_REPOST) or dimension_changes(income, changes)
+    )
+
+
+def assert_issuer_changeable(db: Session, org_id: str, income: Income, changes: dict) -> None:
+    """El contribuyente de un ingreso es el emisor de su CFDI: con uno timbrado
+    vigente no cambia, porque la factura ya salió con ese RFC."""
+    if "fiscal_entity_id" in dimension_changes(income, changes) and has_stamped_cfdi(db, org_id, income.id):
+        raise ValueError(
+            "Este ingreso tiene un CFDI timbrado: el contribuyente es el emisor de esa factura. "
+            "Cancela el CFDI para cambiarlo."
+        )
+
+
+def _refresh_cfdi_draft(db: Session, org_id: str, income: Income, changed: list[str]) -> None:
+    """Con otro contribuyente, el borrador de CFDI toma al emisor nuevo."""
+    if "fiscal_entity_id" not in changed:
+        return
+    from app.domains.fiscal_mx.documentos import rearmar_tras_correccion
+    from app.models.fiscal_document import ORIGEN_INGRESO
+
+    db.flush()
+    rearmar_tras_correccion(db, org_id, ORIGEN_INGRESO, income.id)
+
+
 def apply_income_update(
     db: Session, org_id: str, income: Income, changes: dict, user_id: str, reason: str | None = None
 ) -> Income:
     """La edición sin commit: la usan la corrección individual y la masiva."""
     reason = (reason or "").strip() or None
     touched = [field for field in changes if field in PENDING_EDITABLE]
-    if income.status == "PAID" and repost_fields(income, changes, PAID_REPOST):
+    assert_issuer_changeable(db, org_id, income, changes)
+    if _needs_repost(income, changes):
         # Antes de tocar nada: la fila queda bloqueada hasta el commit.
         income = lock_operation(db, Income, org_id, income.id)
     if income.status == "CANCELLED" and touched:
@@ -451,12 +498,12 @@ def apply_income_update(
         if locked:
             raise ValueError(
                 "De un ingreso cobrado se corrigen fecha, monto, cuenta, concepto, categoría, cliente, "
-                "notas e IVA."
+                "notas, IVA, sucursal y contribuyente."
             )
         if not reason or len(reason) < 3:
             raise ValueError("Explica el motivo de la corrección: queda en el historial.")
         assert_paid_tax_correctable(db, org_id, income, changes)
-    if income.status == "PAID" and repost_fields(income, changes, PAID_REPOST):
+    if _needs_repost(income, changes):
         _correct_paid(db, org_id, income, changes, user_id, reason)
         return income
     if touched or "project_id" in changes:
@@ -470,6 +517,8 @@ def apply_income_update(
     if "project_id" in changes:
         validate_project(db, org_id, changes["project_id"])
         income.project_id = changes["project_id"]
+    # Pendiente: sin póliza, la sucursal y el contribuyente cambian directo.
+    new_dimensions = apply_dimension_changes(db, org_id, income, changes)
     if changes.get("category_id"):
         # Reenviar la categoría que ya tiene no exige que siga activa.
         _validate_category(
@@ -514,6 +563,7 @@ def apply_income_update(
         _reclassify_vat(db, org_id, income, old_tax, old_category_id, user_id)
         if income.category_id != old_category_id:
             _reclassify(db, org_id, income, old_category_id, user_id)
+    _refresh_cfdi_draft(db, org_id, income, new_dimensions)
     record_change(db, org_id, income, "UPDATE", user_id, before=before, after=snapshot(income), reason=reason)
     return income
 
@@ -561,6 +611,13 @@ def _correct_paid(
         _validate_customer(db, org_id, changes["customer_id"])
     if "project_id" in changes:
         validate_project(db, org_id, changes["project_id"])
+    pending_dimensions = dimension_changes(income, changes)
+    validate_dimensions(
+        db,
+        org_id,
+        changes["business_unit_id"] if "business_unit_id" in pending_dimensions else None,
+        changes["fiscal_entity_id"] if "fiscal_entity_id" in pending_dimensions else None,
+    )
 
     live_entries = live_source_entries(db, org_id, "income", income.id)
     assert_correctable(
@@ -587,6 +644,9 @@ def _correct_paid(
     for field in ("customer_id", "project_id", "notes"):
         if field in changes:
             setattr(income, field, changes[field])
+    # La póliza reemitida lleva la sucursal y el contribuyente nuevos; el
+    # reverso conserva los de la original, así cada sucursal cuadra.
+    new_dimensions = apply_dimension_changes(db, org_id, income, changes)
     if any(field in changes for field in OPERATION_FIELDS) or "customer_id" in changes:
         fiscal = {field: changes.get(field, getattr(income, field)) for field in OPERATION_FIELDS}
         check_operation(db, org_id, customer_id=income.customer_id, **fiscal)
@@ -622,6 +682,7 @@ def _correct_paid(
     )
     reissued_from = next((e for e in live_entries if e.kind == "INGRESO"), live_entries[0] if live_entries else None)
     record_reissue(db, org_id, entry, reissued_from, user_id, reason)
+    _refresh_cfdi_draft(db, org_id, income, new_dimensions)
     record_change(db, org_id, income, "UPDATE", user_id, before=before, after=snapshot(income), reason=reason)
 
 
