@@ -2,10 +2,11 @@ from datetime import date as date_type
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.domains.financial_accounts import settlements
+from app.domains.financial_accounts import equity_regularization, settlements
 from app.domains.financial_accounts.schemas import (
     FinancialAccountCreate,
     FinancialAccountRead,
@@ -418,3 +419,160 @@ def reverse_cutoff_close(
         raise
     db.commit()
     return _cutoff_preview(db, org_id, account_id)
+
+
+# --- Regularizar contra patrimonio (L4-5) ---
+
+
+class EquityRegularizationInput(BaseModel):
+    equity_account_id: str = Field(min_length=1)
+    date: date_type
+    # Por omisión, todo el saldo (deja la cuenta en $0.00).
+    amount: Decimal | None = Field(default=None, gt=0, max_digits=14, decimal_places=2, allow_inf_nan=False)
+
+
+class EquityRegularizationCreate(EquityRegularizationInput):
+    reason: str = Field(min_length=1, max_length=400)
+
+
+class EquityRegularizationLine(BaseModel):
+    code: str
+    name: str
+    debit: Decimal
+    credit: Decimal
+
+
+class EquityRegularizationPreviewRead(BaseModel):
+    account_id: str
+    account_name: str
+    equity_account_id: str
+    equity_account_code: str
+    equity_account_name: str
+    date: date_type
+    balance_before: Decimal
+    delta: Decimal
+    balance_after: Decimal
+    lines: list[EquityRegularizationLine]
+    explanation: str
+
+
+class EquityRegularizationRead(BaseModel):
+    id: str
+    date: date_type
+    delta: Decimal
+    equity_code: str | None
+    description: str
+    folio: str
+    journal_entry_id: str
+    reversed: bool
+    reversal_folio: str | None
+
+
+class EquityRegularizationReverse(BaseModel):
+    reason: str = Field(min_length=1, max_length=400)
+    date: date_type | None = None
+
+
+@router.post("/{account_id}/equity-regularization/preview", response_model=EquityRegularizationPreviewRead)
+def preview_equity_regularization(
+    account_id: str,
+    payload: EquityRegularizationInput,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    _membership=Depends(require_role(ACCOUNTING_ROLES)),
+):
+    """La póliza contra patrimonio que se asentaría. No escribe nada."""
+    try:
+        data = equity_regularization.preview(
+            db, org_id, account_id, equity_account_id=payload.equity_account_id, day=payload.date, amount=payload.amount
+        )
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    return EquityRegularizationPreviewRead(
+        account_id=data.account.id,
+        account_name=data.account.name,
+        equity_account_id=data.equity_account.id,
+        equity_account_code=data.equity_account.code,
+        equity_account_name=data.equity_account.name,
+        date=data.date,
+        balance_before=data.balance_before,
+        delta=data.delta,
+        balance_after=data.balance_after,
+        lines=[EquityRegularizationLine(**vars(line)) for line in data.lines],
+        explanation=data.explanation,
+    )
+
+
+@router.get("/{account_id}/equity-regularizations", response_model=list[EquityRegularizationRead])
+def list_equity_regularizations(
+    account_id: str,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    _membership=Depends(require_role(ACCOUNTING_ROLES)),
+):
+    try:
+        items = equity_regularization.list_for_account(db, org_id, account_id)
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error))
+    return [EquityRegularizationRead(**item) for item in items]
+
+
+@router.post("/{account_id}/equity-regularizations", response_model=EquityRegularizationRead, status_code=201)
+def create_equity_regularization(
+    account_id: str,
+    payload: EquityRegularizationCreate,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _membership=Depends(require_role(ACCOUNTING_ROLES)),
+):
+    """Regulariza la cuenta contra la cuenta de patrimonio indicada: ni venta, ni gasto, ni depósito."""
+    try:
+        entry = equity_regularization.regularize(
+            db,
+            org_id,
+            account_id,
+            equity_account_id=payload.equity_account_id,
+            day=payload.date,
+            reason=payload.reason,
+            amount=payload.amount,
+            user_id=user.id,
+        )
+    except LookupError as error:
+        db.rollback()
+        raise HTTPException(status_code=404, detail=str(error))
+    except ValueError:
+        db.rollback()
+        raise
+    db.commit()
+    item = next(i for i in equity_regularization.list_for_account(db, org_id, account_id) if i["journal_entry_id"] == entry.id)
+    return EquityRegularizationRead(**item)
+
+
+@router.post(
+    "/{account_id}/equity-regularizations/{regularization_id}/reverse", response_model=EquityRegularizationRead
+)
+def reverse_equity_regularization(
+    account_id: str,
+    regularization_id: str,
+    payload: EquityRegularizationReverse,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+    user: User = Depends(get_current_user),
+    _membership=Depends(require_role(ACCOUNTING_ROLES)),
+):
+    """Deshace la regularización con su póliza espejo y el movimiento inverso."""
+    _get_account(db, org_id, account_id)
+    try:
+        equity_regularization.reverse(
+            db, org_id, account_id, regularization_id, reason=payload.reason, day=payload.date, user_id=user.id
+        )
+    except LookupError as error:
+        db.rollback()
+        raise HTTPException(status_code=404, detail=str(error))
+    except ValueError:
+        db.rollback()
+        raise
+    db.commit()
+    item = next(i for i in equity_regularization.list_for_account(db, org_id, account_id) if i["id"] == regularization_id)
+    return EquityRegularizationRead(**item)

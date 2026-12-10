@@ -9,6 +9,7 @@ import { Modal } from '@/components/ui/Modal'
 import { Money } from '@/components/ui/Money'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { Card } from '@/components/ui/Table'
+import { EquityRegularizationModal } from '@/features/accounts/EquityRegularizationModal'
 import { ProcessorSettingsModal } from '@/features/accounts/ProcessorSettingsModal'
 import { SettlementsModal } from '@/features/accounts/SettlementsModal'
 import { formatMoney, today } from '@/lib/format'
@@ -57,6 +58,8 @@ export function AccountsPage() {
   const [settling, setSettling] = useState<FinancialAccount | null>(null)
   // El procesador cuya comisión, depósito y cierre al corte se están configurando.
   const [configuring, setConfiguring] = useState<FinancialAccount | null>(null)
+  // L4-5: la cuenta que se regulariza contra patrimonio.
+  const [regularizing, setRegularizing] = useState<FinancialAccount | null>(null)
   const [payError, setPayError] = useState<string | null>(null)
   // La tarjeta que se está pagando, con el formulario del traspaso.
   const [payingCard, setPayingCard] = useState<{ id: string; name: string } | null>(null)
@@ -341,6 +344,20 @@ export function AccountsPage() {
                               {account.counts_as_available === false ? 'Contar en el Disponible' : 'Es cuenta de control'}
                             </button>
                           ) : null}
+                          {canAccounting &&
+                          CONTROL_CAPABLE.has(account.type) &&
+                          Number(account.current_balance) !== 0 ? (
+                            <button
+                              type="button"
+                              className="text-xs text-muted underline-offset-2 hover:text-ink hover:underline"
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                setRegularizing(account)
+                              }}
+                            >
+                              Regularizar contra patrimonio
+                            </button>
+                          ) : null}
                           {canWrite ? (
                             <button
                               type="button"
@@ -520,6 +537,7 @@ export function AccountsPage() {
       ) : null}
 
       <ProcessorSettingsModal processor={configuring} banks={bancos} onClose={() => setConfiguring(null)} />
+      <EquityRegularizationModal account={regularizing} onClose={() => setRegularizing(null)} />
 
       <Modal title="Nueva cuenta de dinero" open={modalOpen} onClose={closeModal}>
         <form

@@ -14,6 +14,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.accounting import Account, JournalEntry, JournalEntryLine
+from app.models.transaction import EQUITY_REGULARIZATION_SOURCE
 from app.services.accounting.coa import (
     CODE_ACCOUNTS_PAYABLE,
     CODE_ACCOUNTS_RECEIVABLE,
@@ -1092,6 +1093,61 @@ def processor_cutoff_close_entry(
             LineSpec(CODE_IN_TRANSIT, debit=Decimal("0"), credit=amount, description=processor_name),
         ],
         source_type=PROCESSOR_CUTOFF_SOURCE,
+        source_id=source_id,
+        created_by=created_by,
+        kind="DIARIO",
+    )
+
+
+def equity_regularization_entry(
+    db: Session,
+    organization_id: str,
+    *,
+    money_account_name: str,
+    money_code: str,
+    equity_code: str,
+    delta: Decimal,
+    date: date_type,
+    source_id: str,
+    reason: str,
+    created_by: str | None = None,
+) -> JournalEntry:
+    """Regulariza una cuenta de dinero contra la cuenta de patrimonio que indique
+    la contadora (L4-5): una diferencia que corresponde a la apertura, sin
+    simular venta, gasto, depósito ni retiro.
+
+    `delta` es el cambio del saldo de la cuenta de dinero (activo):
+
+        Sube  (delta > 0):  Cargo 1100 cuenta de dinero / Abono patrimonio
+        Baja  (delta < 0):  Cargo patrimonio / Abono 1100 cuenta de dinero
+
+    El sentido lo dicta llevar la cuenta de dinero hacia su saldo objetivo; la
+    contadora sólo elige contra qué cuenta de patrimonio. No hace commit.
+    """
+    delta = Decimal(delta).quantize(TWO_PLACES)
+    if delta == 0:
+        raise AccountingError("La regularización no cambia el saldo.")
+    amount = abs(delta)
+    money_up = delta > 0
+    money = LineSpec(
+        money_code,
+        debit=amount if money_up else Decimal("0"),
+        credit=Decimal("0") if money_up else amount,
+        description=money_account_name,
+    )
+    equity = LineSpec(
+        equity_code,
+        debit=Decimal("0") if money_up else amount,
+        credit=amount if money_up else Decimal("0"),
+        description="Regularización contra patrimonio",
+    )
+    return post_journal_entry(
+        db,
+        organization_id,
+        date=date,
+        description=f"Regularización de {money_account_name} contra patrimonio: {reason}"[:500],
+        lines=[money, equity],
+        source_type=EQUITY_REGULARIZATION_SOURCE,
         source_id=source_id,
         created_by=created_by,
         kind="DIARIO",
