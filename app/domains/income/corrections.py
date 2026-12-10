@@ -102,7 +102,10 @@ def preview_correction(db: Session, org_id: str, operation, apply: Callable[[], 
     """Aplica la corrección, junta las pólizas y movimientos que nacerían y
     deshace todo. Los folios mostrados son los que tocarían si nadie más
     registra antes; se asignan de verdad al guardar."""
+    from app.services import tax_review
+
     created: list = []
+    taxes_before = tax_review.tax_state(operation)
 
     def _collect(session, _flush_context, _instances):
         created.extend(session.new)
@@ -159,6 +162,7 @@ def preview_correction(db: Session, org_id: str, operation, apply: Callable[[], 
                 }
                 for entry in sorted(entries, key=lambda item: (_role(item) != "REVERSAL", item.folio or ""))
             ],
+            "taxes": tax_review.compare(taxes_before, tax_review.tax_state(operation)),
             "movements": [
                 {
                     "financial_account_id": movement.financial_account_id,

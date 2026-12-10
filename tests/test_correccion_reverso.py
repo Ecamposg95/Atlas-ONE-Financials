@@ -141,7 +141,13 @@ def test_gasto_pagado_cambia_fecha_y_monto(client, db):
         client,
         headers,
         expense["id"],
-        {"date": LAST_MONTH.isoformat(), "amount": "14500", "reason": "La factura dice 14,500 y es de noviembre"},
+        {
+            "date": LAST_MONTH.isoformat(),
+            "amount": "14500",
+            "reason": "La factura dice 14,500 y es de noviembre",
+            # Toca el IVA de un mes anterior: se confirma (Abraham, 10-dic).
+            "confirm_prior_month_tax": True,
+        },
     )
     assert response.status_code == 200, response.text
     body = response.json()
@@ -464,7 +470,7 @@ def test_balanza_coincide_con_reportes(client):
     headers, cats, cash = _setup(client)
     expense = _expense(client, headers, cats, cash)
     _patch_expense(
-        client, headers, expense["id"], {"date": LAST_MONTH.isoformat(), "amount": "14500", "reason": "Ajuste"}
+        client, headers, expense["id"], {"date": LAST_MONTH.isoformat(), "amount": "14500", "reason": "Ajuste", "confirm_prior_month_tax": True}
     )
     start, end = LAST_MONTH.replace(day=1), TODAY
     report = client.get(

@@ -2,7 +2,7 @@
 
 - La tasa de IVA de lo pagado o cobrado se corrige con una póliza Dr de
   reclasificación de IVA en la fecha del pago: el dinero no se mueve.
-- Con retenciones (gasto) o CFDI timbrado (ingreso) no se corrige en v1.
+- Con CFDI timbrado (ingreso) no se corrige; con retenciones (gasto) pide revisión.
 - La vista previa muestra las pólizas que nacerían y no guarda nada.
 - Corregir el monto de un gasto pagado respeta la autorización por monto.
 """
@@ -225,8 +225,11 @@ def test_gasto_con_retenciones_no_cambia_tasa(client):
         headers=headers,
         json={"tax_rate": "0.08", "reason": "Frontera"},
     )
-    assert response.status_code == 400
+    # Abraham (10-dic): ya no se rechaza, pero tampoco se recalcula en silencio:
+    # 409 con la propuesta para revisarla (ver test_impuestos_en_corregir.py).
+    assert response.status_code == 409
     assert "retenciones" in response.json()["detail"]
+    assert response.json()["tax_review"]["retention_review_required"] is True
 
 
 def test_ingreso_con_cfdi_timbrado_no_cambia_iva_ni_monto(client, db):
