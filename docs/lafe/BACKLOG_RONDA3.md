@@ -223,7 +223,7 @@ El 10-dic La Fe mandó doce pendientes «para el proveedor». Todos los pidió *
 
 | Lote | Tareas | Tam. | Estado |
 |---|---|---|---|
-| **4a** · Sin bloqueo | L4-1 archivar con saldo $0 y reactivar · L4-2 sucursal y contribuyente en Corregir (reverso y reemisión si está pagado) · L4-6 columna «Estado» y «Importar como pendientes» · L4-8 marca «puede reabrir periodos» por miembro y bloqueos de mes cerrado fuera del motor · L4-12 avisos previos (`avisos/*.json`, banda en la app) | S–M | En curso (10-dic) |
+| **4a** · Sin bloqueo | L4-1 archivar con saldo $0 y reactivar · L4-2 sucursal y contribuyente en Corregir (reverso y reemisión si está pagado) · L4-6 columna «Estado» y «Importar como pendientes» · L4-8 marca «puede reabrir periodos» por miembro y bloqueos de mes cerrado fuera del motor · L4-12 avisos previos (`avisos/*.json`, banda en la app) | S–M | ✅ Integrada el 10-dic (PR de la ola 4a) |
 | **4b** · Espera respuesta de Abraham | L4-5 aportación o retiro de socio con dinero · L4-9 débito y crédito por separado · L4-12 excluir un ingreso suelto | S–M | Bloqueado |
 | **P** · Préstamos completos | Folio del contrato, acreedor, IVA de intereses (1190), seguro, número de cuota, tabla con `payment_day`, cuotas próximas en Por pagar (solo lectura), revertir un pago y cancelar con póliza espejo | L | Jessica: IVA sobre interés y seguro |
 | **NP4** · Liquidar contra depósito existente | El renglón del estado de cuenta liga el depósito ya capturado en vez de crear otro | M | Liza: ¿los depósitos de NetPay de nov-dic ya se capturaron? |
@@ -233,7 +233,15 @@ El 10-dic La Fe mandó doce pendientes «para el proveedor». Todos los pidió *
 #### Decisiones por defecto de la 4a (se confirman con Abraham)
 
 - **L4-1:** solo se archiva una cuenta con saldo $0. Los movimientos y los reportes no cambian; se reactiva cuando sea.
-- **L4-8:** la marca la da el dueño o quien ya la tenga. En La Fe se marca a Abraham y Liza. Una empresa sin nadie marcado sigue como antes (cualquier rol contable reabre).
+- **L4-8:** la marca la da el dueño o quien ya la tenga. En La Fe se marca a Abraham y Liza. Una empresa sin nadie marcado sigue como antes (cualquier rol contable reabre). Quitar la marca al último la regresa a esa regla.
+- **L4-8:** el mes cerrado ahora también bloquea editar proveedor, concepto, referencia y notas de por pagar; cliente, concepto y notas de por cobrar; y abrir o contar un corte. El vencimiento de por pagar y por cobrar sigue editable.
+- **L4-8, sin cambiar (a confirmar con Abraham):** cancelar un pendiente de un mes cerrado; datos CFDI de una por cobrar; confirmar la recepción de un corte; borradores de recurrentes.
+- **L4-2:** en pantalla se llama «Unidad», como en el resto de la app. Vale también para ingresos. Con CFDI timbrado vigente no cambia el contribuyente (hay que cancelar el CFDI).
+- **L4-6:** el efectivo siempre se importa pagado. Lo que se importa sin estado sigue entrando como pagado.
+
+#### Después del despliegue de la 4a
+
+- El dueño de La Fe (o quien tenga acceso a la cuenta «Laboratorios La Fe») marca a Abraham y a Liza en Configuración → Equipo → «Reabre periodos». Mientras nadie esté marcado, Jessica también puede reabrir.
 
 ### Calendario indicativo
 
