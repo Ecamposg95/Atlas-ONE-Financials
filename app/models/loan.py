@@ -1,9 +1,16 @@
-from sqlalchemy import Column, Date, DateTime, ForeignKey, Integer, Numeric, String
+from decimal import Decimal
+
+from sqlalchemy import Column, Date, DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint
 
 from app.database import Base
 from app.models.mixins import AuditMixin, TenantMixin, UUIDPKMixin
 
 LOAN_STATUSES = ("ACTIVE", "PAID", "CANCELLED")
+# Tratamiento configurable por préstamo (L4-7): la contadora decide; ninguno se
+# supone. NONE deja el préstamo como funcionaba antes.
+INTEREST_VAT_MODES = ("NONE", "ON_INTEREST")
+INSURANCE_MODES = ("NONE", "EXPENSE", "PREPAID")
+PAYMENT_STATUSES = ("ACTIVE", "REVERSED")
 
 
 class Loan(Base, UUIDPKMixin, TenantMixin, AuditMixin):
@@ -33,6 +40,14 @@ class Loan(Base, UUIDPKMixin, TenantMixin, AuditMixin):
     notes = Column(String(1000), nullable=True)
     created_by = Column(String(36), ForeignKey("users.id"), nullable=True)
     cancelled_at = Column(DateTime(timezone=True), nullable=True)
+    # L4-7: datos del contrato y tratamiento de IVA y seguro.
+    contract_folio = Column(String(100), nullable=True)
+    interest_vat_mode = Column(String(20), nullable=False, default="NONE", server_default="NONE")
+    interest_vat_rate = Column(Numeric(5, 4), nullable=False, default=Decimal("0.16"), server_default="0.16")
+    insurance_mode = Column(String(20), nullable=False, default="NONE", server_default="NONE")
+    # Seguro que se cobra con cada cuota (sugerido; el pago puede traer otro).
+    insurance_amount = Column(Numeric(14, 2), nullable=False, default=Decimal("0"), server_default="0")
+    cancel_reason = Column(String(500), nullable=True)
 
 
 class LoanPayment(Base, UUIDPKMixin, TenantMixin, AuditMixin):
@@ -48,4 +63,31 @@ class LoanPayment(Base, UUIDPKMixin, TenantMixin, AuditMixin):
     financial_account_id = Column(
         String(36), ForeignKey("financial_accounts.id"), nullable=False, index=True
     )
+    created_by = Column(String(36), ForeignKey("users.id"), nullable=True)
+    # L4-7: desglose completo de la cuota. `amount` = capital + interés + IVA + seguro.
+    installment_number = Column(Integer, nullable=True)
+    interest_vat = Column(Numeric(14, 2), nullable=False, default=Decimal("0"), server_default="0")
+    insurance = Column(Numeric(14, 2), nullable=False, default=Decimal("0"), server_default="0")
+    # Seguro a gasto o a pago anticipado, según el préstamo al momento del pago.
+    insurance_mode = Column(String(20), nullable=False, default="NONE", server_default="NONE")
+    status = Column(String(20), nullable=False, default="ACTIVE", server_default="ACTIVE")
+    reversed_at = Column(DateTime(timezone=True), nullable=True)
+    reversed_by = Column(String(36), ForeignKey("users.id"), nullable=True)
+    reversal_reason = Column(String(500), nullable=True)
+
+
+class LoanInsuranceAccrual(Base, UUIDPKMixin, TenantMixin, AuditMixin):
+    """Devengo mensual del seguro pagado por anticipado (1350 → 5920).
+
+    Uno por préstamo y mes: repetir la acción no duplica el gasto.
+    """
+
+    __tablename__ = "loan_insurance_accruals"
+    __table_args__ = (UniqueConstraint("loan_id", "year", "month", name="uq_loan_insurance_accrual_month"),)
+
+    loan_id = Column(String(36), ForeignKey("loans.id"), nullable=False, index=True)
+    year = Column(Integer, nullable=False)
+    month = Column(Integer, nullable=False)
+    amount = Column(Numeric(14, 2), nullable=False)
+    journal_entry_id = Column(String(36), ForeignKey("journal_entries.id"), nullable=False)
     created_by = Column(String(36), ForeignKey("users.id"), nullable=True)

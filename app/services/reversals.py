@@ -54,6 +54,7 @@ SETTLEMENT_REVERSAL_SOURCES = {
 EDIT_REVERSAL_SOURCES = {
     "fixed_asset": "fixed_asset_edit_reversal",
     "loan": "loan_edit_reversal",
+    "loan_payment": "loan_payment_reversal",
     "expense": "expense_edit_reversal",
     "income": "income_edit_reversal",
     "payable": "payable_edit_reversal",

@@ -25,10 +25,12 @@ from app.services.accounting.coa import (
     CODE_DEPRECIATION_EXPENSE,
     CODE_FIXED_ASSETS,
     CODE_IN_TRANSIT,
+    CODE_INSURANCE_EXPENSE,
     CODE_INTEREST_EXPENSE,
     CODE_ISR_WITHHELD,
     CODE_LOANS_PAYABLE,
     CODE_OPENING_BRIDGE,
+    CODE_PREPAID_EXPENSES,
     CODE_RETAINED_EARNINGS,
     CODE_VAT_WITHHELD,
     CODE_VAT_CHARGED_COLLECTED,
@@ -673,18 +675,41 @@ def loan_payment_entry(
     source_id: str,
     created_by: str | None = None,
     cash_account_code: str = CODE_CASH_BANK,
+    interest_vat: Decimal = Decimal("0"),
+    insurance: Decimal = Decimal("0"),
+    insurance_mode: str = "NONE",
 ) -> JournalEntry:
-    """Pago del crédito: Cargo 2300 (capital) + 5900 (interés) / Abono la cuenta.
+    """Pago del crédito, separado en lo que es cada peso (L4-7):
 
-    Aquí vive la razón del módulo: sólo el interés es gasto. Tratar el pago
-    completo como gasto infla los costos y deja la deuda inmóvil para siempre.
+        Cargo 2300  capital            (baja la deuda; no es gasto)
+        Cargo 5900  interés            (gasto financiero)
+        Cargo 1190  IVA del interés    (acreditable pagado; sólo si el préstamo lo lleva)
+        Cargo 5920  seguro             (gasto del mes)   ─┐ según el préstamo
+        Cargo 1350  seguro             (pago anticipado) ─┘
+        Abono la cuenta de dinero por el total
+
+    Aquí vive la razón del módulo: sólo el interés (y el seguro a gasto) es
+    gasto. Tratar el pago completo como gasto infla los costos y deja la deuda
+    inmóvil para siempre. El tratamiento de IVA y seguro lo decide la contadora
+    en el préstamo; con NONE el pago queda como antes: capital e interés.
     """
     principal = Decimal(principal)
     interest = Decimal(interest)
+    interest_vat = Decimal(interest_vat)
+    insurance = Decimal(insurance)
+    if min(principal, interest, interest_vat, insurance) < 0:
+        raise AccountingError("Ninguna parte del pago puede ser negativa.")
+    if insurance > 0 and insurance_mode not in ("EXPENSE", "PREPAID"):
+        raise AccountingError("Elige si el seguro es gasto del mes o pago anticipado.")
     lines = [LineSpec(CODE_LOANS_PAYABLE, debit=principal, description="Capital")]
     if interest > 0:
         lines.append(LineSpec(CODE_INTEREST_EXPENSE, debit=interest, description="Intereses"))
-    lines.append(LineSpec(cash_account_code, credit=principal + interest))
+    if interest_vat > 0:
+        lines.append(LineSpec(CODE_VAT_CREDITABLE_PAID, debit=interest_vat, description="IVA de intereses"))
+    if insurance > 0:
+        code = CODE_PREPAID_EXPENSES if insurance_mode == "PREPAID" else CODE_INSURANCE_EXPENSE
+        lines.append(LineSpec(code, debit=insurance, description="Seguro"))
+    lines.append(LineSpec(cash_account_code, credit=principal + interest + interest_vat + insurance))
     return post_journal_entry(
         db,
         organization_id,
@@ -695,6 +720,39 @@ def loan_payment_entry(
         source_id=source_id,
         created_by=created_by,
         kind="EGRESO",
+    )
+
+
+def loan_insurance_accrual_entry(
+    db: Session,
+    organization_id: str,
+    *,
+    description: str,
+    amount: Decimal,
+    date: date_type,
+    source_id: str,
+    created_by: str | None = None,
+) -> JournalEntry:
+    """Devengo del seguro pagado por anticipado: Cargo 5920 / Abono 1350.
+
+    No mueve dinero: el pago ya salió del banco cuando se pagó la cuota.
+    """
+    amount = Decimal(amount)
+    if amount <= 0:
+        raise AccountingError("El devengo del seguro debe ser mayor a cero.")
+    return post_journal_entry(
+        db,
+        organization_id,
+        date=date,
+        description=description,
+        lines=[
+            LineSpec(CODE_INSURANCE_EXPENSE, debit=amount, description="Seguro del mes"),
+            LineSpec(CODE_PREPAID_EXPENSES, credit=amount, description="Seguro pagado por anticipado"),
+        ],
+        source_type="loan_insurance_accrual",
+        source_id=source_id,
+        created_by=created_by,
+        kind="DIARIO",
     )
 
 

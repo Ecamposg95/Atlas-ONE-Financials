@@ -736,6 +736,59 @@ export interface Loan {
   paid_principal: string
   /** Por qué ya no se pueden corregir monto, tasa, plazo, fecha o cuenta (null: sí se puede). */
   financial_lock: string | null
+  /** L4-7: tratamiento configurable por préstamo. */
+  contract_folio: string | null
+  interest_vat_mode: 'NONE' | 'ON_INTEREST'
+  interest_vat_rate: string
+  insurance_mode: 'NONE' | 'EXPENSE' | 'PREPAID'
+  insurance_amount: string
+  cancel_reason: string | null
+  /** Seguro pagado por anticipado que falta devengar. */
+  prepaid_insurance: string
+}
+
+export interface LoanPayment {
+  id: string
+  loan_id: string
+  date: string
+  amount: string
+  principal_part: string
+  interest_part: string
+  interest_vat: string
+  insurance: string
+  insurance_mode: string
+  installment_number: number | null
+  financial_account_id: string
+  status: 'ACTIVE' | 'REVERSED'
+  reversal_reason: string | null
+  created_at: string
+}
+
+export interface LoanPaymentSuggestion {
+  installment_number: number
+  principal: string
+  interest: string
+  interest_vat: string
+  insurance: string
+  insurance_mode: string
+  total: string
+}
+
+/** Cuota de préstamo por vencer: sólo lectura, no es una cuenta por pagar. */
+export interface LoanInstallment {
+  loan_id: string
+  lender: string
+  description: string
+  contract_folio: string | null
+  number: number
+  term_months: number
+  due_date: string
+  total: string
+  principal: string
+  interest: string
+  interest_vat: string
+  insurance: string
+  overdue: boolean
 }
 
 export interface LoanScheduleRow {
@@ -744,6 +797,9 @@ export interface LoanScheduleRow {
   payment: string
   principal: string
   interest: string
+  interest_vat: string
+  insurance: string
+  total: string
   balance: string
 }
 
