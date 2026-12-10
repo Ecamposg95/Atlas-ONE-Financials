@@ -434,6 +434,49 @@ export interface Expense extends Dimensioned, TaxFields {
   created_at: string
   /** Adjuntos vivos (ticket, PDF/XML de la factura). */
   attachments_count: number
+  /** Punto 4: la factura recibida. */
+  cfdi_uuid?: string | null
+  cfdi_issuer_rfc?: string | null
+  cfdi_series?: string | null
+  cfdi_folio?: string | null
+  cfdi_date?: string | null
+  cfdi_total?: string | null
+  /** Punto 3: el reparto; vacío si no está repartido. */
+  lines?: ExpenseLine[]
+}
+
+/** Renglón de un gasto repartido (punto 3 de La Fe). */
+export interface ExpenseLine {
+  id: string
+  description: string | null
+  amount: string
+  subtotal: string
+  tax_amount: string
+  category_id: string
+  business_unit_id: string | null
+  project_id: string | null
+  sort_order: number
+}
+
+/** Lo que el XML de una factura recibida propone para el gasto. */
+export interface ExpenseCfdiProposal {
+  uuid: string | null
+  issuer_rfc: string
+  issuer_name: string | null
+  series: string | null
+  folio: string | null
+  date: string
+  amount: string
+  tax_rate: string
+  tax_amount: string
+  retention_isr: string
+  retention_iva: string
+  description: string
+  vendor_id: string | null
+  vendor_name: string
+  vendor_is_new: boolean
+  lines: { description: string | null; amount: string }[]
+  warnings: string[]
 }
 
 /** Evidencia de una operación. Los bytes sólo se piden al ver o descargar. */

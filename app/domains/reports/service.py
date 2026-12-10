@@ -1104,11 +1104,15 @@ def category_series(
     from app.models.category import Category
     from app.models.expense import Expense
 
+    from app.services.expense_allocation import allocation
+
     parent = aliased(Category)
+    # Punto 3: un gasto repartido suma en la categoría y unidad de cada renglón.
+    split = allocation(organization_id)
 
     dimension_filters = []
     if business_unit_id:
-        dimension_filters.append(Expense.business_unit_id == business_unit_id)
+        dimension_filters.append(split.c.business_unit_id == business_unit_id)
     if fiscal_entity_id:
         dimension_filters.append(Expense.fiscal_entity_id == fiscal_entity_id)
 
@@ -1133,9 +1137,11 @@ def category_series(
         db.query(
             label,
             month_expr,
-            func.coalesce(func.sum(Expense.subtotal), 0),
+            func.coalesce(func.sum(split.c.subtotal), 0),
         )
-        .join(Category, Category.id == Expense.category_id)
+        .select_from(Expense)
+        .join(split, split.c.expense_id == Expense.id)
+        .join(Category, Category.id == split.c.category_id)
         .outerjoin(parent, and_(parent.id == Category.parent_id, parent.organization_id == organization_id))
         .filter(
             Expense.organization_id == organization_id,

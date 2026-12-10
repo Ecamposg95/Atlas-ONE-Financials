@@ -29,6 +29,7 @@ from app.models.transaction import (
 )
 from app.services.accounting.engine import account_type_balance
 from app.services.dimensions import project_transaction_match, transaction_filters
+from app.services.expense_allocation import allocation
 
 # La categoría padre de una subcategoría (un solo nivel, L3-5).
 ParentCategory = aliased(Category)
@@ -41,6 +42,16 @@ def _operation_filters(model, business_unit_id: str | None, fiscal_entity_id: st
         conditions.append(model.business_unit_id == business_unit_id)
     if fiscal_entity_id:
         conditions.append(model.fiscal_entity_id == fiscal_entity_id)
+    return conditions
+
+
+def _split_filters(split, business_unit_id: str | None, fiscal_entity_id: str | None) -> list:
+    """Como `_operation_filters` para gastos, pero la unidad es la del renglón."""
+    conditions = []
+    if business_unit_id:
+        conditions.append(split.c.business_unit_id == business_unit_id)
+    if fiscal_entity_id:
+        conditions.append(Expense.fiscal_entity_id == fiscal_entity_id)
     return conditions
 
 
@@ -193,17 +204,20 @@ def cash_flow_series(
 
     # Top categorías de gasto PAGADO por periodo: una sola consulta agregada.
     # Sin IVA (`subtotal`), igual que el estado de resultados y `category_series`.
+    # Punto 3: un gasto repartido suma en la categoría y unidad de cada renglón.
+    split = allocation(organization_id)
     expense_rows = (
-        db.query(Expense.date, func.coalesce(ParentCategory.name, Category.name), Expense.subtotal)
+        db.query(Expense.date, func.coalesce(ParentCategory.name, Category.name), split.c.subtotal)
         .select_from(Expense)
-        .join(Category, Category.id == Expense.category_id)
+        .join(split, split.c.expense_id == Expense.id)
+        .join(Category, Category.id == split.c.category_id)
         # Una subcategoría suma en su categoría (L3-5).
         .outerjoin(ParentCategory, ParentCategory.id == Category.parent_id)
         .filter(
             Expense.organization_id == organization_id,
             Expense.status == "PAID",
             Expense.date >= series_start,
-            *_operation_filters(Expense, business_unit_id, fiscal_entity_id),
+            *_split_filters(split, business_unit_id, fiscal_entity_id),
         )
         .all()
     )
@@ -395,23 +409,25 @@ def summary(
     # Distribución de gastos pagados del periodo por categoría, sin IVA como el estado de resultados.
     # Las subcategorías suman en su categoría, como el reporte de gasto por categoría.
     category_name = func.coalesce(ParentCategory.name, Category.name)
+    split = allocation(organization_id)
     expense_categories = (
         db.query(
             category_name,
-            func.coalesce(func.sum(Expense.subtotal), 0),
+            func.coalesce(func.sum(split.c.subtotal), 0),
         )
-        .select_from(Category)
-        .join(Expense, Expense.category_id == Category.id)
+        .select_from(Expense)
+        .join(split, split.c.expense_id == Expense.id)
+        .join(Category, Category.id == split.c.category_id)
         .outerjoin(ParentCategory, ParentCategory.id == Category.parent_id)
         .filter(
             Expense.organization_id == organization_id,
             Expense.status == "PAID",
             Expense.date >= period.start,
             Expense.date <= period.end,
-            *_operation_filters(Expense, business_unit_id, fiscal_entity_id),
+            *_split_filters(split, business_unit_id, fiscal_entity_id),
         )
         .group_by(category_name)
-        .order_by(func.sum(Expense.subtotal).desc())
+        .order_by(func.sum(split.c.subtotal).desc())
         .all()
     )
 
