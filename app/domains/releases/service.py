@@ -9,19 +9,29 @@ from __future__ import annotations
 import json
 import logging
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from app.domains.releases.schemas import ReleaseGroupOut, ReleaseNoteFile, ReleaseNoteOut, ReleasesOut
+from app.domains.releases.schemas import (
+    NoticeFile,
+    NoticeOut,
+    NoticesOut,
+    ReleaseGroupOut,
+    ReleaseNoteFile,
+    ReleaseNoteOut,
+    ReleasesOut,
+)
 from app.models.user import User
 
 logger = logging.getLogger("financials.releases")
 
 # app/domains/releases/service.py -> raíz del repo (/app en la imagen).
 NOVEDADES_DIR = Path(__file__).resolve().parents[3] / "novedades"
+# Avisos previos (mantenimiento): misma idea, otra carpeta. Ver avisos/README.md.
+AVISOS_DIR = Path(__file__).resolve().parents[3] / "avisos"
 
 # AAAA-MM-DD-<slug>.json; también se acepta AAAA-MM-DD.json (una sola nota en el día).
 FILENAME = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:-[a-z0-9][a-z0-9-]*)?\.json$")
@@ -86,3 +96,38 @@ def mark_seen(db: Session, user: User, directory: Path | None = None) -> Release
             db.commit()
             db.refresh(user)
     return releases_for(user, directory)
+
+
+# --- Avisos previos (lista 4 · 12) ---------------------------------------------------------------------------------
+
+
+def load_notices(directory: Path | None = None) -> list[tuple[str, NoticeFile]]:
+    """Todos los avisos válidos como (id, aviso), por fecha de inicio. Un archivo mal formado se omite."""
+    folder = directory or AVISOS_DIR
+    if not folder.is_dir():
+        return []
+    notices: list[tuple[str, NoticeFile]] = []
+    for path in sorted(folder.glob("*.json")):
+        if not FILENAME.match(path.name):
+            logger.warning("avisos: se omite %s: el nombre no es AAAA-MM-DD-<slug>.json", path.name)
+            continue
+        try:
+            notice = NoticeFile.model_validate(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValidationError) as exc:
+            logger.warning("avisos: se omite %s: %s", path.name, exc)
+            continue
+        notices.append((path.stem, notice))
+    notices.sort(key=lambda item: (item[1].desde, item[0]))
+    return notices
+
+
+def active_notices(now: datetime | None = None, directory: Path | None = None) -> NoticesOut:
+    """Los avisos vigentes: `desde` ≤ ahora ≤ `hasta`."""
+    moment = now or datetime.now(timezone.utc)
+    return NoticesOut(
+        items=[
+            NoticeOut(id=notice_id, titulo=n.titulo, mensaje=n.mensaje, desde=n.desde, hasta=n.hasta)
+            for notice_id, n in load_notices(directory)
+            if n.desde <= moment <= n.hasta
+        ]
+    )

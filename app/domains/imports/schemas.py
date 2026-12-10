@@ -32,6 +32,8 @@ MAPPING_FIELDS = (
     "proyecto",
     "proveedor",
     "cliente",
+    # Lista 4 · 6: pagado o pendiente por fila.
+    "estado",
     # R3-07 / R3-08: por pagar, préstamos y cortes.
     "vence",
     "acreedor",
@@ -53,6 +55,8 @@ DEFAULT_FIELDS = (
     "business_unit_id",
     # Cortes: a dónde se entrega el efectivo si el archivo no lo dice.
     "to_account_id",
+    # Lista 4 · 6: ingresos y gastos, pagados (por omisión) o pendientes.
+    "status",
 )
 
 

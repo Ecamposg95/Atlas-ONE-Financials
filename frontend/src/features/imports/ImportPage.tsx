@@ -578,6 +578,7 @@ const GUESSES: Record<string, string[]> = {
   proyecto: ['proyecto'],
   proveedor: ['proveedor', 'rfc proveedor'],
   cliente: ['cliente', 'paciente'],
+  estado: ['estado', 'estatus', 'status', 'pagado'],
   vence: ['vence', 'vencimiento', 'fecha de vencimiento'],
   acreedor: ['acreedor', 'banco acreedor', 'prestamista'],
   plazo: ['plazo', 'meses', 'plazo (meses)'],
@@ -693,6 +694,9 @@ function MappingPanel({
         return toOptions(activeAccounts.filter((account) => account.type === 'CASH' || account.type === 'BANK'))
       case 'business_unit_id':
         return activeUnits.map((unit) => ({ value: unit.id, label: unit.name }))
+      case 'status':
+        // Vacío es «Pagados», como siempre ha importado.
+        return [{ value: 'PENDING', label: 'Pendientes' }]
       default:
         return []
     }
@@ -753,7 +757,7 @@ function MappingPanel({
                   key={field.key}
                   label={field.label}
                   hint={field.hint ?? undefined}
-                  placeholder="—"
+                  placeholder={field.key === 'status' ? 'Pagados' : '—'}
                   options={defaultOptions(field.key)}
                   value={defaults[field.key] ?? ''}
                   onChange={(event) => setDefaults({ ...defaults, [field.key]: event.target.value })}
@@ -851,6 +855,11 @@ function MappedRow({ row }: { row: ImportRow }) {
       <td className="px-4 py-2.5 text-muted">{p.date ? formatDate(String(p.date)) : '—'}</td>
       <td className="max-w-xs truncate px-4 py-2.5">
         {rowTitle(p)}
+        {p.status === 'PENDING' ? (
+          <span className="ml-2 rounded-full bg-surface-2 px-2 py-0.5 text-[11px] text-muted" title="Se crea sin pago ni póliza">
+            Pendiente
+          </span>
+        ) : null}
         {p.opening_date ? (
           <span className="ml-2 rounded-full bg-surface-2 px-2 py-0.5 text-[11px] text-muted" title="Anterior a la fecha de corte">
             Con la apertura

@@ -1,12 +1,17 @@
 """Kinds genéricos: un Excel/CSV de ingresos, de gastos o de efectivo.
 
 El usuario dice qué columna es qué (mapeo) y cada fila se convierte en un
-ingreso o un gasto pagado a través de `build_income` / `build_expense`, sin
+ingreso o un gasto, pagado o pendiente, a través de `build_income` / `build_expense`, sin
 commit: `confirm_batch` hace el commit una sola vez (todas o ninguna).
 
 Ingresos y gastos aceptan además IVA (monto, tasa, subtotal), notas, proyecto
 y proveedor o cliente (R3-06). La tasa se deduce de las columnas del archivo y
 siempre cae en 16 %, 8 % o 0 %; si no cuadra, la fila queda en error.
+
+Lista 4 · 6: ingresos y gastos se pueden importar como pendientes, todo el lote
+(valor por defecto «Importar como») o fila por fila (columna «Estado»). Un
+pendiente se crea como en la captura manual: sin pago ni póliza, y la cuenta de
+dinero es opcional. Efectivo siempre es pagado: es dinero que ya se movió.
 """
 
 from __future__ import annotations
@@ -84,12 +89,48 @@ PROVEEDOR = F("proveedor", "Proveedor", "Nombre, razón social, RFC u otro nombr
 CLIENTE = F("cliente", "Cliente", "Nombre o RFC del cliente.")
 INGRESO = F("ingreso", "Entradas", "Para efectivo con dos columnas: lo que entró.")
 EGRESO = F("egreso", "Salidas", "Para efectivo con dos columnas: lo que salió.")
+ESTADO = F("estado", "Estado", "Pagado o pendiente. Vacío: lo que elijas para todo el lote.")
 
 D_CATEGORY = F("category_id", "Categoría por defecto")
 D_INCOME_CATEGORY = F("income_category_id", "Categoría de entradas por defecto")
 D_EXPENSE_CATEGORY = F("expense_category_id", "Categoría de salidas por defecto")
 D_ACCOUNT = F("financial_account_id", "Cuenta de dinero por defecto")
 D_UNIT = F("business_unit_id", "Unidad por defecto")
+D_STATUS = F("status", "Importar como", "Pagados (se registra el pago) o pendientes (sin pago ni póliza).")
+
+PAID, PENDING = "PAID", "PENDING"
+# Lo que se acepta en la columna Estado, normalizado en minúsculas y sin acentos.
+STATUS_ALIASES = {
+    "pagado": PAID,
+    "pagada": PAID,
+    "pagados": PAID,
+    "pagadas": PAID,
+    "cobrado": PAID,
+    "cobrada": PAID,
+    "liquidado": PAID,
+    "liquidada": PAID,
+    "paid": PAID,
+    "si": PAID,
+    "pendiente": PENDING,
+    "pendientes": PENDING,
+    "por pagar": PENDING,
+    "por cobrar": PENDING,
+    "no pagado": PENDING,
+    "sin pagar": PENDING,
+    "pending": PENDING,
+    "no": PENDING,
+}
+
+
+def parse_status(value) -> str | None:
+    """«Pagado», «PENDIENTE», «Por pagar»… → PAID / PENDING. Vacío → None."""
+    text = clean_text(value)
+    if not text:
+        return None
+    found = STATUS_ALIASES.get(normalize_alias(text).lower())
+    if found is None:
+        raise ValueError(f"Estado no válido: {text}. Usa «pagado» o «pendiente».")
+    return found
 
 
 # --- IVA -----------------------------------------------------------------------
@@ -259,6 +300,12 @@ class GenericKind(ImportKind):
             if unit is None:
                 raise ValueError("La unidad por defecto no existe.")
             resolved["business_unit_id"] = unit.id
+        if defaults.get("status"):
+            if self.code == "CASH":
+                raise ValueError("Los movimientos de efectivo siempre se importan como pagados.")
+            if defaults["status"] not in (PAID, PENDING):
+                raise ValueError("«Importar como» debe ser pagados o pendientes.")
+            resolved["status"] = defaults["status"]
         return resolved
 
     def prepare(self, db: Session, org_id: str, mapping: dict, defaults: dict) -> GenericContext:
@@ -384,6 +431,14 @@ class GenericKind(ImportKind):
                 return "ERROR", "Falta la categoría: mapea una columna o elige una por defecto."
             payload["category_id"] = defaults[default_key]
 
+        status = PAID
+        if kind in ("INCOMES", "EXPENSES"):
+            try:
+                status = parse_status(cell("estado")) or defaults.get("status") or PAID
+            except ValueError as exc:
+                return "ERROR", str(exc)
+        payload["status"] = status
+
         account_name = clean_text(cell("cuenta"))
         account = ctx.accounts.get(normalize_alias(account_name)) if account_name else None
         if account is not None:
@@ -394,7 +449,7 @@ class GenericKind(ImportKind):
             return "ERROR", f"La cuenta {account_name} no existe."
         elif defaults.get("financial_account_id"):
             payload["financial_account_id"] = defaults["financial_account_id"]
-        else:
+        elif status == PAID:
             return "ERROR", "Falta la cuenta de dinero: mapea una columna o elige una por defecto."
 
         unit_name = clean_text(cell("unidad"))
@@ -460,6 +515,8 @@ class GenericKind(ImportKind):
                 continue
             payload = row.payload
             when = date_type.fromisoformat(payload["date"])
+            # Lotes clasificados antes de la lista 4 no traen estado: pagados, como entonces.
+            status = payload.get("status") or PAID
             common = dict(
                 date=when,
                 description=payload["description"],
@@ -470,23 +527,26 @@ class GenericKind(ImportKind):
                 project_id=payload.get("project_id"),
                 business_unit_id=payload.get("business_unit_id"),
                 fiscal_entity_id=payload.get("fiscal_entity_id"),
-                financial_account_id=payload["financial_account_id"],
+                financial_account_id=payload.get("financial_account_id"),
                 payment_method=payload.get("payment_method"),
                 reference=payload.get("reference"),
                 notes=payload.get("notes"),
-                status="PAID",
+                status=status,
             )
+            paid_at = datetime.combine(when, time.min, tzinfo=timezone.utc) if status == PAID else None
             if payload["direction"] == "INCOME":
                 income = build_income(
                     db, org_id, IncomeCreate(customer_id=payload.get("customer_id"), **common), created_by=user_id
                 )
-                income.paid_at = datetime.combine(when, time.min, tzinfo=timezone.utc)
+                if paid_at is not None:
+                    income.paid_at = paid_at
                 row.result_type, row.result_id = "income", income.id
             else:
                 expense = build_expense(
                     db, org_id, ExpenseCreate(vendor_id=payload.get("vendor_id"), **common), created_by=user_id
                 )
-                expense.paid_at = datetime.combine(when, time.min, tzinfo=timezone.utc)
+                if paid_at is not None:
+                    expense.paid_at = paid_at
                 row.result_type, row.result_id = "expense", expense.id
             row.status, row.message = "CREATED", None
             created += 1
@@ -494,26 +554,26 @@ class GenericKind(ImportKind):
 
 
 _BASE_FIELDS = (FECHA, CONCEPTO, MONTO, CATEGORIA, CUENTA, UNIDAD, CONTRIBUYENTE, REFERENCIA, FORMA_PAGO)
-_TAX_FIELDS = (SUBTOTAL, IVA, TASA_IVA, NOTAS, PROYECTO)
+_TAX_FIELDS = (SUBTOTAL, IVA, TASA_IVA, NOTAS, PROYECTO, ESTADO)
 
 register(
     GenericKind(
         "INCOMES",
         "Ingresos",
-        "Un Excel o CSV de ventas o cobros: cada fila es un ingreso cobrado.",
+        "Un Excel o CSV de ventas o cobros: cada fila es un ingreso, cobrado o pendiente de cobro.",
         (*_BASE_FIELDS, *_TAX_FIELDS, CLIENTE),
         ("fecha", "concepto", "monto"),
-        (D_CATEGORY, D_ACCOUNT, D_UNIT),
+        (D_CATEGORY, D_ACCOUNT, D_UNIT, D_STATUS),
     )
 )
 register(
     GenericKind(
         "EXPENSES",
         "Gastos",
-        "Un Excel o CSV de gastos: cada fila es un gasto pagado.",
+        "Un Excel o CSV de gastos: cada fila es un gasto, pagado o pendiente de pago.",
         (*_BASE_FIELDS, *_TAX_FIELDS, PROVEEDOR),
         ("fecha", "concepto", "monto"),
-        (D_CATEGORY, D_ACCOUNT, D_UNIT),
+        (D_CATEGORY, D_ACCOUNT, D_UNIT, D_STATUS),
     )
 )
 register(
