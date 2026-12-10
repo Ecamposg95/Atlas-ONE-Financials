@@ -150,6 +150,13 @@ TRACKED_FIELDS: dict[str, tuple[str, ...]] = {
         "start_date",
         "financial_account_id",
         "status",
+        "outstanding",
+        "contract_folio",
+        "interest_vat_mode",
+        "interest_vat_rate",
+        "insurance_mode",
+        "insurance_amount",
+        "cancel_reason",
     ),
     # Póliza: su folio nunca cambia. La bitácora registra quién la revirtió y,
     # en una corrección, qué póliza reemitida la sustituye (R3-02).

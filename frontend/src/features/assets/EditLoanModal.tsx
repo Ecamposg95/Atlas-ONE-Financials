@@ -13,6 +13,7 @@ import { SelectInput, TextInput } from '@/components/ui/Field'
 import { Modal } from '@/components/ui/Modal'
 import { toast } from '@/stores/toastStore'
 import type { Loan } from '@/types/api'
+import { LoanTreatmentFields } from './LoanTreatmentFields'
 
 interface Option {
   value: string
@@ -32,13 +33,18 @@ function initialForm(loan: Loan) {
     term_months: String(loan.term_months),
     start_date: loan.start_date,
     financial_account_id: loan.financial_account_id ?? '',
+    contract_folio: loan.contract_folio ?? '',
+    interest_vat_mode: String(loan.interest_vat_mode ?? 'NONE'),
+    interest_vat_rate: String(loan.interest_vat_rate ?? '0.16'),
+    insurance_mode: String(loan.insurance_mode ?? 'NONE'),
+    insurance_amount: String(loan.insurance_amount ?? '0'),
   }
 }
 
 type Form = ReturnType<typeof initialForm>
 
 function differs(field: keyof Form, form: Form, original: Form): boolean {
-  if (field === 'principal' || field === 'annual_rate')
+  if (['principal', 'annual_rate', 'interest_vat_rate', 'insurance_amount'].includes(field))
     return Number(form[field] || 0) !== Number(original[field] || 0)
   return form[field] !== original[field]
 }
@@ -71,7 +77,8 @@ export function EditLoanModal({
       for (const field of changed) {
         const value = form[field]
         if (field === 'payment_day' || field === 'term_months') payload[field] = Number(value)
-        else if (field === 'financial_account_id' || field === 'notes') payload[field] = value || null
+        else if (field === 'financial_account_id' || field === 'notes' || field === 'contract_folio')
+          payload[field] = value || null
         else payload[field] = value
       }
       if (financialChanged) payload.reason = reason
@@ -132,6 +139,14 @@ export function EditLoanModal({
           value={form.notes}
           onChange={(event) => setForm({ ...form, notes: event.target.value })}
         />
+        <LoanTreatmentFields
+          value={form}
+          onChange={(next) => setForm({ ...form, ...next })}
+        />
+        <p className="text-xs text-muted">
+          El IVA y el seguro se pueden cambiar siempre: aplican a los pagos que vengan, los ya
+          registrados conservan el suyo.
+        </p>
 
         <div className="space-y-3 rounded border border-border p-3">
           <p className="text-xs text-muted">

@@ -18,10 +18,12 @@ import { PageHeader } from '@/components/ui/PageHeader'
 import { Card, Table } from '@/components/ui/Table'
 import { formatDate, formatMoney, today } from '@/lib/format'
 import { useAccounts } from '@/lib/hooks'
-import type { FixedAsset, Loan, LoanSchedule, Page } from '@/types/api'
+import type { FixedAsset, Loan, LoanPaymentSuggestion, LoanSchedule, Page } from '@/types/api'
 import { NO_PERMISSION, usePermissions } from '@/lib/permissions'
 import { EditAssetModal } from './EditAssetModal'
 import { EditLoanModal } from './EditLoanModal'
+import { LoanPaymentsModal } from './LoanPaymentsModal'
+import { EMPTY_TREATMENT, LoanTreatmentFields, treatmentPayload } from './LoanTreatmentFields'
 
 const ASSET_CATEGORIES = [
   { value: 'EQUIPO_COMPUTO', label: 'Equipo de cómputo', months: 36 },
@@ -43,7 +45,7 @@ function lastClosedMonth(): { year: number; month: number; label: string } {
 }
 
 export function AssetsPage() {
-  const { canWrite } = usePermissions()
+  const { canWrite, canAccounting } = usePermissions()
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
   const tab = searchParams.get('vista') === 'prestamos' ? 'prestamos' : 'activos'
@@ -56,6 +58,7 @@ export function AssetsPage() {
   const [scheduleFor, setScheduleFor] = useState<Loan | null>(null)
   const [editAsset, setEditAsset] = useState<FixedAsset | null>(null)
   const [editLoan, setEditLoan] = useState<Loan | null>(null)
+  const [paymentsFor, setPaymentsFor] = useState<Loan | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -113,9 +116,44 @@ export function AssetsPage() {
     annual_rate: '0.24',
     term_months: '12',
     start_date: today(),
+    payment_day: '1',
     financial_account_id: '',
+    ...EMPTY_TREATMENT,
   })
-  const [payForm, setPayForm] = useState({ amount: '', financial_account_id: '', date: today() })
+  const [payForm, setPayForm] = useState({
+    amount: '',
+    financial_account_id: '',
+    date: today(),
+    interest: '',
+    interest_vat: '',
+    insurance: '',
+  })
+  const payCapital =
+    Number(payForm.amount || 0) -
+    Number(payForm.interest || 0) -
+    Number(payForm.interest_vat || 0) -
+    Number(payForm.insurance || 0)
+
+  async function openPayment(loan: Loan) {
+    setError(null)
+    const base = {
+      financial_account_id: loan.financial_account_id ?? accountOptions[0]?.value ?? '',
+      date: today(),
+    }
+    try {
+      const suggestion = (await api.get<LoanPaymentSuggestion>(`/loans/${loan.id}/suggest-payment`)).data
+      setPayForm({
+        ...base,
+        amount: String(suggestion.total),
+        interest: String(suggestion.interest),
+        interest_vat: String(suggestion.interest_vat),
+        insurance: String(suggestion.insurance),
+      })
+    } catch {
+      setPayForm({ ...base, amount: String(loan.monthly_payment), interest: '', interest_vat: '', insurance: '' })
+    }
+    setPayTarget(loan)
+  }
 
   const createAsset = useMutation({
     mutationFn: async () => {
@@ -150,6 +188,8 @@ export function AssetsPage() {
         annual_rate: loanForm.annual_rate,
         term_months: Number(loanForm.term_months),
         start_date: loanForm.start_date,
+        payment_day: Number(loanForm.payment_day || 1),
+        ...treatmentPayload(loanForm),
         ...(loanForm.financial_account_id
           ? { financial_account_id: loanForm.financial_account_id }
           : {}),
@@ -159,14 +199,23 @@ export function AssetsPage() {
       invalidate()
       setLoanModal(false)
       setError(null)
-      setLoanForm({ ...loanForm, lender: '', description: '', principal: '' })
+      setLoanForm({ ...loanForm, lender: '', description: '', principal: '', ...EMPTY_TREATMENT })
     },
     onError: (err) => setError(errorMessage(err)),
   })
 
   const payLoan = useMutation({
     mutationFn: async () => {
-      await api.post(`/loans/${payTarget!.id}/pay`, payForm)
+      const payload: Record<string, unknown> = {
+        amount: payForm.amount,
+        financial_account_id: payForm.financial_account_id,
+        date: payForm.date,
+      }
+      // Vacío = que Atlas lo calcule con el tratamiento del préstamo.
+      for (const field of ['interest', 'interest_vat', 'insurance'] as const) {
+        if (payForm[field] !== '') payload[field] = payForm[field]
+      }
+      await api.post(`/loans/${payTarget!.id}/pay`, payload)
     },
     onSuccess: () => {
       invalidate()
@@ -199,6 +248,10 @@ export function AssetsPage() {
     value: account.id,
     label: account.name,
   }))
+
+  const scheduleExtras = (scheduleQuery.data?.rows ?? []).some(
+    (row) => Number(row.interest_vat) > 0 || Number(row.insurance) > 0,
+  )
 
   const assets = assetsQuery.data?.items ?? []
   const loans = loansQuery.data?.items ?? []
@@ -395,6 +448,11 @@ export function AssetsPage() {
                     <div className="font-medium">{loan.lender}</div>
                     <div className="text-xs text-muted">
                       {loan.description} · {(Number(loan.annual_rate) * 100).toFixed(1)}% anual
+                      {loan.contract_folio ? ` · ${loan.contract_folio}` : ''}
+                      {loan.interest_vat_mode === 'ON_INTEREST' ? ' · IVA en intereses' : ''}
+                      {loan.insurance_mode === 'EXPENSE' ? ' · seguro a gasto' : ''}
+                      {loan.insurance_mode === 'PREPAID' ? ' · seguro anticipado' : ''}
+                      {loan.status === 'CANCELLED' ? ' · cancelado' : ''}
                     </div>
                   </td>
                   <td className="whitespace-nowrap px-4 py-2.5 text-muted">
@@ -418,6 +476,13 @@ export function AssetsPage() {
                       >
                         Tabla
                       </Button>
+                      <Button
+                        variant="ghost"
+                        className="!px-2 !py-1 text-xs"
+                        onClick={() => setPaymentsFor(loan)}
+                      >
+                        Pagos
+                      </Button>
                       {canWrite ? (
                         <Button
                           variant="ghost"
@@ -431,15 +496,7 @@ export function AssetsPage() {
                         <Button
                           variant="secondary"
                           className="!px-2.5 !py-1 text-xs"
-                          onClick={() => {
-                            setPayTarget(loan)
-                            setPayForm({
-                              amount: String(loan.monthly_payment),
-                              financial_account_id:
-                                loan.financial_account_id ?? accountOptions[0]?.value ?? '',
-                              date: today(),
-                            })
-                          }}
+                          onClick={() => void openPayment(loan)}
                         >
                           Registrar pago
                         </Button>
@@ -464,6 +521,16 @@ export function AssetsPage() {
             invalidate()
             setEditAsset(null)
           }}
+        />
+      ) : null}
+
+      {paymentsFor ? (
+        <LoanPaymentsModal
+          key={paymentsFor.id}
+          loan={paymentsFor}
+          canAccounting={canAccounting}
+          onClose={() => setPaymentsFor(null)}
+          onChanged={invalidate}
         />
       ) : null}
 
@@ -623,13 +690,28 @@ export function AssetsPage() {
               required
             />
           </div>
-          <SelectInput
-            label="¿A qué cuenta entró el dinero?"
-            value={loanForm.financial_account_id}
-            onChange={(event) =>
-              setLoanForm({ ...loanForm, financial_account_id: event.target.value })
-            }
-            options={[{ value: '', label: 'No entró a una cuenta' }, ...accountOptions]}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <TextInput
+              label="Día de pago"
+              type="number"
+              min={1}
+              max={28}
+              value={loanForm.payment_day}
+              onChange={(event) => setLoanForm({ ...loanForm, payment_day: event.target.value })}
+              required
+            />
+            <SelectInput
+              label="¿A qué cuenta entró el dinero?"
+              value={loanForm.financial_account_id}
+              onChange={(event) =>
+                setLoanForm({ ...loanForm, financial_account_id: event.target.value })
+              }
+              options={[{ value: '', label: 'No entró a una cuenta' }, ...accountOptions]}
+            />
+          </div>
+          <LoanTreatmentFields
+            value={loanForm}
+            onChange={(next) => setLoanForm({ ...loanForm, ...next })}
           />
           <div className="flex justify-end gap-2 pt-1">
             <Button variant="ghost" onClick={() => setLoanModal(false)}>
@@ -656,16 +738,48 @@ export function AssetsPage() {
         >
           {error ? <p className="text-sm text-neg">{error}</p> : null}
           <p className="text-sm text-muted">
-            Atlas Financials separa sola cuánto de este pago baja la deuda y cuánto es interés.
+            Atlas Financials propone el desglose con el tratamiento del préstamo. Si tu estado de
+            cuenta dice otra cosa, cámbialo: el capital es lo que sobra.
           </p>
           <TextInput
-            label="¿Cuánto pagaste?"
+            label="¿Cuánto pagaste en total?"
             type="number"
             step="0.01"
             value={payForm.amount}
             onChange={(event) => setPayForm({ ...payForm, amount: event.target.value })}
             required
           />
+          <div className="grid gap-3 sm:grid-cols-3">
+            <TextInput
+              label="Interés"
+              type="number"
+              step="0.01"
+              min={0}
+              value={payForm.interest}
+              onChange={(event) => setPayForm({ ...payForm, interest: event.target.value })}
+            />
+            <TextInput
+              label="IVA del interés"
+              type="number"
+              step="0.01"
+              min={0}
+              value={payForm.interest_vat}
+              disabled={payTarget?.interest_vat_mode !== 'ON_INTEREST'}
+              onChange={(event) => setPayForm({ ...payForm, interest_vat: event.target.value })}
+            />
+            <TextInput
+              label="Seguro"
+              type="number"
+              step="0.01"
+              min={0}
+              value={payForm.insurance}
+              disabled={payTarget?.insurance_mode === 'NONE'}
+              onChange={(event) => setPayForm({ ...payForm, insurance: event.target.value })}
+            />
+          </div>
+          <p className="text-xs text-muted">
+            Baja la deuda: <span className="figures">{formatMoney(Math.max(payCapital, 0))}</span>
+          </p>
           <SelectInput
             label="¿Desde qué cuenta?"
             value={payForm.financial_account_id}
@@ -712,6 +826,13 @@ export function AssetsPage() {
                     <th className="pb-1.5 text-right font-semibold">Pago</th>
                     <th className="pb-1.5 text-right font-semibold">Deuda</th>
                     <th className="pb-1.5 text-right font-semibold">Interés</th>
+                    {scheduleExtras ? (
+                      <>
+                        <th className="pb-1.5 text-right font-semibold">IVA</th>
+                        <th className="pb-1.5 text-right font-semibold">Seguro</th>
+                        <th className="pb-1.5 text-right font-semibold">Total</th>
+                      </>
+                    ) : null}
                     <th className="pb-1.5 text-right font-semibold">Te queda</th>
                   </tr>
                 </thead>
@@ -726,6 +847,17 @@ export function AssetsPage() {
                       <td className="figures py-1.5 text-right text-muted">
                         {formatMoney(row.interest)}
                       </td>
+                      {scheduleExtras ? (
+                        <>
+                          <td className="figures py-1.5 text-right text-muted">
+                            {formatMoney(row.interest_vat)}
+                          </td>
+                          <td className="figures py-1.5 text-right text-muted">
+                            {formatMoney(row.insurance)}
+                          </td>
+                          <td className="figures py-1.5 text-right">{formatMoney(row.total)}</td>
+                        </>
+                      ) : null}
                       <td className="figures py-1.5 text-right">{formatMoney(row.balance)}</td>
                     </tr>
                   ))}

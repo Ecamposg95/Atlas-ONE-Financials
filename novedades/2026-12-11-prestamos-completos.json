@@ -1,0 +1,11 @@
+{
+  "fecha": "2026-12-11",
+  "titulo": "Préstamos completos: capital, intereses, IVA y seguro por separado",
+  "modulo": "Patrimonio",
+  "cambios": [
+    "Cada préstamo guarda el folio del contrato y su tratamiento: si los intereses llevan IVA y si el seguro es gasto del mes o pago anticipado. Lo decide tu contadora; los préstamos que ya tenías siguen igual.",
+    "Al registrar un pago, Atlas propone el desglose (capital, interés, IVA del interés y seguro) y puedes cambiar cada parte si el banco cobra otra cosa. El capital es lo que sobra. El IVA va a IVA acreditable, el seguro a «Seguros» o a «Pagos anticipados».",
+    "La tabla de amortización respeta el día de pago y muestra IVA, seguro y total de cada cuota. Las cuotas por vencer aparecen en Por pagar solo como aviso: no se suman a lo que debes ahí porque la deuda ya está en el préstamo.",
+    "En «Pagos» de cada préstamo puedes revertir un pago con su póliza espejo (con el mes abierto y un motivo) y cancelar un préstamo mal capturado, también con póliza espejo. Si el seguro es anticipado, «Devengar seguro» lo pasa a gasto mes a mes."
+  ]
+}

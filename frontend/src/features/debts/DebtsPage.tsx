@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { SelectInput, TextInput } from '@/components/ui/Field'
 import { DebtDetailPanel } from '@/features/debts/DebtDetailPanel'
+import { UpcomingLoanInstallments } from '@/features/debts/UpcomingLoanInstallments'
 import {
   CfdiFields,
   EMPTY_CFDI,
@@ -541,6 +542,7 @@ export function DebtsPage({ config }: { config: Config }) {
           </div>
         ) : null}
       </PageHeader>
+      {isPayables ? <UpcomingLoanInstallments /> : null}
 
       {items.length > 0 && statusFilter !== 'CANCELLED' ? (
         <div className="mb-4 grid grid-cols-2 gap-4 sm:max-w-md">

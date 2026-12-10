@@ -47,6 +47,10 @@ CODE_VAT_WITHHELD = "2410"
 CODE_INTEREST_EXPENSE = "5900"
 # Lo que cobra el banco o la terminal por mover tu dinero (L3-6).
 CODE_BANK_FEES = "5910"
+# L4-7: seguro de préstamos. A gasto del mes (5920) o pagado por anticipado
+# (1350) y devengado mes a mes, según decida la contadora por préstamo.
+CODE_PREPAID_EXPENSES = "1350"
+CODE_INSURANCE_EXPENSE = "5920"
 
 # (code, name, type, parent_code)
 DEFAULT_CHART = (
@@ -57,6 +61,7 @@ DEFAULT_CHART = (
     ("1190", "IVA acreditable pagado", "ASSET", "1000"),
     ("1191", "IVA acreditable pendiente de pago", "ASSET", "1000"),
     ("1300", "Otros Activos", "ASSET", "1000"),
+    ("1350", "Pagos anticipados", "ASSET", "1000"),
     ("1400", "Activo Fijo", "ASSET", "1000"),
     ("1490", "Depreciación Acumulada", "ASSET", "1000"),
     ("2000", "Pasivo", "LIABILITY", None),
@@ -86,6 +91,7 @@ DEFAULT_CHART = (
     ("5800", "Depreciación", "EXPENSE", "5000"),
     ("5900", "Intereses", "EXPENSE", "5000"),
     ("5910", "Comisiones bancarias", "EXPENSE", "5000"),
+    ("5920", "Seguros", "EXPENSE", "5000"),
 )
 
 
