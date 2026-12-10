@@ -195,7 +195,7 @@ export function AssetsPage() {
     onError: (err) => setNotice(errorMessage(err)),
   })
 
-  const accountOptions = (accounts ?? []).map((account) => ({
+  const accountOptions = (accounts ?? []).filter((account) => account.active).map((account) => ({
     value: account.id,
     label: account.name,
   }))
