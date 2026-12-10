@@ -9,6 +9,7 @@ import { formatDate, formatMoney, today } from '@/lib/format'
 import type { FinancialAccount, Page, Settlement } from '@/types/api'
 import { toast } from '@/stores/toastStore'
 import { confirmDialog } from '@/stores/dialogStore'
+import { LinkedSettlementForm } from './LinkedSettlementForm'
 
 /** NP3b · IVA de la comisión según el comprobante del procesador. */
 export const FEE_TAX_OPTIONS = [
@@ -51,6 +52,8 @@ export function SettlementsModal({
   const [form, setForm] = useState(() => emptyForm(processor))
   // Corregir el IVA de una comisión ya registrada (sin mover dinero).
   const [editing, setEditing] = useState<{ id: string; rate: string; reason: string } | null>(null)
+  // NP4: el depósito ya está en el banco: se liga en vez de crear otro.
+  const [alreadyInBank, setAlreadyInBank] = useState(false)
 
   const { data: history } = useQuery({
     queryKey: ['settlements', processor?.id],
@@ -64,6 +67,8 @@ export function SettlementsModal({
     void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
     void queryClient.invalidateQueries({ queryKey: ['transactions'] })
     void queryClient.invalidateQueries({ queryKey: ['expenses'] })
+    void queryClient.invalidateQueries({ queryKey: ['income'] })
+    void queryClient.invalidateQueries({ queryKey: ['settlement-candidates', processor?.id] })
   }
 
   const createMutation = useMutation({
@@ -119,6 +124,26 @@ export function SettlementsModal({
     <Modal title={`Liquidaciones · ${processor?.name ?? ''}`} open={processor !== null} onClose={onClose} size="lg">
       <div className="space-y-6">
         {canSettle ? (
+          <label className="flex cursor-pointer items-center gap-1.5 text-sm">
+            <input
+              type="checkbox"
+              checked={alreadyInBank}
+              onChange={(event) => setAlreadyInBank(event.target.checked)}
+              className="h-4 w-4 accent-[hsl(var(--accent))]"
+            />
+            El depósito ya está registrado en el banco
+          </label>
+        ) : null}
+        {canSettle && alreadyInBank && processor ? (
+          <LinkedSettlementForm
+            processor={processor}
+            banks={banks}
+            onDone={() => {
+              invalidate()
+              toast('Liquidación registrada sin duplicar el depósito.', 'pos')
+            }}
+          />
+        ) : canSettle ? (
           <form
             onSubmit={(event) => {
               event.preventDefault()
@@ -233,6 +258,11 @@ export function SettlementsModal({
                     <div className={item.status === 'CANCELLED' ? 'text-muted line-through' : ''}>
                       {formatDate(item.date)}
                       {item.reference ? ` · ${item.reference}` : ''}
+                      {item.link_kind === 'TRANSFER' ? (
+                        <span className="ml-2 text-xs text-muted">· ligada a un traspaso existente</span>
+                      ) : item.link_kind === 'DUPLICATE_INCOME' ? (
+                        <span className="ml-2 text-xs text-muted">· en lugar de una venta duplicada</span>
+                      ) : null}
                     </div>
                     <div className="text-xs text-muted">
                       Bruto <span className="figures">{formatMoney(item.gross_amount)}</span> · comisión{' '}
@@ -298,7 +328,12 @@ export function SettlementsModal({
                         onClick={async () => {
                           const ok = await confirmDialog({
                             title: 'Cancelar liquidación',
-                            message: '¿Cancelar esta liquidación? Se revierten el traspaso y la comisión.',
+                            message:
+                              item.link_kind === 'TRANSFER'
+                                ? '¿Cancelar esta liquidación? Se revierte la comisión; el traspaso que ya estaba en el banco se queda.'
+                                : item.link_kind === 'DUPLICATE_INCOME'
+                                  ? '¿Cancelar esta liquidación? Se revierten el traspaso y la comisión, y la venta vuelve a registrarse como estaba (en su fecha).'
+                                  : '¿Cancelar esta liquidación? Se revierten el traspaso y la comisión.',
                             confirmLabel: 'Cancelar liquidación',
                             danger: true,
                           })

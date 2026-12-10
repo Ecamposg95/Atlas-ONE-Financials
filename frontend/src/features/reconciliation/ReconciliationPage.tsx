@@ -1148,11 +1148,18 @@ function SettlementModal({
     fee_amount: string
     reference?: string
     fee_tax_rate?: string
+    existing_transaction_id?: string
+    reason?: string
+    confirm_duplicate_income?: boolean
   }) => void
 }) {
   const [processorId, setProcessorId] = useState(processors.length === 1 ? processors[0].id : '')
   const [fee, setFee] = useState<string | null>(null)
   const [feeTax, setFeeTax] = useState<string | null>(null)
+  // NP4: el depósito ya está en el banco: se liga a ese movimiento.
+  const [existingId, setExistingId] = useState('')
+  const [reason, setReason] = useState('')
+  const [confirmDuplicate, setConfirmDuplicate] = useState(false)
   const { data: preview, isLoading, error } = useQuery({
     queryKey: ['bank-statements', 'settlement-preview', statementId, line.id, processorId],
     enabled: Boolean(processorId),
@@ -1171,7 +1178,11 @@ function SettlementModal({
   const net = Number(line.amount)
   const gross = Math.round((net + (validFee ? feeNumber : 0)) * 100) / 100
   const available = Number(preview?.available ?? 0)
-  const enough = gross <= available
+  const existing = preview?.existing_candidates.find((item) => item.transaction_id === existingId) ?? null
+  const duplicate = existing?.kind === 'INCOME'
+  // Con un traspaso existente sólo sale la comisión del procesador.
+  const enough = existing?.kind === 'PROCESSOR_TRANSFER' ? (validFee ? feeNumber : 0) <= available : gross <= available
+  const confirmed = !duplicate || (confirmDuplicate && reason.trim().length >= 10)
 
   return (
     <Modal title="Liquidación de procesador" open onClose={onClose}>
@@ -1192,6 +1203,7 @@ function SettlementModal({
             setProcessorId(e.target.value)
             setFee(null)
             setFeeTax(null)
+            setExistingId('')
           }}
         />
         {preview ? (
@@ -1219,6 +1231,68 @@ function SettlementModal({
       </div>
       {isLoading && processorId ? <div className="mt-4 h-24 animate-pulse rounded bg-surface-2" /> : null}
       {error ? <p className="mt-4 text-sm text-neg">{errorMessage(error)}</p> : null}
+      {preview && preview.existing_candidates.length > 0 ? (
+        <div className="mt-4 space-y-2 rounded border border-border px-3 py-2 text-sm">
+          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+            El depósito ya podría estar registrado
+          </div>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="radio"
+              name="settlement-source"
+              checked={existingId === ''}
+              onChange={() => setExistingId('')}
+              className="accent-[hsl(var(--accent))]"
+            />
+            Crear el depósito (traspaso {preview.processor_name} → {preview.bank_name})
+          </label>
+          {preview.existing_candidates.map((item) => (
+            <label key={item.transaction_id} className="flex cursor-pointer items-center gap-2">
+              <input
+                type="radio"
+                name="settlement-source"
+                checked={existingId === item.transaction_id}
+                onChange={() => {
+                  setExistingId(item.transaction_id)
+                  setConfirmDuplicate(false)
+                }}
+                className="accent-[hsl(var(--accent))]"
+              />
+              <span>
+                Ligar {item.kind === 'INCOME' ? 'la venta' : 'el traspaso'} del {formatDate(item.date)} ·{' '}
+                {item.description} · <span className="figures">{formatMoney(item.amount)}</span>
+              </span>
+            </label>
+          ))}
+          {existing?.kind === 'PROCESSOR_TRANSFER' ? (
+            <p className="text-xs text-muted">No se crea otro depósito: sólo se registra la comisión.</p>
+          ) : null}
+          {duplicate ? (
+            <div className="space-y-2">
+              <p className="text-xs text-neg">
+                Esa venta se cancela con su reverso (ya estaba al bruto en {preview.processor_name}) y en su lugar se
+                registra el traspaso. El banco queda igual.
+              </p>
+              <TextInput
+                label="Motivo"
+                required
+                minLength={10}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={confirmDuplicate}
+                  onChange={(e) => setConfirmDuplicate(e.target.checked)}
+                  className="h-4 w-4 accent-[hsl(var(--accent))]"
+                />
+                Confirmo que esta venta es el depósito y se cancela
+              </label>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {preview ? (
         <div className="mt-4 rounded border border-border px-3 py-2 text-sm">
           <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">Vista previa</div>
@@ -1254,13 +1328,20 @@ function SettlementModal({
           Cancelar
         </Button>
         <Button
-          disabled={!preview || !validFee || !enough || busy}
+          disabled={!preview || !validFee || !enough || !confirmed || busy}
           onClick={() =>
             onConfirm({
               processor_account_id: processorId,
               fee_amount: feeNumber.toFixed(2),
               reference: line.reference ?? undefined,
               fee_tax_rate: feeTaxValue,
+              ...(existing
+                ? {
+                    existing_transaction_id: existing.transaction_id,
+                    reason: duplicate ? reason.trim() : undefined,
+                    confirm_duplicate_income: duplicate ? confirmDuplicate : undefined,
+                  }
+                : {}),
             })
           }
         >

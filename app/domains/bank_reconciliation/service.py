@@ -30,12 +30,11 @@ from decimal import Decimal
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.domains.expenses.service import cancel_expense
-from app.domains.financial_accounts.settlements import create_settlement, get_processor
+from app.domains.financial_accounts import linked_settlements
+from app.domains.financial_accounts.settlements import create_settlement, get_processor, undo_settlement
 from app.domains.periods.service import assert_month_open
 from app.domains.transactions.service import TRANSFER_SOURCE, create_transfer, reverse_transfer
 from app.models.bank_reconciliation import BankMatch, BankStatement, BankStatementLine
-from app.models.expense import Expense
 from app.models.financial_account import ASSET_ACCOUNT_TYPES, FinancialAccount
 from app.models.settlement import ProcessorSettlement
 from app.models.transaction import INFLOW_TYPES, FinancialTransaction
@@ -619,26 +618,17 @@ def _undo_created(
     )
     if settlement is None or settlement.status == "CANCELLED":
         return
-    # Mismo efecto que `cancel_settlement`, pero con la fecha elegida: aquél
-    # siempre fecha el reverso hoy.
-    if not _transfer_reversed(db, org_id, settlement.transfer_group_id):
-        reverse_transfer(db, org_id, settlement.transfer_group_id, description=label, date=when, user_id=user_id)
-    if settlement.expense_id:
-        expense = db.get(Expense, settlement.expense_id)
-        if expense is not None and expense.organization_id == org_id and expense.status != "CANCELLED":
-            cancel_expense(
-                db,
-                expense,
-                user_id,
-                "Liquidación deshecha desde la conciliación",
-                commit=False,
-                reversal_date=when,
-                on_original_date=on_original_date,
-            )
-    settlement.status = "CANCELLED"
-    settlement.cancelled_at = datetime.now(timezone.utc)
-    settlement.cancelled_by = user_id
-    db.flush()
+    # Mismo efecto que `cancel_settlement`, pero con la fecha elegida. Una
+    # liquidación ligada (NP4) sólo revierte lo que ella creó.
+    undo_settlement(
+        db,
+        org_id,
+        settlement,
+        user_id,
+        when=when,
+        on_original_date=on_original_date,
+        reason="Liquidación deshecha desde la conciliación",
+    )
 
 
 def _pending_line(db: Session, statement: BankStatement, line_id: str) -> BankStatementLine:
@@ -759,6 +749,12 @@ def settlement_preview(db: Session, statement: BankStatement, line_id: str, proc
         "gross_amount": gross,
         "available": available,
         "enough": gross <= available,
+        # NP4: movimientos del banco de este mismo monto que ya podrían ser el
+        # depósito (traspaso existente o venta duplicada): ligarlos en vez de
+        # crear otro.
+        "existing_candidates": linked_settlements.candidates_near(
+            db, statement.organization_id, processor, bank, amount=net, around=line.date, exact=True
+        ),
     }
 
 
@@ -772,15 +768,58 @@ def settlement_from_line(
     notes: str | None,
     user_id: str,
     fee_tax_rate: Decimal | None = None,
+    existing_transaction_id: str | None = None,
+    reason: str | None = None,
+    confirm_duplicate_income: bool = False,
 ) -> BankStatementLine:
     """El depósito es la liquidación neta de un procesador: registra la
     liquidación (bruto = neto + comisión confirmada por la persona) y liga al
-    renglón el traspaso que llegó al banco. No hace commit."""
+    renglón el traspaso que llegó al banco. No hace commit.
+
+    Con `existing_transaction_id` (NP4) el depósito ya estaba en el banco: la
+    liquidación se liga a ese movimiento en vez de crear otro."""
     line = _pending_line(db, statement, line_id)
     bank, processor = _settlement_target(db, statement, line, processor_id)
     assert_month_open(db, statement.organization_id, line.date, "registrar la liquidación")
     net = _q(line.amount)
     fee = _q(fee_amount)
+    if existing_transaction_id:
+        existing = (
+            db.query(FinancialTransaction)
+            .filter(
+                FinancialTransaction.id == existing_transaction_id,
+                FinancialTransaction.organization_id == statement.organization_id,
+                FinancialTransaction.financial_account_id == bank.id,
+            )
+            .first()
+        )
+        if existing is None:
+            raise LookupError("Ese movimiento no es de esta cuenta de banco.")
+        if _q(existing.amount) != net:
+            raise ValueError("El movimiento elegido no es del mismo monto que el renglón.")
+        settlement = linked_settlements.create_linked_settlement(
+            db,
+            statement.organization_id,
+            processor,
+            transaction_id=existing.id,
+            fee_amount=fee,
+            user_id=user_id,
+            fee_tax_rate=fee_tax_rate,
+            bank_account_id=bank.id,
+            reference=reference if reference is not None else line.reference,
+            notes=notes,
+            reason=reason,
+            confirm_duplicate_income=confirm_duplicate_income,
+        )
+        if settlement.link_kind == linked_settlements.LINK_TRANSFER:
+            incoming = existing
+        else:
+            incoming = _created_movement(db, statement.organization_id, settlement.transfer_group_id, bank.id)
+        match_line(db, statement, line.id, [incoming.id], user_id)
+        line.resolution = "SETTLEMENT"
+        line.source_type = "settlement"
+        line.source_id = settlement.id
+        return line
     settlement = create_settlement(
         db,
         statement.organization_id,
