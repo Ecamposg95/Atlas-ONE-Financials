@@ -277,7 +277,7 @@ export function AccountsPage() {
                     return (
                     <Card
                       key={account.id}
-                      className={`cursor-pointer transition-colors hover:border-accent/40 ${overdrawn ? '!border-neg/50' : ''}`}
+                      className={`cursor-pointer transition-colors hover:border-accent/40 ${overdrawn ? 'border-neg/50!' : ''}`}
                       onClick={() => navigate(`/movimientos?cuenta=${account.id}`)}
                     >
                       <div className="flex items-start justify-between gap-3">
@@ -377,7 +377,7 @@ export function AccountsPage() {
                             {canWrite || canAccounting ? (
                               <Button
                                 variant="ghost"
-                                className="!px-2.5 !py-1 text-xs"
+                                className="px-2.5! py-1! text-xs"
                                 onClick={(event) => {
                                   event.stopPropagation()
                                   setConfiguring(account)
@@ -388,7 +388,7 @@ export function AccountsPage() {
                             ) : null}
                             <Button
                               variant="secondary"
-                              className="!px-2.5 !py-1 text-xs"
+                              className="px-2.5! py-1! text-xs"
                               onClick={(event) => {
                                 event.stopPropagation()
                                 setSettling(account)
@@ -401,7 +401,7 @@ export function AccountsPage() {
                         {canWrite && group.liability && Number(account.current_balance) > 0 ? (
                           <Button
                             variant="secondary"
-                            className="!px-2.5 !py-1 text-xs"
+                            className="px-2.5! py-1! text-xs"
                             onClick={(event) => {
                               event.stopPropagation()
                               setPayingCard({ id: account.id, name: account.name })
@@ -452,7 +452,7 @@ export function AccountsPage() {
                       {canWrite ? (
                         <Button
                           variant="secondary"
-                          className="!px-2.5 !py-1 text-xs"
+                          className="px-2.5! py-1! text-xs"
                           disabled={archiveMutation.isPending}
                           onClick={(event) => {
                             event.stopPropagation()

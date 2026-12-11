@@ -64,7 +64,7 @@ export function CandidateTable({
               {onSelect ? (
                 <td className="px-3 py-2 text-right">
                   {item.linkable ? (
-                    <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => onSelect(item)}>
+                    <Button variant="ghost" className="px-2! py-1! text-xs" onClick={() => onSelect(item)}>
                       {selected === item.transaction_id ? 'Elegido' : 'Elegir'}
                     </Button>
                   ) : null}

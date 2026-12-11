@@ -221,7 +221,7 @@ function AgentKeysSection() {
               {key.active ? (
                 <Button
                   variant="ghost"
-                  className="!px-2 !py-1 text-xs"
+                  className="px-2! py-1! text-xs"
                   onClick={async () => {
                     const ok = await confirmDialog({
                       title: 'Revocar llave',

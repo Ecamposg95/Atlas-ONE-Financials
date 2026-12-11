@@ -430,12 +430,12 @@ export function MissionPanel() {
                 {briefs.collections?.recommendations[0]}
               </p>
               <div className="mt-2.5 flex gap-2">
-                <Button onClick={approve} className="!px-4 !py-1.5 text-sm">
+                <Button onClick={approve} className="px-4! py-1.5! text-sm">
                   Aprobar (ejemplo)
                 </Button>
                 <Button
                   variant="ghost"
-                  className="!px-4 !py-1.5 text-sm"
+                  className="px-4! py-1.5! text-sm"
                   onClick={() => {
                     setPhase('complete')
                     setStatuses((current) => ({ ...current, cfo: 'LISTO' }))

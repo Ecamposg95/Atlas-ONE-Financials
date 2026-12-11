@@ -133,7 +133,7 @@ export function BranchesPanel({ branches, hasUnits }: { branches: DashboardBranc
                     {/* La barra de ranking vive bajo el nombre: no roba una columna. */}
                     <span className="mt-1 block h-1 w-full pl-[15px]">
                       <span
-                        className="block h-1 rounded-sm bg-gradient-to-r from-accent-strong to-accent transition-[width] duration-500 ease-out"
+                        className="block h-1 rounded-xs bg-linear-to-r from-accent-strong to-accent transition-[width] duration-500 ease-out"
                         style={{ width: grown ? `${Math.max(Number(row.share) * 100, Number(row.sales) > 0 ? 3 : 0)}%` : 0 }}
                       />
                     </span>

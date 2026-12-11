@@ -62,7 +62,7 @@ export function AccountFieldCell({
       <input
         aria-label={`${placeholder} de ${account.code} ${account.name}`}
         list={list}
-        className={`${field === 'name' ? 'w-full min-w-[14rem]' : 'figures w-40'} rounded border border-border bg-surface px-2 py-1 text-sm placeholder:text-muted/50 hover:border-muted/40 disabled:opacity-60`}
+        className={`${field === 'name' ? 'w-full min-w-56' : 'figures w-40'} rounded border border-border bg-surface px-2 py-1 text-sm placeholder:text-muted/50 hover:border-muted/40 disabled:opacity-60`}
         placeholder={placeholder}
         value={value}
         maxLength={field === 'name' ? 255 : 40}
@@ -83,7 +83,7 @@ export function AccountFieldCell({
       {error ? (
         <p className="mt-1 text-xs text-neg">{error}</p>
       ) : caption ? (
-        <p className="mt-0.5 max-w-[10rem] truncate text-[11px] text-muted" title={caption}>
+        <p className="mt-0.5 max-w-40 truncate text-[11px] text-muted" title={caption}>
           {caption}
         </p>
       ) : null}

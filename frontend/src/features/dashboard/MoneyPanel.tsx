@@ -85,7 +85,7 @@ export function MoneyPanel({ money }: { money: DashboardMoney }) {
       <ul className="mt-2 divide-y divide-border">
         {money.rows.map((row) => (
           <li key={row.key} className="grid grid-cols-[10px_minmax(0,1fr)_auto] items-center gap-2 py-1.5 text-[13px] sm:grid-cols-[10px_minmax(0,1fr)_auto_auto]">
-            <span className={`h-2 w-2 rounded-sm ${SWATCH[row.key]}`} />
+            <span className={`h-2 w-2 rounded-xs ${SWATCH[row.key]}`} />
             <span className="min-w-0">
               <span className="block truncate text-ink">{row.label}</span>
               {row.status ? (

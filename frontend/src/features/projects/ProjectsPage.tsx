@@ -262,14 +262,14 @@ export function ProjectsPage() {
                       <div className="flex justify-end gap-1.5">
                         <Button
                           variant="ghost"
-                          className="!px-2 !py-1 text-xs"
+                          className="px-2! py-1! text-xs"
                           onClick={() => openEdit(project)}
                         >
                           Editar
                         </Button>
                         <Button
                           variant="ghost"
-                          className="!px-2 !py-1 text-xs"
+                          className="px-2! py-1! text-xs"
                           onClick={() => setDeleting(project)}
                         >
                           Eliminar

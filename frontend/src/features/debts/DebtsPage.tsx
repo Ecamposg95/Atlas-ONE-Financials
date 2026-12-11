@@ -346,11 +346,11 @@ export function DebtsPage({ config }: { config: Config }) {
     return (
       <>
         {canWrite && open ? (
-          <Button variant="secondary" className="!px-2.5 !py-1 text-xs" onClick={() => openPayModal(debt)}>
+          <Button variant="secondary" className="px-2.5! py-1! text-xs" onClick={() => openPayModal(debt)}>
             {config.payAction}
           </Button>
         ) : (
-          <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => setDetailFor(debt)}>
+          <Button variant="ghost" className="px-2! py-1! text-xs" onClick={() => setDetailFor(debt)}>
             Detalle
           </Button>
         )}
@@ -590,7 +590,7 @@ export function DebtsPage({ config }: { config: Config }) {
           {canWrite && selectedOpen.length > 0 ? (
             <Button
               variant="secondary"
-              className="!px-2.5 !py-1 text-xs"
+              className="px-2.5! py-1! text-xs"
               onClick={() => {
                 setBatchAccountId(accounts?.length === 1 ? accounts[0].id : '')
                 setBatchPayOpen(true)
@@ -599,7 +599,7 @@ export function DebtsPage({ config }: { config: Config }) {
               {config.payAction} ({selectedOpen.length})
             </Button>
           ) : null}
-          <Button variant="secondary" className="!px-2.5 !py-1 text-xs" onClick={exportSelection}>
+          <Button variant="secondary" className="px-2.5! py-1! text-xs" onClick={exportSelection}>
             Exportar CSV
           </Button>
         </BatchBar>

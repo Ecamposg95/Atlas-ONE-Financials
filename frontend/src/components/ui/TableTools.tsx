@@ -156,7 +156,7 @@ export function BatchBar({
       ) : null}
       <div className="mx-1 h-4 w-px bg-border" aria-hidden />
       {children}
-      <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={onClear}>
+      <Button variant="ghost" className="px-2! py-1! text-xs" onClick={onClear}>
         Quitar selección
       </Button>
     </div>

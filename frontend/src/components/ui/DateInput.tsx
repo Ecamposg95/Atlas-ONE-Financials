@@ -153,7 +153,7 @@ export function DateInput({
             openPicker()
           }
         }}
-        className={`figures pr-8 ${fullWidth ? 'w-full' : 'w-[8.75rem]'} ${className}`}
+        className={`figures pr-8 ${fullWidth ? 'w-full' : 'w-35'} ${className}`}
         {...aria}
       />
       <button
@@ -181,7 +181,7 @@ export function DateInput({
           setDraft(isoToDisplay(event.target.value))
           emit(event.target.value)
         }}
-        className="pointer-events-none absolute bottom-0 right-0 h-px !min-h-0 w-px opacity-0"
+        className="pointer-events-none absolute bottom-0 right-0 h-px min-h-0! w-px opacity-0"
       />
     </span>
   )

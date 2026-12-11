@@ -201,16 +201,16 @@ export function CategoriesCard() {
               ) : (
                 <div className="flex items-center gap-1.5">
                   {!child && category.active ? (
-                    <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => startCreate(category)}>
+                    <Button variant="ghost" className="px-2! py-1! text-xs" onClick={() => startCreate(category)}>
                       + Subcategoría
                     </Button>
                   ) : null}
-                  <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => startEdit(category)}>
+                  <Button variant="ghost" className="px-2! py-1! text-xs" onClick={() => startEdit(category)}>
                     Editar
                   </Button>
                   <Button
                     variant="ghost"
-                    className="!px-2 !py-1 text-xs"
+                    className="px-2! py-1! text-xs"
                     disabled={toggleActive.isPending}
                     onClick={() => toggleActive.mutate(category)}
                   >

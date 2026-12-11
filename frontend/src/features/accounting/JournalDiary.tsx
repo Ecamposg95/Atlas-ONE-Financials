@@ -303,7 +303,7 @@ export function JournalDiary({
         tabIndex={0}
         onKeyDown={onKeyDown}
         aria-label="Pólizas del periodo (↑↓ para navegar)"
-        className="overflow-hidden rounded-xl border border-border bg-surface shadow-card outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        className="overflow-hidden rounded-xl border border-border bg-surface shadow-card outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
       >
         <div className="max-h-[70vh] overflow-y-auto">
           <table className="w-full text-sm">

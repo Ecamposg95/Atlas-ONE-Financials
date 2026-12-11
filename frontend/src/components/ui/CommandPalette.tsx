@@ -213,7 +213,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
             }
           }}
           placeholder="Busca una operación, un contacto, a dónde ir o qué crear…"
-          className="w-full border-b border-border bg-transparent px-4 py-3.5 text-sm outline-none placeholder:text-muted"
+          className="w-full border-b border-border bg-transparent px-4 py-3.5 text-sm outline-hidden placeholder:text-muted"
         />
         <div ref={listRef} className="max-h-80 overflow-y-auto py-1.5">
           {results.length === 0 ? (

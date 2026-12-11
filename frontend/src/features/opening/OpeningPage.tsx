@@ -166,12 +166,12 @@ export function OpeningPage() {
                     </td>
                     <td className="px-4 py-3 text-muted">{account.opening_note ?? '—'}</td>
                     <td className="whitespace-nowrap px-4 py-3 text-right">
-                      <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => toggleHistory(account.id)}>
+                      <Button variant="ghost" className="px-2! py-1! text-xs" onClick={() => toggleHistory(account.id)}>
                         Historial
                       </Button>
                       <Button
                         variant="secondary"
-                        className="ml-1 !px-2.5 !py-1 text-xs"
+                        className="ml-1 px-2.5! py-1! text-xs"
                         disabled={!account.active}
                         onClick={() => setAdjusting(account)}
                       >
@@ -179,7 +179,7 @@ export function OpeningPage() {
                       </Button>
                       <Button
                         variant="secondary"
-                        className="ml-1 !px-2.5 !py-1 text-xs"
+                        className="ml-1 px-2.5! py-1! text-xs"
                         disabled={!account.active}
                         onClick={() => setSquaring(account)}
                       >
@@ -250,7 +250,7 @@ export function OpeningPage() {
         title="Otras cuentas"
         hint="Depósitos en garantía, anticipos, deudores, intereses y lo demás que no lleva un módulo."
         action={
-          <Button variant="secondary" className="!px-2.5 !py-1 text-xs" onClick={() => setOther('new')}>
+          <Button variant="secondary" className="px-2.5! py-1! text-xs" onClick={() => setOther('new')}>
             Agregar cuenta
           </Button>
         }
@@ -279,12 +279,12 @@ export function OpeningPage() {
                   <td className="whitespace-nowrap px-4 py-3 text-right">
                     <Button
                       variant="ghost"
-                      className="!px-2 !py-1 text-xs"
+                      className="px-2! py-1! text-xs"
                       onClick={() => toggleHistory(`other:${line.account_id}`)}
                     >
                       Historial
                     </Button>
-                    <Button variant="secondary" className="ml-1 !px-2.5 !py-1 text-xs" onClick={() => setOther(line)}>
+                    <Button variant="secondary" className="ml-1 px-2.5! py-1! text-xs" onClick={() => setOther(line)}>
                       Ajustar
                     </Button>
                   </td>

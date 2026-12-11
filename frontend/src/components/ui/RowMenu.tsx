@@ -78,7 +78,7 @@ export function RowMenu({ items, label }: { items: RowMenuItem[]; label: string 
           ref={menuRef}
           role="menu"
           style={{ top: position.top, right: position.right, transform: position.up ? 'translateY(-100%)' : undefined }}
-          className="fixed z-[55] min-w-[11rem] overflow-hidden rounded-panel border border-border bg-surface py-1 text-left text-sm shadow-float"
+          className="fixed z-55 min-w-44 overflow-hidden rounded-panel border border-border bg-surface py-1 text-left text-sm shadow-float"
         >
           {items.map((item) => (
             <button

@@ -5,7 +5,7 @@ Lee `AGENTS.md` primero: ahí viven los invariantes financieros que NUNCA se rom
 ## Contexto rápido
 
 - **Qué es:** Atlas ONE Financials, suite financiera del ecosistema Atlas ONE (ADR-006). ARCA es el nombre anterior y queda como alias histórico (llaves de `localStorage`, servidor MCP: no renombrar sin alias, ver `docs/financials/04_REBRANDING_PLAN.md`). En copy visible al usuario escribe "Atlas ONE Financials" o, si el espacio es corto, "Atlas Financials"; nunca "ARCA" ni "ONE Finance". Los módulos llevan nombres descriptivos, sin marca propia. Estrategia y decisiones: `docs/financials/` y `docs/decisions/`. Plataforma de administración financiera y contable para pymes mexicanas. UX en lenguaje de empresario (español); motor contable formal por debajo. Spec: `docs/TASK_PACK.md`; estado: `docs/MVP_STATUS.md`.
-- **Stack:** Python 3.15 · FastAPI 0.165 + SQLAlchemy 2.1 (driver `postgresql+psycopg2`, lo fija `app/config.py`) + Pydantic v2 + Alembic + PostgreSQL · React 19 + TS 7 + Vite 8 + Tailwind + TanStack Query v5 + Zustand · Docker en VPS de IONOS detrás de Caddy.
+- **Stack:** Python 3.15 · FastAPI 0.165 + SQLAlchemy 2.1 (driver `postgresql+psycopg2`, lo fija `app/config.py`) + Pydantic v2 + Alembic + PostgreSQL · React 19 + TS 7 + Vite 8 + Tailwind 4 + TanStack Query v5 + Zustand · Docker en VPS de IONOS detrás de Caddy.
 - **Layout:** dominios en `app/domains/<x>/` (router/service/schemas); modelos en `app/models/` (registrar módulos nuevos en su `__init__.py` o create_all/autogenerate los omiten); motor contable en `app/services/accounting/`.
 
 ## Comandos
@@ -25,7 +25,7 @@ cd frontend && npm run typecheck && npm run build
 - Migraciones `AAAAMMDD_NN_slug.py` con `revision="AAAAMMDD_NN"`; un solo head; nunca `create_all()` en producción.
 - Montos: `Decimal`/`Numeric(14,2)`; schemas con `Field(gt=0, allow_inf_nan=False)`; el front manda strings.
 - Commits: Conventional Commits en español.
-- UI: marca Atlas Tech (skill `atlas-tech-brand`: ember + índigo, claro Niebla y oscuro Horizon, Inter; nunca peso 700) con La Fe en su verde como marca por empresa (`[data-brand]`). Tokens semánticos Tailwind (`bg-surface`, `text-muted`…), cero colores crudos; cifras con clase `.figures` (Inter con `tabular-nums`; la protagonista con `.figure-hero`); paneles con `.panel` (radio 10px, borde, sin sombra); copy en español, empty states con CTA.
+- UI: marca Atlas Tech (skill `atlas-tech-brand`: ember + índigo, claro Niebla y oscuro Horizon, Inter; nunca peso 700) con La Fe en su verde como marca por empresa (`[data-brand]`). Tokens semánticos Tailwind (`bg-surface`, `text-muted`…), cero colores crudos; Tailwind 4 se configura en `frontend/src/index.css` (`@theme inline` para los tokens, `@custom-variant dark`; ya no hay `tailwind.config.js`); cifras con clase `.figures` (Inter con `tabular-nums`; la protagonista con `.figure-hero`); paneles con `.panel` (radio 10px, borde, sin sombra); copy en español, empty states con CTA.
 
 ## Deployment
 

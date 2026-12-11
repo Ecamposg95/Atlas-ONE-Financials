@@ -171,7 +171,7 @@ export function CashPage() {
               />
             </div>
             {pastDay ? (
-              <Button variant="ghost" className="!px-2.5 !py-1 text-xs" onClick={() => setPendingDate('')}>
+              <Button variant="ghost" className="px-2.5! py-1! text-xs" onClick={() => setPendingDate('')}>
                 Volver a hoy
               </Button>
             ) : null}
@@ -210,7 +210,7 @@ export function CashPage() {
                       </span>
                       <span className="figures whitespace-nowrap text-right text-ink">{formatMoney(row.current_balance)}</span>
                       <Button
-                        className="!px-2.5 !py-1 text-xs"
+                        className="px-2.5! py-1! text-xs"
                         disabled={!canWrite}
                         title={canWrite ? undefined : NO_PERMISSION.write}
                         onClick={() => startHandOver(row)}
@@ -224,7 +224,7 @@ export function CashPage() {
           ) : null}
 
           <h2 className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">Hoy</h2>
-          <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">
+          <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 *:min-w-0">
             {(todayRows ?? []).map((row) => {
               const branch = pendingByAccount.get(row.account_id)
               const isCentral = row.account_id === pending?.central_account_id
@@ -252,13 +252,13 @@ export function CashPage() {
                   {row.cut ? <CutStatus cut={row.cut} /> : <span className="text-xs text-muted">Sin corte hoy</span>}
                   <div className="flex flex-wrap justify-end gap-1.5">
                     {row.cut ? (
-                      <Button variant="ghost" className="!px-2.5 !py-1 text-xs" onClick={() => setSelected(row.cut)}>
+                      <Button variant="ghost" className="px-2.5! py-1! text-xs" onClick={() => setSelected(row.cut)}>
                         Ver corte
                       </Button>
                     ) : (
                       <Button
                         variant="ghost"
-                        className="!px-2.5 !py-1 text-xs"
+                        className="px-2.5! py-1! text-xs"
                         disabled={!canWrite || openMutation.isPending}
                         title={canWrite ? 'Abre el corte para contar y entregar por separado' : NO_PERMISSION.write}
                         onClick={() => openMutation.mutate(row.account_id)}
@@ -268,7 +268,7 @@ export function CashPage() {
                     )}
                     {canHandOver ? (
                       <Button
-                        className="!px-2.5 !py-1 text-xs"
+                        className="px-2.5! py-1! text-xs"
                         disabled={!canWrite}
                         title={canWrite ? undefined : NO_PERMISSION.write}
                         onClick={() => startHandOver(row)}
@@ -817,7 +817,7 @@ function CutModal({
           <div className="flex justify-end border-t border-border pt-3">
             <Button
               variant="danger"
-              className="!px-2.5 !py-1 text-xs"
+              className="px-2.5! py-1! text-xs"
               disabled={cancelMutation.isPending}
               onClick={async () => {
                 const ok = await confirmDialog({

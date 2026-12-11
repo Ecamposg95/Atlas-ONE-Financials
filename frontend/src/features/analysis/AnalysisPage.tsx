@@ -200,7 +200,7 @@ function Tick({
   const toneClass =
     tone === 'pos' ? 'text-pos' : tone === 'neg' ? 'text-neg' : tone === 'warn' ? 'text-warn' : ''
   return (
-    <div className="flex min-w-[7rem] flex-col gap-0.5 border-l border-border px-3 first:border-l-0 first:pl-1">
+    <div className="flex min-w-28 flex-col gap-0.5 border-l border-border px-3 first:border-l-0 first:pl-1">
       <span className="figures text-[9px] uppercase tracking-[0.18em] text-muted">{label}</span>
       <span className={`figures text-[13px] font-semibold ${toneClass}`}>{value}</span>
       {hint ? <span className="figures text-[10px] text-muted">{hint}</span> : null}
@@ -504,7 +504,7 @@ export function AnalysisPage() {
         />
       </div>
 
-      <div className="mt-3 grid gap-3 xl:grid-cols-3 [&>*]:min-w-0">
+      <div className="mt-3 grid gap-3 xl:grid-cols-3 *:min-w-0">
         {/* ── La gráfica principal ── */}
         <div className="rounded-lg border border-border bg-surface p-3 xl:col-span-2">
           <PanelTitle
@@ -951,7 +951,7 @@ export function AnalysisPage() {
       </div>
 
       {/* ── Fila de contexto ── */}
-      <div className="mt-3 grid gap-3 lg:grid-cols-3 [&>*]:min-w-0">
+      <div className="mt-3 grid gap-3 lg:grid-cols-3 *:min-w-0">
         <div className="rounded-lg border border-border bg-surface p-3">
           <PanelTitle
             right={

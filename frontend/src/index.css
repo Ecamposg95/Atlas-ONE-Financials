@@ -1,6 +1,90 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+
+/* Tailwind 4 descubre las clases solo y se salta lo que git ignora, incluidas
+   las reglas locales de exclusión aunque el archivo esté versionado: un
+   `reports/` suelto ahí dejaba la página de Reportes sin estilos. Se registra a
+   mano para que el build no dependa de la configuración de cada máquina. */
+@source './features/reports';
+
+/* Tailwind 4: la configuración vive aquí (antes tailwind.config.js).
+   Oscuro por clase en <html class="dark">, igual que `darkMode: 'class'` de v3. */
+@custom-variant dark (&:is(.dark *));
+
+/* Tokens semánticos: cero colores crudos en componentes (convención Atlas).
+   `inline` es obligatorio: sin él, `bg-accent` leería var(--color-accent), que
+   abajo es el ember vivo de las gráficas (#f2622a) y no el acento de interfaz.
+   Así cada utilidad lleva hsl(var(--token)) directo y la marca por empresa
+   ([data-brand]), el oscuro y .terminal siguen cambiando sólo las tripletas. */
+@theme inline {
+  --color-bg: hsl(var(--bg));
+  --color-surface: hsl(var(--surface));
+  --color-surface-2: hsl(var(--surface-2));
+  --color-ink: hsl(var(--ink));
+  --color-ink-soft: hsl(var(--ink-soft));
+  --color-muted: hsl(var(--muted));
+  --color-border: hsl(var(--border));
+  --color-accent: hsl(var(--accent));
+  --color-accent-strong: hsl(var(--accent-strong));
+  --color-on-accent: hsl(var(--on-accent));
+  --color-accent-soft: hsl(var(--accent-soft));
+  --color-rail: hsl(var(--rail));
+  --color-rail-ink: hsl(var(--rail-ink));
+  --color-rail-hi: hsl(var(--rail-hi));
+  --color-rail-muted: hsl(var(--rail-muted));
+  --color-pos: hsl(var(--pos));
+  --color-neg: hsl(var(--neg));
+  --color-warn: hsl(var(--warn));
+
+  /* Brillo ember al pasar sobre el botón principal. En v3 `shadow-accent` era a
+     la vez sombra y color, y el color ganaba: el brillo salía al 100 % y no al
+     20 % que decía la configuración. Se conserva el que se ve hoy. */
+  --shadow-accent: 0 0 20px hsl(var(--accent));
+}
+
+@theme {
+  --font-display: Inter, system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
+  --font-body: Inter, system-ui, -apple-system, 'Segoe UI', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-float: 0 10px 40px -10px rgba(0, 0, 0, 0.12);
+
+  /* `rounded` a secas son 8px (DEFAULT de v3) y `rounded-panel` 10px. */
+  --radius: 8px;
+  --radius-panel: 10px;
+}
+
+/* Compatibilidad con la base de v3, para que nada cambie al píxel:
+   - el borde sin color era gray-200 #e5e7eb (en v4 es currentcolor);
+   - el placeholder era gray-400 #9ca3af (en v4 es el texto al 50 %);
+   - los botones llevaban cursor de mano (en v4, el del sistema);
+   - las celdas de tabla conservaban el 1px de relleno del navegador.
+   Van en hex, no var(--color-gray-*): la paleta de v4 es oklch y se mueve
+   un par de unidades. Cualquier utilidad (border-border, placeholder:…) gana. */
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: #e5e7eb;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #9ca3af;
+  }
+
+  th,
+  td {
+    padding: 1px;
+  }
+
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+}
 
 /* Tokens Atlas Financials: marca Atlas Tech (skill atlas-tech-brand). Claro = Niebla
    (niebla + tinta índigo), oscuro = Horizon (negro cálido). Acento ember; el índigo
@@ -285,7 +369,7 @@ main::-webkit-scrollbar-thumb {
 }
 
 *:focus-visible {
-  @apply outline-none ring-2 ring-accent ring-offset-1 ring-offset-bg;
+  @apply outline-hidden ring-2 ring-accent ring-offset-1 ring-offset-bg;
 }
 
 @media (prefers-reduced-motion: reduce) {

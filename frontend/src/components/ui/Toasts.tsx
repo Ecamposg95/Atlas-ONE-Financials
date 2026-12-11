@@ -16,7 +16,7 @@ export function Toasts() {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-4 bottom-20 z-[60] flex flex-col items-end gap-2 sm:inset-x-auto sm:right-6 lg:bottom-6"
+      className="pointer-events-none fixed inset-x-4 bottom-20 z-60 flex flex-col items-end gap-2 sm:inset-x-auto sm:right-6 lg:bottom-6"
     >
       {toasts.map((toast) => {
         const tone = TONES[toast.tone]

@@ -882,7 +882,7 @@ function RawRow({ row, columns }: { row: ImportRow; columns: string[] }) {
     <tr>
       <td className="figures px-4 py-2.5 text-muted">{row.row_number}</td>
       {columns.map((column) => (
-        <td key={column} className="max-w-[12rem] truncate px-4 py-2.5">
+        <td key={column} className="max-w-48 truncate px-4 py-2.5">
           {text(raw[column])}
         </td>
       ))}
