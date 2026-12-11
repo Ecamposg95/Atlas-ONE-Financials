@@ -845,7 +845,7 @@ export function ReportsPage() {
             </h3>
             <div style={{ height: 260 }}>
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={netWorthQuery.data.series}>
+                <AreaChart accessibilityLayer={false} data={netWorthQuery.data.series}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
                   <XAxis
                     dataKey="month"
@@ -860,8 +860,8 @@ export function ReportsPage() {
                     width={64}
                   />
                   <Tooltip
-                    formatter={(value: number) => formatMoney(value)}
-                    labelFormatter={(value: string) => formatMonth(value)}
+                    formatter={(value) => formatMoney(Number(value))}
+                    labelFormatter={(label) => formatMonth(String(label))}
                     contentStyle={{
                       background: 'var(--color-surface)',
                       border: '1px solid var(--color-border)',

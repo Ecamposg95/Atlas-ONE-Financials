@@ -225,7 +225,7 @@ function Sparkline({ values, positive }: { values: number[]; positive: boolean }
   return (
     <div className="h-8 w-24">
       <ResponsiveContainer width="100%" height="100%">
-        <ComposedChart data={data} margin={{ top: 2, right: 0, bottom: 0, left: 0 }}>
+        <ComposedChart accessibilityLayer={false} data={data} margin={{ top: 2, right: 0, bottom: 0, left: 0 }}>
           <defs>
             <linearGradient id={`spark-${positive}`} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor={color} stopOpacity={0.35} />
@@ -585,8 +585,8 @@ export function AnalysisPage() {
               <div className="h-full animate-pulse rounded bg-surface-2" />
             ) : mode === 'velas' ? (
               <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={candles} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
+                <ComposedChart accessibilityLayer={false} data={candles} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+                  <CartesianGrid yAxisId="cash" strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
                   <XAxis
                     dataKey="date"
                     tick={{ fontSize: 10 }}
@@ -688,14 +688,14 @@ export function AnalysisPage() {
               </ResponsiveContainer>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={chartData} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+                <ComposedChart accessibilityLayer={false} data={chartData} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
                   <defs>
                     <linearGradient id="cashfill" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor={C.in} stopOpacity={0.3} />
                       <stop offset="100%" stopColor={C.in} stopOpacity={0.02} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
+                  <CartesianGrid yAxisId="cash" strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
                   <XAxis
                     dataKey="date"
                     tick={{ fontSize: 10 }}
@@ -979,7 +979,7 @@ export function AnalysisPage() {
           <div style={{ height: 185 }}>
             {categoryQuery.data ? (
               <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart
+                <ComposedChart accessibilityLayer={false}
                   data={categoryQuery.data.points.map((p) => ({
                     ...Object.fromEntries(
                       Object.entries(p).map(([k, v]) => [k, k === 'month' ? v : Number(v)]),
@@ -1002,7 +1002,7 @@ export function AnalysisPage() {
                   />
                   <Tooltip
                     contentStyle={tooltipBox}
-                    formatter={(value: number, name: string) => [formatMoney(value), name]}
+                    formatter={(value, name) => [formatMoney(Number(value)), String(name)]}
                     cursor={{ fill: 'var(--color-border)', fillOpacity: 0.3 }}
                   />
                   {categoryQuery.data.categories.map((name, index) => (
@@ -1101,7 +1101,7 @@ export function AnalysisPage() {
           <div style={{ height: 185 }}>
             {worth ? (
               <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart
+                <ComposedChart accessibilityLayer={false}
                   data={worth.series.map((p) => ({ ...p, net_worth: Number(p.net_worth) }))}
                   margin={{ top: 4, right: 4, bottom: 0, left: 0 }}
                 >
@@ -1127,7 +1127,7 @@ export function AnalysisPage() {
                   />
                   <Tooltip
                     contentStyle={tooltipBox}
-                    formatter={(value: number) => [formatMoney(value), 'Patrimonio']}
+                    formatter={(value) => [formatMoney(Number(value)), 'Patrimonio']}
                     cursor={{ stroke: 'var(--color-muted)', strokeDasharray: '2 3' }}
                   />
                   <Area
