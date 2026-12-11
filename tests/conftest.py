@@ -31,10 +31,13 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401  # registra todas las tablas en Base.metadata
+from app.config import _normalize_database_url
 from app.database import Base, get_db
 from app.main import app as fastapi_app
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
+if TEST_DATABASE_URL:
+    TEST_DATABASE_URL = _normalize_database_url(TEST_DATABASE_URL)
 
 if TEST_DATABASE_URL:
     test_engine = create_engine(TEST_DATABASE_URL, pool_pre_ping=True)

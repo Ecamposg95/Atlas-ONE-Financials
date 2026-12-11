@@ -5,7 +5,7 @@ Lee `AGENTS.md` primero: ahí viven los invariantes financieros que NUNCA se rom
 ## Contexto rápido
 
 - **Qué es:** Atlas ONE Financials, suite financiera del ecosistema Atlas ONE (ADR-006). ARCA es el nombre anterior y queda como alias histórico (llaves de `localStorage`, servidor MCP: no renombrar sin alias, ver `docs/financials/04_REBRANDING_PLAN.md`). En copy visible al usuario escribe "Atlas ONE Financials" o, si el espacio es corto, "Atlas Financials"; nunca "ARCA" ni "ONE Finance". Los módulos llevan nombres descriptivos, sin marca propia. Estrategia y decisiones: `docs/financials/` y `docs/decisions/`. Plataforma de administración financiera y contable para pymes mexicanas. UX en lenguaje de empresario (español); motor contable formal por debajo. Spec: `docs/TASK_PACK.md`; estado: `docs/MVP_STATUS.md`.
-- **Stack:** FastAPI 0.127 + SQLAlchemy 2 + Pydantic v2 + Alembic + PostgreSQL · React 18 + TS + Vite + Tailwind + TanStack Query v5 + Zustand · Docker en VPS de IONOS detrás de Caddy.
+- **Stack:** FastAPI 0.165 + SQLAlchemy 2.1 (driver `postgresql+psycopg2`, lo fija `app/config.py`) + Pydantic v2 + Alembic + PostgreSQL · React 18 + TS + Vite + Tailwind + TanStack Query v5 + Zustand · Docker en VPS de IONOS detrás de Caddy.
 - **Layout:** dominios en `app/domains/<x>/` (router/service/schemas); modelos en `app/models/` (registrar módulos nuevos en su `__init__.py` o create_all/autogenerate los omiten); motor contable en `app/services/accounting/`.
 
 ## Comandos
