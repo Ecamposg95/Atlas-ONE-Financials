@@ -198,7 +198,7 @@ Ola 4 ─ 4a │ 4b* │ P* │ NP4* │ E2* │ I6*   (Lista 4 del 10-dic; * bl
 - Antes de cerrar NetPay al corte: confirmar que la apertura capturada de NetPay es $0 y que Jessica acepta la contrapartida 3901.
 - Marcar «Diferencias de efectivo por identificar» como cuenta de control.
 - La comisión de terminal ya va a 5910 desde el despliegue; si Jessica pide IVA desglosado, se ajusta hacia adelante.
-- Sigue pendiente instalar el cron de depreciación (ola 1, R1).
+- Cron de depreciación instalado en el host el 11-dic (ola 1, R1).
 
 ### Ola 4 · «Lista 4» de La Fe (10-dic) y lo bloqueado
 
