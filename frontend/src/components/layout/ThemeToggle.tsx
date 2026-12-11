@@ -1,6 +1,7 @@
+import type { ReactElement } from 'react'
 import { useThemeStore, type ThemeChoice } from '@/stores/themeStore'
 
-const OPTIONS: { key: ThemeChoice; label: string; icon: JSX.Element }[] = [
+const OPTIONS: { key: ThemeChoice; label: string; icon: ReactElement }[] = [
   {
     key: 'light',
     label: 'Claro',
