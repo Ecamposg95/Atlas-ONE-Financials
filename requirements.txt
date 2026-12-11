@@ -12,5 +12,5 @@ anthropic==2.15.0  # asistente (app/services/ai); versión fija, probada con htt
 openpyxl>=3.1.5
 python-multipart>=0.0.20
 lxml==6.2.1  # XSD y XSLT oficiales del SAT (CFDI 4.0); versión fija, ver app/services/cfdi/README.md
-reportlab==4.4.4  # PDF de la representación impresa del CFDI, con su QR; versión fija
+reportlab==5.1.3  # PDF de la representación impresa del CFDI, con su QR; versión fija
 cryptography>=44  # sello del CFDI (RSA-SHA256) y firma de la cancelación; ya llegaba vía python-jose
