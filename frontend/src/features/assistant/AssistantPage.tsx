@@ -335,12 +335,12 @@ export function AssistantPage() {
                   placeholder={
                     available ? 'Escribe tu pregunta… (Enter para enviar)' : 'El asistente no está disponible'
                   }
-                  className="max-h-40 min-h-[2.25rem] flex-1 resize-none bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted disabled:opacity-60"
+                  className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-2 py-1.5 text-sm outline-hidden placeholder:text-muted disabled:opacity-60"
                 />
                 <Button
                   onClick={() => send(draft)}
                   disabled={!available || busy || !draft.trim()}
-                  className="!px-3"
+                  className="px-3!"
                   aria-label="Enviar"
                 >
                   <Send className="h-4 w-4" />
@@ -392,7 +392,7 @@ function EmptyThread({ onPick, disabled }: { onPick: (text: string) => void; dis
 function UserBubble({ text }: { text: string }) {
   return (
     <div className="flex justify-end">
-      <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-accent-soft px-4 py-2.5 text-sm text-ink">
+      <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-xs bg-accent-soft px-4 py-2.5 text-sm text-ink">
         {text}
       </div>
     </div>
@@ -416,7 +416,7 @@ function MessageBubble({
     <div className="flex flex-col items-start gap-2">
       {message.text ? (
         <div
-          className={`max-w-[92%] rounded-2xl rounded-bl-sm border px-4 py-3 ${
+          className={`max-w-[92%] rounded-2xl rounded-bl-xs border px-4 py-3 ${
             isNotice ? 'border-warn/40 bg-warn/10' : 'border-border bg-surface'
           }`}
         >

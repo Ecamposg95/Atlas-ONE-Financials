@@ -636,7 +636,7 @@ export function OperationsPage({ config }: { config: Config }) {
         {config.kind === 'expense' ? (
           <Button
             variant="ghost"
-            className={`!px-2 !py-1 text-xs ${item.attachments_count > 0 ? '!text-ink' : ''}`}
+            className={`px-2! py-1! text-xs ${item.attachments_count > 0 ? 'text-ink!' : ''}`}
             aria-label={
               item.attachments_count > 0
                 ? `Adjuntos de ${item.description} (${item.attachments_count})`
@@ -652,7 +652,7 @@ export function OperationsPage({ config }: { config: Config }) {
         {canWrite && item.status === 'PENDING' ? (
           <Button
             variant="secondary"
-            className="!px-2.5 !py-1 text-xs"
+            className="px-2.5! py-1! text-xs"
             onClick={() => {
               const accountId = item.financial_account_id || (accounts?.length === 1 ? accounts[0].id : '')
               if (!accountId) {
@@ -668,14 +668,14 @@ export function OperationsPage({ config }: { config: Config }) {
           // L3-7: corregir lo pagado o cobrado no exige cancelar; la acción se ve en la fila.
           <Button
             variant="ghost"
-            className="!px-2 !py-1 text-xs"
+            className="px-2! py-1! text-xs"
             title="Corregir fecha, monto, cuenta, concepto o IVA sin cancelar"
             onClick={() => setDetailFor(item)}
           >
             Corregir
           </Button>
         ) : (
-          <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => setDetailFor(item)}>
+          <Button variant="ghost" className="px-2! py-1! text-xs" onClick={() => setDetailFor(item)}>
             Detalle
           </Button>
         )}
@@ -978,7 +978,7 @@ export function OperationsPage({ config }: { config: Config }) {
           {canWrite && selectedPending.length > 0 ? (
             <Button
               variant="secondary"
-              className="!px-2.5 !py-1 text-xs"
+              className="px-2.5! py-1! text-xs"
               onClick={() => {
                 setBatchAccountId(accounts?.length === 1 ? accounts[0].id : '')
                 setBatchPayOpen(true)
@@ -990,21 +990,21 @@ export function OperationsPage({ config }: { config: Config }) {
           {canWrite && (projects ?? []).length > 0 ? (
             <Button
               variant="secondary"
-              className="!px-2.5 !py-1 text-xs"
+              className="px-2.5! py-1! text-xs"
               onClick={() => setBatchProjectOpen(true)}
             >
               Asignar proyecto
             </Button>
           ) : null}
           {canWrite ? (
-            <Button variant="secondary" className="!px-2.5 !py-1 text-xs" onClick={() => setBulkOpen(true)}>
+            <Button variant="secondary" className="px-2.5! py-1! text-xs" onClick={() => setBulkOpen(true)}>
               Corregir en lote
             </Button>
           ) : null}
           {selection.allOnPage && total > selection.selected.size ? (
             <Button
               variant="ghost"
-              className="!px-2 !py-1 text-xs"
+              className="px-2! py-1! text-xs"
               disabled={selectingAll}
               onClick={() => void selectAllMatching()}
             >
@@ -1015,7 +1015,7 @@ export function OperationsPage({ config }: { config: Config }) {
                   : `Seleccionar los ${total} que coinciden`}
             </Button>
           ) : null}
-          <Button variant="secondary" className="!px-2.5 !py-1 text-xs" onClick={exportSelection}>
+          <Button variant="secondary" className="px-2.5! py-1! text-xs" onClick={exportSelection}>
             Exportar CSV
           </Button>
         </BatchBar>
@@ -1106,7 +1106,7 @@ export function OperationsPage({ config }: { config: Config }) {
                 />
               </td>
               <td className="whitespace-nowrap px-3 py-2.5 text-muted">{formatDate(item.date)}</td>
-              <td className="min-w-[8rem] px-3 py-2.5 font-medium">
+              <td className="min-w-32 px-3 py-2.5 font-medium">
                 {item.description}
                 {item.deductibility_warning ? (
                   <span
@@ -1127,13 +1127,13 @@ export function OperationsPage({ config }: { config: Config }) {
               </td>
               <td className="px-3 py-2.5 text-muted">{categoryName(item.category_id)}</td>
               {/* Con qué se movió el dinero: es la pregunta que da origen a Atlas Financials. */}
-              <td className="max-w-[10rem] px-3 py-2.5 text-muted">
+              <td className="max-w-40 px-3 py-2.5 text-muted">
                 <span className="block truncate" title={accountLabel(item.financial_account_id)}>
                   {accountLabel(item.financial_account_id)}
                 </span>
               </td>
               {hasUnits ? (
-                <td className="max-w-[9rem] px-3 py-2.5 text-muted">
+                <td className="max-w-36 px-3 py-2.5 text-muted">
                   <span className="block truncate" title={item.business_unit_name ?? undefined}>
                     {item.business_unit_name ?? '—'}
                   </span>

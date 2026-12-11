@@ -242,7 +242,7 @@ export function DebtDetailPanel({
                       {canWrite && !movement.reversed && debt.status !== 'CANCELLED' ? (
                         <Button
                           variant="ghost"
-                          className="!px-2 !py-1 text-xs"
+                          className="px-2! py-1! text-xs"
                           disabled={reverseSettlement.isPending}
                           onClick={() => askReverse(movement)}
                         >

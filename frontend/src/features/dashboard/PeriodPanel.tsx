@@ -179,8 +179,8 @@ export function PeriodResultsPanel({ summary }: { summary: DashboardSummary }) {
                   <li key={row.category} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 text-xs">
                     <span className="truncate text-ink">{row.category}</span>
                     <span className="figures text-right text-ink-soft">{formatMoney(row.amount)}</span>
-                    <span className="col-span-2 block h-1 rounded-sm bg-surface-2">
-                      <span className="block h-1 rounded-sm bg-accent" style={{ width: `${(Number(row.amount) / topCategory) * 100}%` }} />
+                    <span className="col-span-2 block h-1 rounded-xs bg-surface-2">
+                      <span className="block h-1 rounded-xs bg-accent" style={{ width: `${(Number(row.amount) / topCategory) * 100}%` }} />
                     </span>
                   </li>
                 ))}

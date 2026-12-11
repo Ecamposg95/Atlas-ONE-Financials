@@ -163,7 +163,7 @@ export function HistoryItem({
         <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">{kicker}</p>
       ) : null}
       <span
-        className={`absolute -left-[4.5px] top-1.5 h-2 w-2 rounded-full ring-2 ring-surface ${ACTION_DOT[event.action] ?? 'bg-muted'}`}
+        className={`absolute left-[-4.5px] top-1.5 h-2 w-2 rounded-full ring-2 ring-surface ${ACTION_DOT[event.action] ?? 'bg-muted'}`}
         aria-hidden
       />
       <p className="text-sm">

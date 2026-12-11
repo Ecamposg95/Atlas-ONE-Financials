@@ -138,10 +138,10 @@ function DropZone({
       />
       {compact ? null : <p className="text-sm text-muted">{EMPTY_COPY}</p>}
       <div className="flex flex-wrap justify-center gap-2">
-        <Button variant="secondary" className="!px-2.5 !py-1 text-xs" disabled={disabled} onClick={() => picker.current?.click()}>
+        <Button variant="secondary" className="px-2.5! py-1! text-xs" disabled={disabled} onClick={() => picker.current?.click()}>
           <Upload className="h-3.5 w-3.5" /> Elegir archivo
         </Button>
-        <Button variant="secondary" className="!px-2.5 !py-1 text-xs sm:hidden" disabled={disabled} onClick={() => camera.current?.click()}>
+        <Button variant="secondary" className="px-2.5! py-1! text-xs sm:hidden" disabled={disabled} onClick={() => camera.current?.click()}>
           <Camera className="h-3.5 w-3.5" /> Tomar foto
         </Button>
       </div>
@@ -322,7 +322,7 @@ export function AttachmentsPanel({ expenseId }: { expenseId: string }) {
                   {INLINE_TYPES.includes(item.content_type) ? (
                     <Button
                       variant="ghost"
-                      className="!px-2 !py-1"
+                      className="px-2! py-1!"
                       aria-label={`Ver ${item.filename}`}
                       title="Ver"
                       disabled={busyId === item.id}
@@ -333,7 +333,7 @@ export function AttachmentsPanel({ expenseId }: { expenseId: string }) {
                   ) : null}
                   <Button
                     variant="ghost"
-                    className="!px-2 !py-1"
+                    className="px-2! py-1!"
                     aria-label={`Descargar ${item.filename}`}
                     title="Descargar"
                     disabled={busyId === item.id}
@@ -344,7 +344,7 @@ export function AttachmentsPanel({ expenseId }: { expenseId: string }) {
                   {canWrite ? (
                     <Button
                       variant="ghost"
-                      className="!px-2 !py-1"
+                      className="px-2! py-1!"
                       aria-label={`Sustituir ${item.filename}`}
                       title="Sustituir por otro archivo"
                       disabled={replaceMutation.isPending}
@@ -359,7 +359,7 @@ export function AttachmentsPanel({ expenseId }: { expenseId: string }) {
                   {canWrite ? (
                     <Button
                       variant="ghost"
-                      className="!px-2 !py-1 hover:!text-neg"
+                      className="px-2! py-1! hover:text-neg!"
                       aria-label={`Quitar ${item.filename}`}
                       title="Quitar"
                       disabled={removeMutation.isPending}

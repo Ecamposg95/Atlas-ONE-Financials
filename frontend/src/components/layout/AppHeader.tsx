@@ -89,7 +89,7 @@ export function AppHeader({
       {/* Sin permiso de captura no hay menú "Nuevo": el API rechazaría todo. */}
       {quickActions.length > 0 ? (
       <div className="relative" ref={quickRef}>
-        <Button className="shrink-0 !px-3 !py-1.5" onClick={() => setQuickOpen((open) => !open)}>
+        <Button className="shrink-0 px-3! py-1.5!" onClick={() => setQuickOpen((open) => !open)}>
           <Plus className="h-4 w-4" />
           <span className="hidden sm:inline">Nuevo</span>
         </Button>

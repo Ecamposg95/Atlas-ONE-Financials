@@ -326,7 +326,7 @@ export function AssetsPage() {
               </p>
               <Button
                 variant="secondary"
-                className="mt-2 !px-3 !py-1 text-xs"
+                className="mt-2 px-3! py-1! text-xs"
                 disabled={!canWrite || depreciate.isPending}
                 title={canWrite ? undefined : NO_PERMISSION.write}
                 onClick={() => depreciate.mutate()}
@@ -388,7 +388,7 @@ export function AssetsPage() {
                     {canWrite ? (
                       <Button
                         variant="ghost"
-                        className="!px-2 !py-1 text-xs"
+                        className="px-2! py-1! text-xs"
                         onClick={() => setEditAsset(asset)}
                       >
                         Editar
@@ -471,14 +471,14 @@ export function AssetsPage() {
                     <div className="flex justify-end gap-1.5">
                       <Button
                         variant="ghost"
-                        className="!px-2 !py-1 text-xs"
+                        className="px-2! py-1! text-xs"
                         onClick={() => setScheduleFor(loan)}
                       >
                         Tabla
                       </Button>
                       <Button
                         variant="ghost"
-                        className="!px-2 !py-1 text-xs"
+                        className="px-2! py-1! text-xs"
                         onClick={() => setPaymentsFor(loan)}
                       >
                         Pagos
@@ -486,7 +486,7 @@ export function AssetsPage() {
                       {canWrite ? (
                         <Button
                           variant="ghost"
-                          className="!px-2 !py-1 text-xs"
+                          className="px-2! py-1! text-xs"
                           onClick={() => setEditLoan(loan)}
                         >
                           Editar
@@ -495,7 +495,7 @@ export function AssetsPage() {
                       {canWrite && loan.status === 'ACTIVE' ? (
                         <Button
                           variant="secondary"
-                          className="!px-2.5 !py-1 text-xs"
+                          className="px-2.5! py-1! text-xs"
                           onClick={() => void openPayment(loan)}
                         >
                           Registrar pago

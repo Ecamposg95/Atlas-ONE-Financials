@@ -248,7 +248,7 @@ export function RecurringPanel() {
                 {canWrite ? (
                   <Button
                     variant="ghost"
-                    className="!px-2 !py-1 text-xs"
+                    className="px-2! py-1! text-xs"
                     onClick={() => toggleRule.mutate(rule)}
                   >
                     {rule.status === 'ACTIVE' ? 'Pausar' : 'Reactivar'}

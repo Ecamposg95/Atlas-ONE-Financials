@@ -733,7 +733,7 @@ function StatementView({
                     <div className="flex flex-wrap justify-end gap-1.5">
                       {suggestion ? (
                         <Button
-                          className="!px-2.5 !py-1 text-xs"
+                          className="px-2.5! py-1! text-xs"
                           disabled={busy}
                           onClick={() =>
                             action.mutate({
@@ -745,13 +745,13 @@ function StatementView({
                           Confirmar
                         </Button>
                       ) : null}
-                      <Button variant="secondary" className="!px-2.5 !py-1 text-xs" onClick={() => setPicking(line)}>
+                      <Button variant="secondary" className="px-2.5! py-1! text-xs" onClick={() => setPicking(line)}>
                         Buscar
                       </Button>
                       {others.length > 0 ? (
                         <Button
                           variant="secondary"
-                          className="!px-2.5 !py-1 text-xs"
+                          className="px-2.5! py-1! text-xs"
                           disabled={busy}
                           onClick={() => setTransferring(line)}
                         >
@@ -761,21 +761,21 @@ function StatementView({
                       {canSettle && Number(line.amount) > 0 ? (
                         <Button
                           variant="secondary"
-                          className="!px-2.5 !py-1 text-xs"
+                          className="px-2.5! py-1! text-xs"
                           disabled={busy}
                           onClick={() => setSettling(line)}
                         >
                           Liquidación
                         </Button>
                       ) : null}
-                      <Button variant="ghost" className="!px-2.5 !py-1 text-xs" onClick={() => setIgnoring(line)}>
+                      <Button variant="ghost" className="px-2.5! py-1! text-xs" onClick={() => setIgnoring(line)}>
                         No corresponde
                       </Button>
                     </div>
                   ) : (
                     <Button
                       variant="ghost"
-                      className="!px-2.5 !py-1 text-xs"
+                      className="px-2.5! py-1! text-xs"
                       disabled={busy || (line.resolution === 'SETTLEMENT' && !canAdmin)}
                       title={
                         line.resolution === 'SETTLEMENT' && !canAdmin

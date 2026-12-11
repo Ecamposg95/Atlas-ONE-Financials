@@ -298,10 +298,10 @@ export function SettlementsModal({
                           value={editing.reason}
                           onChange={(event) => setEditing({ ...editing, reason: event.target.value })}
                         />
-                        <Button type="submit" className="!px-2 !py-1 text-xs" disabled={feeTaxMutation.isPending}>
+                        <Button type="submit" className="px-2! py-1! text-xs" disabled={feeTaxMutation.isPending}>
                           Guardar
                         </Button>
-                        <Button type="button" variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => setEditing(null)}>
+                        <Button type="button" variant="ghost" className="px-2! py-1! text-xs" onClick={() => setEditing(null)}>
                           Cerrar
                         </Button>
                       </form>
@@ -314,7 +314,7 @@ export function SettlementsModal({
                     {item.status === 'ACTIVE' && canAccounting && Number(item.fee_amount) > 0 && editing?.id !== item.id ? (
                       <Button
                         variant="ghost"
-                        className="!px-2 !py-1 text-xs"
+                        className="px-2! py-1! text-xs"
                         onClick={() => setEditing({ id: item.id, rate: feeTaxOption(item.fee_tax_rate), reason: '' })}
                       >
                         IVA
@@ -323,7 +323,7 @@ export function SettlementsModal({
                     {item.status === 'ACTIVE' && canSettle ? (
                       <Button
                         variant="ghost"
-                        className="!px-2 !py-1 text-xs"
+                        className="px-2! py-1! text-xs"
                         disabled={cancelMutation.isPending}
                         onClick={async () => {
                           const ok = await confirmDialog({

@@ -245,7 +245,7 @@ function FiscalYears({ onShowEntry }: { onShowEntry?: (id: string) => void }) {
                   {item.closing_entry_id && item.closing_folio && onShowEntry ? (
                     <Button
                       variant="ghost"
-                      className="mr-1 !px-2 !py-1 text-xs"
+                      className="mr-1 px-2! py-1! text-xs"
                       title={item.closing_folio}
                       onClick={() => onShowEntry(item.closing_entry_id!)}
                     >
@@ -253,7 +253,7 @@ function FiscalYears({ onShowEntry }: { onShowEntry?: (id: string) => void }) {
                     </Button>
                   ) : null}
                   {canReopen ? (
-                    <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => startReopen(item)}>
+                    <Button variant="ghost" className="px-2! py-1! text-xs" onClick={() => startReopen(item)}>
                       Reabrir
                     </Button>
                   ) : null}
@@ -261,7 +261,7 @@ function FiscalYears({ onShowEntry }: { onShowEntry?: (id: string) => void }) {
               ) : item.can_close ? (
                 <Button
                   variant="secondary"
-                  className="!px-2.5 !py-1 text-xs"
+                  className="px-2.5! py-1! text-xs"
                   disabled={close.isPending}
                   onClick={async () => {
                     const ok = await confirmDialog({
@@ -419,14 +419,14 @@ export function PeriodsPanel({ onShowEntry }: { onShowEntry?: (id: string) => vo
                 <>
                   <Button
                     variant="ghost"
-                    className="mr-1 !px-2 !py-1 text-xs"
+                    className="mr-1 px-2! py-1! text-xs"
                     onClick={() => setExporting(period)}
                   >
                     CONTPAQi
                   </Button>
                   <Button
                     variant="ghost"
-                    className="mr-1 !px-2 !py-1 text-xs"
+                    className="mr-1 px-2! py-1! text-xs"
                     onClick={() => setSatPeriod(period)}
                   >
                     SAT
@@ -437,7 +437,7 @@ export function PeriodsPanel({ onShowEntry }: { onShowEntry?: (id: string) => vo
                 canReopen ? (
                   <Button
                     variant="ghost"
-                    className="!px-2 !py-1 text-xs"
+                    className="px-2! py-1! text-xs"
                     onClick={() => setReopening(period)}
                   >
                     Reabrir
@@ -446,7 +446,7 @@ export function PeriodsPanel({ onShowEntry }: { onShowEntry?: (id: string) => vo
               ) : period.can_close ? (
                 <Button
                   variant="secondary"
-                  className="!px-2.5 !py-1 text-xs"
+                  className="px-2.5! py-1! text-xs"
                   disabled={close.isPending}
                   onClick={async () => {
                     const ok = await confirmDialog({

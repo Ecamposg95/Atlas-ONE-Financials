@@ -171,12 +171,12 @@ function UnitsSection({ units }: { units: BusinessUnit[] }) {
                 ) : null}
               </div>
               <div className="flex items-center gap-1.5">
-                <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => startEdit(unit)}>
+                <Button variant="ghost" className="px-2! py-1! text-xs" onClick={() => startEdit(unit)}>
                   Editar
                 </Button>
                 <Button
                   variant="ghost"
-                  className="!px-2 !py-1 text-xs"
+                  className="px-2! py-1! text-xs"
                   onClick={() => toggleActive.mutate(unit)}
                 >
                   {unit.active ? 'Desactivar' : 'Reactivar'}
@@ -323,12 +323,12 @@ function EntitiesSection({ entities }: { entities: FiscalEntity[] }) {
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
-                <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => startEdit(entity)}>
+                <Button variant="ghost" className="px-2! py-1! text-xs" onClick={() => startEdit(entity)}>
                   Editar
                 </Button>
                 <Button
                   variant="ghost"
-                  className="!px-2 !py-1 text-xs"
+                  className="px-2! py-1! text-xs"
                   onClick={() => toggleActive.mutate(entity)}
                 >
                   {entity.active ? 'Desactivar' : 'Reactivar'}

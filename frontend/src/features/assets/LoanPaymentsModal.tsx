@@ -109,7 +109,7 @@ export function LoanPaymentsModal({
                       {canAccounting && item.status === 'ACTIVE' ? (
                         <Button
                           variant="ghost"
-                          className="!px-2 !py-1 text-xs"
+                          className="px-2! py-1! text-xs"
                           onClick={() => {
                             setTarget(item)
                             setError(null)
@@ -135,7 +135,7 @@ export function LoanPaymentsModal({
             </p>
             <Button
               variant="secondary"
-              className="!px-2.5 !py-1 text-xs"
+              className="px-2.5! py-1! text-xs"
               disabled={accrue.isPending}
               onClick={() => accrue.mutate()}
             >
@@ -178,7 +178,7 @@ export function LoanPaymentsModal({
           <div className="flex justify-end">
             <Button
               variant="ghost"
-              className="!px-2 !py-1 text-xs"
+              className="px-2! py-1! text-xs"
               disabled={hasActive}
               title={hasActive ? 'Revierte primero los pagos' : undefined}
               onClick={() => {
