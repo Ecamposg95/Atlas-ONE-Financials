@@ -247,7 +247,14 @@ export function SalesByMonthChart({
                     return (
                       <g key={payload.index}>
                         <circle cx={cx} cy={cy} r={4.5} fill="var(--color-surface)" stroke="var(--color-accent)" strokeWidth={2} />
-                        <text x={cx} y={cy - 10} textAnchor="middle" fontSize={10.5} fill="var(--color-ink-soft)">
+                        {/* En nov y dic la etiqueta centrada se corta en el borde derecho. */}
+                        <text
+                          x={payload.index >= 10 ? cx + 6 : cx}
+                          y={cy - 10}
+                          textAnchor={payload.index >= 10 ? 'end' : 'middle'}
+                          fontSize={10.5}
+                          fill="var(--color-ink-soft)"
+                        >
                           {payload.month} en curso
                         </text>
                       </g>
