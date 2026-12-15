@@ -7,14 +7,9 @@
 # `atlas_financials` con su propio usuario. Caddy publica financials.atlasone.com.mx -> financials:8000.
 #
 # Lo levanta deploy.sh con la imagen del commit: FINANCIALS_TAG=<sha> MIGRAR_AL_ARRANCAR=0.
-# El bloque `build` y los valores por omisión existen sólo para la tarea vieja "Deploy a IONOS (root)" de ci.yml,
-# que construye `financials:latest` y migra al arrancar; se quitan cuando esa tarea desaparezca.
 services:
   financials:
-    build:
-      context: ./src
-      dockerfile: Dockerfile
-    image: financials:${FINANCIALS_TAG:-latest}
+    image: financials:${FINANCIALS_TAG:?falta FINANCIALS_TAG; lo pone deploy.sh}
     container_name: financials
     restart: unless-stopped
     env_file: ${FINANCIALS_APP_DIR:-/srv/apps/financials}/.env
@@ -25,7 +20,7 @@ services:
       # con FINANCIALS_FORWARDED_ALLOW_IPS.
       FORWARDED_ALLOW_IPS: ${FINANCIALS_FORWARDED_ALLOW_IPS:-172.16.0.0/12,192.168.0.0/16,10.0.0.0/8}
       # deploy.sh migra antes de cambiar el contenedor y pone 0.
-      MIGRAR_AL_ARRANCAR: ${MIGRAR_AL_ARRANCAR:-1}
+      MIGRAR_AL_ARRANCAR: ${MIGRAR_AL_ARRANCAR:-0}
     expose: ["8000"]
     networks: [edge]
     # El servidor es compartido (Postgres, Caddy y las demás apps): un error aquí no debe dejarlas sin recursos.
