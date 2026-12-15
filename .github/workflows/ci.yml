@@ -5,12 +5,13 @@
 #   * "Deploy a IONOS" (la buena): DESPLIEGUE_SEGURO=true. Entra como el usuario `deploy`, sin root, con una llave
 #     que en el servidor sólo puede ejecutar entrada.sh; manda el SHA y nada más. Secreto IONOS_DEPLOY_KEY.
 #   * "Deploy a IONOS (root, se retira)": la anterior, con la llave de root (IONOS_SSH_KEY). Sigue viva sólo hasta
-#     que el servidor tenga instalado deploy/ionos/ (ver deploy/ionos/README.md); después se borra junto con la
-#     llave de root.
+#     que el servidor tenga instalado deploy/ionos/ (guía en el repo privado atlas-infra,
+#     apps/financials/instalacion-deploy.md); después se borra junto con la llave de root.
 #
 # Ventana de despliegue (R3-16): con la variable del repo DESPLIEGUE_AUTOMATICO=false, un push a main ya no
 # despliega; se despliega con «Run workflow» (workflow_dispatch) sobre main en la ventana acordada, con un motivo.
-# Sin la variable (o con cualquier otro valor) todo sigue igual: push a main = deploy. Ver deploy/ionos/README.md.
+# Sin la variable (o con cualquier otro valor) todo sigue igual: push a main = deploy. Detalle en el repo privado
+# atlas-infra, apps/financials/instalacion-deploy.md.
 name: CI
 
 on:
