@@ -44,7 +44,8 @@ if [ "$MODO" = "--sin-migracion" ]; then
   docker image inspect "financials:$SHA" >/dev/null 2>&1 || { echo "no existe la imagen financials:$SHA"; exit 1; }
 else
   echo "-- build"
-  docker build --quiet -t "financials:$SHA" "$SRC"
+  docker build --quiet --build-arg APP_VERSION="$(TZ=America/Mexico_City date +%Y.%m.%d)" --build-arg GIT_SHA="$SHA" \
+    -t "financials:$SHA" "$SRC"
   echo "-- migración (alembic upgrade head)"
   docker run --rm --network edge --env-file "$ENVF" "financials:$SHA" alembic upgrade head
 fi
