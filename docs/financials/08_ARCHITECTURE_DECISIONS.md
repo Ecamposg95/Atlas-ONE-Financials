@@ -37,6 +37,10 @@ Ninguna se modifica.
 | 016 | Sesión y almacenamiento de tokens | Propuesta |
 | 017 | Custodia de la llave del certificado de sello digital | **Aceptada** (D1, 2026-11-25): `docs/decisions/017-custodia-llaves-csd.md` |
 | 018 | Proveedor de timbrado detrás de una interfaz propia, con contingencia | **Aceptada** (D2, 2026-11-25): `docs/decisions/018-proveedor-de-timbrado.md` |
+| 019 | Plataforma y estado de la organización | Propuesta (2026-12-15): `12_MEGAPLAN_SAAS.md` |
+| 020 | Conexiones de integración y emparejamiento | Propuesta (2026-12-15): `12_MEGAPLAN_SAAS.md` y `docs/integraciones/conexion.md` |
+| 021 | Planes, cobro y suspensión | Propuesta (2026-12-15): `12_MEGAPLAN_SAAS.md` |
+| 022 | Nómina e IMSS repartidos con RRHH | Propuesta (2026-12-15): `12_MEGAPLAN_SAAS.md` §F5 |
 
 Numeración: 009 a 016 quedan reservados para las propuestas de este documento aunque aún no tengan archivo. 011 y 013 ya tienen redacción formal en `docs/decisions/` con estado propuesta, porque la fase 0 del megaplan de CFDI los necesita; su aceptación sigue pendiente. Las decisiones nuevas de CFDI toman los siguientes números libres (017 y 018).
 

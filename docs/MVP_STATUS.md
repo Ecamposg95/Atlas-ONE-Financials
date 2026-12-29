@@ -55,7 +55,7 @@ _Actualizado: 2026-12-11 (ronda 3 de La Fe, olas 1 a 3 y 4a a 4c, en producción
 
 ## Next
 
-Plan maestro del MVP e integraciones Atlas (2026-10-12): `docs/MEGA_PLAN_MVP.md`; referencia técnica: `docs/ARCHITECTURE.md`.
+**Plan maestro vigente (2026-12-15): `docs/financials/12_MEGAPLAN_SAAS.md`** — SaaS multi-organización, núcleo completo, SAT, CFDI, nómina e IMSS, e integración con todas las apps de Atlas ONE (guías para cada app en `docs/integraciones/`). Lo de abajo es el plan anterior (2026-10-12, `docs/MEGA_PLAN_MVP.md`), que el 12 absorbe; referencia técnica: `docs/ARCHITECTURE.md`.
 
 - Fase 0 · ROB robustez (outbox durable, webhooks HMAC, rate limiting, expiración de propuestas) en paralelo con la fase 1.
 - Fase 1 · B estados financieros NIF (C1 y C2 ya en producción).
